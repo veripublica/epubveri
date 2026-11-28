@@ -55,7 +55,7 @@ dependencies = [
 
 [[package]]
 name = "epubveri"
-version = "0.51.0"
+version = "0.51.1"
 dependencies = [
  "flate2",
  "roxmltree",
@@ -79,7 +79,7 @@ dependencies = [
 
 [[package]]
 name = "epubveri-wasm"
-version = "0.51.0"
+version = "0.51.1"
 dependencies = [
  "epubveri",
  "serde",
@@ -369,9 +369,9 @@ checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
 
 [[package]]
 name = "styloria"
-version = "0.23.1"
+version = "0.23.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "103fa6ebe67a23a30f8eb4d8fcad472c568cc2e051a5ccf2c2fc7695cb4338e5"
+checksum = "027dbc0a49b1348022933d07a7d50d5e0c5d820e3c037ae74e296a0fcf4b4a94"
 
 [[package]]
 name = "syn"

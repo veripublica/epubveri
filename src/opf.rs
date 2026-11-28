@@ -13656,7 +13656,8 @@ fn check_text(
     // `active-class-no-css`; w3c/epubcheck#1788, and w3c/epub-specs#3125 asks
     // whether the lowercase is meant). What stays true every time it fires is
     // the advisory: nothing in that document styles the declared classes.
-    if media_active_class.is_some() || media_playback_active_class.is_some() {
+    // Behind `--advisory` like every ADV-*: 0.51.0 shipped it ungated.
+    if advisory && (media_active_class.is_some() || media_playback_active_class.is_some()) {
         for doc_path in content_doc_overlay
             .keys()
             .filter(|p| xhtml_doc_paths.contains(p.as_str()) || svg_doc_paths.contains(p.as_str()))
@@ -16638,13 +16639,21 @@ mod tests {
     /// silent.
     #[test]
     fn adv026_is_about_having_css_at_all() {
-        fn findings(head_extra: &str) -> usize {
-            crate::validate_bytes(epub_with_media_overlay(head_extra))
+        fn findings_with(head_extra: &str, advisory: bool) -> usize {
+            let opts = crate::Options {
+                advisory,
+                ..Default::default()
+            };
+            crate::validate_bytes_with_options(epub_with_media_overlay(head_extra), &opts)
                 .messages
                 .iter()
                 .filter(|m| m.id == crate::ids::ADV_026)
                 .count()
         }
+        fn findings(head_extra: &str) -> usize {
+            findings_with(head_extra, true)
+        }
+        assert_eq!(findings_with("", false), 0, "an advisory needs --advisory");
         assert_eq!(findings(""), 1, "A: no CSS, two properties, one finding");
         assert_eq!(
             findings("<style>p { color: red; }</style>"),

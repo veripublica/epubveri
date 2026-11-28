@@ -8,6 +8,18 @@ epubveri is pre-1.0, so breaking changes land as minor-version bumps
 (`0.x.0`), per [Cargo's SemVer compatibility
 rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 
+## [0.51.1] - 2026-11-28
+
+### Fixed
+
+- **ADV-026 appears only with `--advisory`.** 0.51.0 emitted it without the
+  flag, unlike every other `ADV-*`. The verdict was never affected
+  (epub-test-books #701).
+
+### Changed
+
+- styloria 0.23.1 → 0.23.2 (manifest metadata only; output byte-identical).
+
 ## [0.51.0] - 2026-11-28
 
 ### Fixed
