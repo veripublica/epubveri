@@ -8,6 +8,14 @@ epubveri is pre-1.0, so breaking changes land as minor-version bumps
 (`0.x.0`), per [Cargo's SemVer compatibility
 rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 
+## [Unreleased]
+
+### Changed
+
+- Dependencies, R19 update round: zip 9.8.1 → 9.9.0, zlib-rs 0.6.8 → 0.6.9,
+  crc32fast 1.5.5 → 1.5.6, constant_time_eq 0.6.1 → 0.6.2. Output
+  byte-identical on 2763 books, default and `--advisory`.
+
 ## [0.51.1] - 2026-11-28
 
 ### Fixed
