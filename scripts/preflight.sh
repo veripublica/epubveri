@@ -204,6 +204,41 @@ else
   bad "cargo audit is not installed — cargo install cargo-audit --locked"
 fi
 
+# Added 2026-11-29: 0.51.0 and 0.51.1 shipped on zip 9.8.1 although 9.9.0 had
+# been out for 13 hours, because nothing in the release looked at dependency
+# versions: `cargo update -w` moves only the workspace crates, and `cargo
+# audit` asks about advisories, not about targets. The family's targets come
+# from `family-deps.py --targets` (R19): while an update round is open, every
+# target it names must be in the lock; with no round open there is nothing to
+# take, so the would-be targets are only printed. A missing tool is a failure,
+# like cargo-audit, because then nobody looked.
+FAMILY_DEPS="$ROOT/../veripublica/tools/family-deps.py"
+if [ ! -f "$FAMILY_DEPS" ]; then
+  bad "dependency targets: $FAMILY_DEPS not found — nobody checked the round"
+elif ! DEPS_OUT=$(python3 -I "$FAMILY_DEPS" --targets epubveri 2>&1); then
+  bad "dependency targets: family-deps.py --targets failed"
+  printf '%s\n' "$DEPS_OUT" | tail -15 | sed 's/^/        /'
+else
+  # A row is owed when it is a target (not "ahead" or a newer line, which are
+  # not round targets) and the checkout does not hold it yet (", done]").
+  DEPS_OWED=$(printf '%s\n' "$DEPS_OUT" | grep -E '^  [^ ]+ [^ ]+ -> ' \
+    | grep -v -e '(ahead: do not go down)' -e '(newer line' | grep -v ', done\]$' || true)
+  if printf '%s\n' "$DEPS_OUT" | head -1 | grep -q '^round opened'; then
+    if [ -z "$DEPS_OWED" ]; then
+      ok "dependency targets: the lock holds every target of the open round"
+    else
+      bad "dependency targets: the open round's targets are not all in the lock"
+      printf '%s\n' "$DEPS_OWED" | sed 's/^/        /'
+      echo "        apply each: cargo update -p <crate>@<have> --precise <target>;"
+      echo "        a family crate (styloria) is a Cargo.toml bump to the release it made this round"
+    fi
+  else
+    ok "dependency targets: no update round open, nothing to take"
+    [ -n "$DEPS_OWED" ] && printf '%s\n' "$DEPS_OWED" \
+      | sed 's/^/        \x1b[2mnext round would give:/; s/$/\x1b[0m/'
+  fi
+fi
+
 # The published MSRV, checked here as well as in CI — because this is the
 # promise that reaches crates.io, and crates.io is the irreversible step this
 # whole script exists for. CI's `msrv` job runs on the push to main, which
