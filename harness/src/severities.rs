@@ -24,8 +24,22 @@
 //! entry that no longer matches anything fails the run too, so the list
 //! cannot outlive what it excuses.
 //!
+//! **Second question, same sites: does the message's modal verb match its
+//! severity?** A severity and the verb in the text come from one clause, so
+//! an error that says "should" or a warning that says "must" has one of the
+//! two wrong. CSS-001 was an error whose text said "not recommended"; four
+//! more were found the same day (2026-11-30). The message is the call's
+//! argument after `Severity::X`, cut at the first top-level comma, and only
+//! its string literals are read: what is interpolated comes from the book,
+//! and a book's own "must" is not ours. A message built elsewhere (a helper,
+//! a variable, the schema engine) has no literal here and is counted as
+//! unread, so the run says how much it did not see. Deliberate wording goes in
+//! `MODAL_ALLOWED`, which fails the run when an entry stops matching, as
+//! `ALLOWED` does.
+//!
 //! Usage:
 //!     … --bin severities          # exit 1 on any unexplained difference
+//!     … --bin severities --unread # also list the sites the modal check cannot read
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -53,6 +67,73 @@ const ALLOWED: &[(&str, &str, &str)] = &[
          only one SHOULD be included, and a broken SHOULD is a warning (2026-11-13)",
     ),
 ];
+
+/// (site, why its modal verb is right although it looks wrong for its
+/// severity). The site is `path:line` as the run prints it.
+const MODAL_ALLOWED: &[(&str, &str)] = &[];
+
+/// The message argument of the call whose severity sits at `text[from..]`:
+/// everything after `Severity::X,` up to the first comma or closing bracket at
+/// depth zero, with string literals skipped while scanning. `None` when the
+/// call ends first.
+fn message_arg(text: &str) -> Option<&str> {
+    let b = text.as_bytes();
+    let mut i = text.find(',')? + 1;
+    let start = i;
+    let mut depth = 0i32;
+    while i < b.len() {
+        match b[i] {
+            b'"' => {
+                i += 1;
+                while i < b.len() && b[i] != b'"' {
+                    if b[i] == b'\\' {
+                        i += 1;
+                    }
+                    i += 1;
+                }
+            }
+            b'r' if text[i..].starts_with("r#\"") || text[i..].starts_with("r\"") => {
+                let hashes = text[i + 1..].bytes().take_while(|&c| c == b'#').count();
+                let close = format!("\"{}", "#".repeat(hashes));
+                let body = i + 2 + hashes;
+                i = text[body..]
+                    .find(&close)
+                    .map_or(b.len(), |k| body + k + close.len() - 1);
+            }
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' if depth == 0 => return Some(&text[start..i]),
+            b')' | b']' | b'}' => depth -= 1,
+            b',' if depth == 0 => return Some(&text[start..i]),
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+/// The string literals in `expr`, joined, lowercased. Format placeholders stay
+/// as written; they hold no modal verb.
+fn literal_text(expr: &str, re_lit: &Regex) -> String {
+    re_lit
+        .captures_iter(expr)
+        .map(|c| {
+            c.get(1)
+                .or(c.get(2))
+                .map_or("", |m| m.as_str())
+                .to_lowercase()
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Which verb in `text` contradicts `severity`, if one does.
+fn modal_clash(severity: &str, text: &str, re_should: &Regex, re_must: &Regex) -> Option<String> {
+    match severity {
+        "Error" | "Fatal" => re_should.find(text).map(|m| m.as_str().to_string()),
+        "Warning" => re_must.find(text).map(|m| m.as_str().to_string()),
+        _ => None,
+    }
+}
 
 fn read(p: &Path) -> String {
     std::fs::read_to_string(p).unwrap_or_else(|e| {
@@ -115,8 +196,20 @@ fn main() {
     let mut files = Vec::new();
     rust_files(&root.join("src"), &mut files);
 
+    let re_lit = Regex::new(r##"r#*"((?s:.*?))"#*|"((?s:(?:[^"\\]|\\.)*))""##).unwrap();
+    let re_should = Regex::new(
+        r"\b(should|not recommended|recommended|discouraged|encouraged|advised|advises)\b",
+    )
+    .unwrap();
+    let re_must = Regex::new(r"\bmust\b").unwrap();
+
     // (id, severity) -> first site seen.
     let mut ours: BTreeMap<(String, String), String> = BTreeMap::new();
+    // Every site, for the modal check: (site, id, severity, clash).
+    let mut modal: Vec<(String, String, String, String)> = Vec::new();
+    let mut modal_read = 0usize;
+    let mut modal_unread = 0usize;
+    let list_unread = std::env::args().any(|a| a == "--unread");
     for f in &files {
         if f.ends_with("src/ids.rs") {
             continue;
@@ -138,8 +231,28 @@ fn main() {
                 let window = lines[i..end].join("\n");
                 if let Some(s) = re_severity.captures(&window) {
                     let rel = f.strip_prefix(&root).unwrap_or(f).display().to_string();
+                    let site = format!("{rel}:{}", i + 1);
                     ours.entry((id.clone(), s[1].to_string()))
-                        .or_insert_with(|| format!("{rel}:{}", i + 1));
+                        .or_insert_with(|| site.clone());
+                    // The call's remainder, from the severity on; 40 lines is
+                    // more than any message argument here spans.
+                    let tail_end = (i + 40).min(lines.len());
+                    let tail = lines[i..tail_end].join("\n");
+                    let from = tail.find(&s[0]).unwrap_or(0) + s[0].len();
+                    let text = message_arg(&tail[from..])
+                        .map(|e| literal_text(e, &re_lit))
+                        .unwrap_or_default();
+                    if text.trim().is_empty() {
+                        modal_unread += 1;
+                        if list_unread {
+                            println!("unread  {id:10} {:7} {site}", &s[1]);
+                        }
+                    } else {
+                        modal_read += 1;
+                        if let Some(word) = modal_clash(&s[1], &text, &re_should, &re_must) {
+                            modal.push((site, id.clone(), s[1].to_string(), word));
+                        }
+                    }
                 }
             }
         }
@@ -175,7 +288,58 @@ fn main() {
          {} allowed on purpose, {bad} unexplained",
         used.len()
     );
-    if bad > 0 {
+
+    // The Schematron rules carry their message in the `.sch` file, not in
+    // `src/`, with the severity in `role` (none means error: the callers'
+    // `unwrap_or(Severity::Error)`).
+    let re_role = Regex::new(r#"\brole="(\w+)""#).unwrap();
+    let re_tag = Regex::new(r"<[^>]+>").unwrap();
+    for name in ["package.sch", "xhtml.sch"] {
+        let path = root.join("schemas").join(name);
+        let text = read(&path);
+        for kind in ["assert", "report"] {
+            let re_check = Regex::new(&format!(
+                r"(?s)<(?:sch:)?{kind}\b([^>]*)>(.*?)</(?:sch:)?{kind}>"
+            ))
+            .unwrap();
+            for c in re_check.captures_iter(&text) {
+                let sev = match re_role.captures(&c[1]).map(|r| r[1].to_string()) {
+                    None => "Error".to_string(),
+                    Some(r) => format!("{}{}", r[..1].to_uppercase(), &r[1..]),
+                };
+                let body = re_tag.replace_all(&c[2], " ").to_lowercase();
+                let start = c.get(0).map_or(0, |m| m.start());
+                let site = format!("schemas/{name}:{}", text[..start].lines().count() + 1);
+                modal_read += 1;
+                if let Some(word) = modal_clash(&sev, &body, &re_should, &re_must) {
+                    modal.push((site, "schematron".to_string(), sev, word));
+                }
+            }
+        }
+    }
+
+    let mut modal_bad = 0;
+    let mut modal_used: BTreeSet<&str> = BTreeSet::new();
+    for (site, id, sev, word) in &modal {
+        if let Some((s, _)) = MODAL_ALLOWED.iter().find(|(s, _)| s == site) {
+            modal_used.insert(s);
+            continue;
+        }
+        modal_bad += 1;
+        println!("{id:10} {sev:7} message says \"{word}\"  {site}");
+    }
+    for (s, _) in MODAL_ALLOWED {
+        if !modal_used.contains(s) {
+            modal_bad += 1;
+            println!("{s}: MODAL_ALLOWED but no longer clashes there - drop the entry");
+        }
+    }
+    println!(
+        "{modal_read} message sites read for their modal verb, {modal_unread} not readable \
+         here (no literal in the argument), {} allowed on purpose, {modal_bad} unexplained",
+        modal_used.len()
+    );
+    if bad > 0 || modal_bad > 0 {
         std::process::exit(1);
     }
 }

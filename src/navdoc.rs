@@ -244,7 +244,7 @@ fn check_li(li: roxmltree::Node, ty: &str, path: &str, report: &mut Report) {
             report.push_node(
                 RSC_017,
                 Severity::Warning,
-                format!("the \"{ty}\" nav must have no nested sublists"),
+                format!("the \"{ty}\" nav should have no nested sublists"),
                 path,
                 *ol,
                 "navdoc.nav.nested_sublist_not_allowed",
@@ -325,7 +325,7 @@ fn check_nav_content_model(nav: roxmltree::Node, ty: &str, path: &str, report: &
             report.push_node(
                 RSC_017,
                 Severity::Warning,
-                format!("the \"{ty}\" nav must contain exactly one ol descendant"),
+                format!("the \"{ty}\" nav should contain exactly one ol descendant"),
                 path,
                 nav,
                 "navdoc.nav.not_flat",

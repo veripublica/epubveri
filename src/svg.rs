@@ -1687,7 +1687,9 @@ pub(crate) fn check_properties(
             report.push_node(
                 OPF_014,
                 Severity::Error,
-                format!("the \"{name}\" property should be declared in the manifest for this SVG document"),
+                format!(
+                    "the \"{name}\" property must be declared in the manifest for this SVG document"
+                ),
                 path,
                 node,
                 "svg.properties.undeclared",
