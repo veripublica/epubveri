@@ -24,7 +24,7 @@
 //! the sets' READMEs and `--bin corpus` / `compare` own those questions.
 //!
 //! Usage:
-//!     … --bin testbooks -- <epub-test-books checkout> <epubveri binary>
+//!     `… --bin testbooks -- <epub-test-books checkout> <epubveri binary>`
 //!
 //! Exit 0 when every book agrees or is marked, 1 otherwise, 2 on bad input.
 
