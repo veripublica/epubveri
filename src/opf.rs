@@ -3204,7 +3204,7 @@ fn check_prefix_declaration(
             report.push_node_attr(
                 OPF_007,
                 Severity::Warning,
-                format!("the '{name}' prefix is reserved and must not be redeclared"),
+                format!("the '{name}' prefix is reserved and should not be redeclared with a different URL"),
                 path,
                 node,
                 prefix_attr,
@@ -8808,7 +8808,7 @@ fn check_text(
             report.push_at(
                 OPF_077,
                 Severity::Warning,
-                "the Data Navigation Document must not be referenced from the spine",
+                "the Data Navigation Document should not be referenced from the spine",
                 opf_path,
             );
         }

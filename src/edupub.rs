@@ -385,7 +385,7 @@ fn check_heading_ranks(
             report.push_node(
                 RSC_005,
                 Severity::Error,
-                "The current heading rank should be h6",
+                "a heading nested deeper than h6 allows must be an h6",
                 path,
                 *h,
                 "edupub.headings.rank_should_be_h6",
@@ -975,7 +975,7 @@ mod tests {
         let got = ranks(&format!("<h1>T</h1>{deep}"));
         assert_eq!(
             got.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>(),
-            vec!["The current heading rank should be h6"],
+            vec!["a heading nested deeper than h6 allows must be an h6"],
             "got {got:?}"
         );
     }

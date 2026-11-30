@@ -1264,7 +1264,7 @@ pub(crate) fn check_dom(d: &roxmltree::Document, path: &str, is_epub3: bool, rep
                         report.push_at_pos(
                             HTM_007,
                             Severity::Warning,
-                            "ssml:ph must not be empty",
+                            "ssml:ph should not be empty",
                             path,
                             Position::of(node),
                         );

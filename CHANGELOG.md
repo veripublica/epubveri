@@ -17,6 +17,19 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
   sheet "MUST NOT include" `direction` or `unicode-bidi`. The old wording read
   as a SHOULD. It now reads "the 'direction' property must not be used in an
   EPUB style sheet". The id, severity and positions are unchanged.
+- **Four more messages now use the modal verb of their clause.** In each one
+  the severity was right and the text was not:
+  - **OPF-007** (warning) said a reserved prefix "must not" be redeclared.
+    EPUB 3.3 § D.1.5 and 3.4 § 5.3.5 say "SHOULD NOT".
+  - **OPF-077** (warning) said the Data Navigation Document "must not" be in
+    the spine. Region-Based Navigation § 2.4 says "should not".
+  - **HTM-007** (warning) said `ssml:ph` "must not" be empty. EPUB 3
+    Text-to-Speech Enhancements § 2.2 says "SHOULD NOT".
+  - **RSC-005 `edupub.headings.rank_should_be_h6`** (error) said the heading
+    "should be h6". EDUPUB § 4.3.1 says the rank "must reflect the nesting".
+    It now reads "a heading nested deeper than h6 allows must be an h6".
+
+  Ids, severities, rule keys, params and positions are unchanged.
 
 ## [0.51.2] - 2026-11-29
 
