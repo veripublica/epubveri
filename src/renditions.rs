@@ -44,11 +44,13 @@ pub(crate) fn check(ocf: &mut Ocf, report: &mut Report) {
 /// namespace entirely.
 fn check_metadata_file(ocf: &mut Ocf, report: &mut Report) {
     let Some(bytes) = ocf.read(METADATA) else {
-        report.push_at(
+        report.push_at_rule(
             RSC_019,
             Severity::Warning,
             "a multiple-rendition publication should have a META-INF/metadata.xml file",
             CONTAINER,
+            "renditions.metadata.missing_metadata_xml",
+            vec![],
         );
         return;
     };

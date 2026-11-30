@@ -36,6 +36,25 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 
   Ids, severities, rule keys, params and positions are unchanged.
 
+### Added
+
+- **`rule` and `params` on findings that had neither.** These 152 emission
+  sites covered 135 ids, for example:
+  - CSS-001 (`css.property.direction_or_bidi`);
+  - OPF-031 (`opf.guide.reference_not_in_manifest`);
+  - OPF-050 (`opf.spine.toc_media_type_not_ncx`);
+  - the OPF-004a–f and OPF-005 prefix faults (`opf.prefix.*`);
+  - the SVG content-model checks (`svg.content_model.*`).
+
+  `params` holds the values interpolated into the message, as it does
+  elsewhere.
+
+  Four ids still carry no `rule`: CSS-004, HTM-046, OPF-035 and OPF-043.
+  epubsana matches them by an absent `rule`, so their keys wait for it.
+  Over 1,279 books, compared with `-u --advisory`, the only differences are a
+  `rule` and `params` that were empty before: 167 findings over 59 ids.
+  No existing key, message, position or verdict changed.
+
 ### Changed
 
 - **Fifteen of the most-seen messages are reworded to say what is wrong in

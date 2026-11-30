@@ -153,12 +153,14 @@ pub(crate) fn check_embedded_preview(
                 continue;
             };
             if href.contains("epubcfi(") {
-                report.push_at_pos(
+                report.push_full(
                     OPF_076,
                     Severity::Error,
                     "a preview link must not use an EPUB CFI fragment",
                     opf_path,
                     Position::of(link),
+                    "previews.link.cfi_fragment",
+                    vec![],
                 );
             }
             if crate::opf::is_external(href) {
@@ -170,12 +172,14 @@ pub(crate) fn check_embedded_preview(
                 .values()
                 .any(|(p, mt)| crate::opf::nfc(p) == resolved && mt == "application/xhtml+xml");
             if !is_xhtml {
-                report.push_at_pos(
+                report.push_full(
                     OPF_075,
                     Severity::Error,
                     "a preview link must target an XHTML Content Document",
                     opf_path,
                     Position::of(link),
+                    "previews.link.not_xhtml",
+                    vec![],
                 );
             }
         }

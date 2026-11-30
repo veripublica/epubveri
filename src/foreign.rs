@@ -486,12 +486,14 @@ fn check_picture(
                     }
                 }
                 if any_foreign {
-                    report.push_at_pos(
+                    report.push_full(
                         MED_007,
                         Severity::Error,
                         "picture source references a foreign resource with no type attribute",
                         path,
                         Position::of(child),
+                        "foreign.picture_source.missing_type",
+                        vec![],
                     );
                 }
             }
@@ -500,12 +502,14 @@ fn check_picture(
                     if resolve_ref(dir, &href, refs)
                         .is_some_and(|(cat, _)| cat == Category::Foreign)
                     {
-                        report.push_at_pos(
+                        report.push_full(
                             MED_003,
                             Severity::Error,
                             format!("picture img fallback references a foreign resource '{href}'"),
                             path,
                             Position::of(child),
+                            "foreign.picture_img.foreign_fallback",
+                            vec![href.to_string()],
                         );
                     }
                 }

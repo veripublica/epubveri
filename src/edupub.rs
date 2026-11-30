@@ -27,12 +27,14 @@ pub(crate) fn is_edupub(dc_type: Option<&str>) -> bool {
 pub(crate) fn check_content_doc(d: &roxmltree::Document, path: &str, report: &mut Report) {
     for node in d.descendants().filter(|n| n.is_element()) {
         if node.attr_no_ns("itemscope").is_some() {
-            report.push_at_pos(
+            report.push_full(
                 HTM_051,
                 Severity::Warning,
                 "HTML5 microdata items are not allowed in an edupub content document",
                 path,
                 Position::of(node),
+                "edupub.microdata.not_allowed",
+                vec![],
             );
         }
     }
@@ -407,19 +409,23 @@ pub(crate) fn check_page_list(
 ) {
     match (has_pagination_source, has_page_list_nav) {
         (true, false) => {
-            report.push_at(
+            report.push_at_rule(
                 NAV_003,
                 Severity::Error,
                 "a pagination source is identified but the navigation document has no page-list nav",
                 opf_path,
+                "edupub.pagination.missing_page_list",
+                vec![],
             );
         }
         (false, true) => {
-            report.push_at(
+            report.push_at_rule(
                 OPF_066,
                 Severity::Error,
                 "a page-list nav is present but no print-source for pagination is identified",
                 opf_path,
+                "edupub.pagination.missing_source",
+                vec![],
             );
         }
         _ => {}
@@ -531,9 +537,13 @@ impl NavCompleteness {
     /// Emit NAV-004..008 (all USAGE). Only meaningful for an EDUPUB
     /// publication - the caller gates on [`is_edupub`].
     pub(crate) fn check(&self, opf_path: &str, report: &mut Report) {
-        let push = |report: &mut Report, id, text: String| match &self.first_toc_link {
-            Some((nav, pos)) => report.push_at_pos(id, Severity::Usage, text, nav.as_str(), *pos),
-            None => report.push_at(id, Severity::Usage, text, opf_path),
+        let push = |report: &mut Report, id, text: String, rule, params: Vec<String>| match &self
+            .first_toc_link
+        {
+            Some((nav, pos)) => {
+                report.push_full(id, Severity::Usage, text, nav.as_str(), *pos, rule, params)
+            }
+            None => report.push_at_rule(id, Severity::Usage, text, opf_path, rule, params),
         };
         if self.sections != self.toc_links {
             push(
@@ -542,6 +552,8 @@ impl NavCompleteness {
                 "the navigation document's heading hierarchy is incomplete: the number \
                  of sections doesn't match the number of toc links"
                     .to_string(),
+                "edupub.nav.toc_hierarchy_incomplete",
+                Vec::new(),
             );
         }
         for (present, has_nav, id, kind, list) in [
@@ -558,6 +570,8 @@ impl NavCompleteness {
                         "content documents contain <{kind}> elements but the navigation \
                          document has no \"{list}\" nav"
                     ),
+                    "edupub.nav.missing_list_nav",
+                    vec![kind.to_string(), list.to_string()],
                 );
             }
         }

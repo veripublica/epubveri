@@ -80,12 +80,14 @@ pub(crate) fn check_reflowable_viewport(d: &roxmltree::Document, path: &str, rep
 pub(crate) fn check_svg_viewbox(d: &roxmltree::Document, path: &str, report: &mut Report) {
     let root = d.root_element();
     if root.tag_name().name() == "svg" && root.attr_no_ns("viewBox").is_none() {
-        report.push_at_pos(
+        report.push_full(
             HTM_048,
             Severity::Error,
             "fixed-layout SVG has no viewBox attribute",
             path,
             Position::of(root),
+            "layout.svg.missing_viewbox",
+            vec![],
         );
     }
 }
@@ -132,12 +134,14 @@ fn check_viewport_content(content: &str, path: &str, node: roxmltree::Node, repo
     let props = match parse_viewport(content) {
         Ok(props) => props,
         Err(reason) => {
-            report.push_at_pos(
+            report.push_full(
                 HTM_047,
                 Severity::Error,
                 format!("viewport content '{content}' is not valid syntax: {reason}"),
                 path,
                 Position::of(node),
+                "layout.viewport.invalid_syntax",
+                vec![content.to_string(), reason.to_string()],
             );
             return;
         }
@@ -181,21 +185,25 @@ fn check_viewport_content(content: &str, path: &str, node: roxmltree::Node, repo
     for key in ["width", "height"] {
         match seen.get(key) {
             None => {
-                report.push_at_pos(
+                report.push_full(
                     HTM_056,
                     Severity::Error,
                     format!("viewport is missing the '{key}' key"),
                     path,
                     Position::of(node),
+                    "layout.viewport.missing_key",
+                    vec![key.to_string()],
                 );
             }
             Some(&n) if n > 1 => {
-                report.push_at_pos(
+                report.push_full(
                     HTM_059,
                     Severity::Error,
                     format!("viewport '{key}' key appears more than once"),
                     path,
                     Position::of(node),
+                    "layout.viewport.duplicate_key",
+                    vec![key.to_string()],
                 );
             }
             _ => {}

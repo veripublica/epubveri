@@ -832,7 +832,7 @@ pub(crate) fn check_resource_limits(ocf: &Ocf, report: &mut Report) {
         }
     }
     for name in &ocf.oversized {
-        report.push_at(
+        report.push_at_rule(
             LIM_001,
             Severity::Error,
             format!(
@@ -840,10 +840,12 @@ pub(crate) fn check_resource_limits(ocf: &Ocf, report: &mut Report) {
                 MAX_ENTRY_BYTES / (1024 * 1024)
             ),
             name.clone(),
+            "ocf.limits.resource_too_large",
+            vec![(MAX_ENTRY_BYTES / (1024 * 1024)).to_string()],
         );
     }
     for name in &ocf.over_budget {
-        report.push_at(
+        report.push_at_rule(
             LIM_002,
             Severity::Error,
             format!(
@@ -852,6 +854,8 @@ pub(crate) fn check_resource_limits(ocf: &Ocf, report: &mut Report) {
                 MAX_BOOK_BYTES / (1024 * 1024)
             ),
             name.clone(),
+            "ocf.limits.publication_too_large",
+            vec![(MAX_BOOK_BYTES / (1024 * 1024)).to_string()],
         );
     }
 }
@@ -896,10 +900,12 @@ fn judge_raw_header(bytes: &[u8]) -> Option<RawHeader> {
 
 fn report_raw_header(finding: RawHeader, report: &mut Report) {
     match finding {
-        RawHeader::BadSignature => report.push(
+        RawHeader::BadSignature => report.push_rule(
             PKG_004,
             Severity::Fatal,
             "Not a valid EPUB container (corrupted ZIP header)",
+            "ocf.zip.corrupt_header",
+            vec![],
         ),
         RawHeader::NotFirst => report.push_rule(
             PKG_006,
@@ -908,10 +914,12 @@ fn report_raw_header(finding: RawHeader, report: &mut Report) {
             "ocf.mimetype.not_first_entry",
             Vec::new(),
         ),
-        RawHeader::ExtraField => report.push(
+        RawHeader::ExtraField => report.push_rule(
             PKG_005,
             Severity::Error,
             "The 'mimetype' entry's ZIP header must not have an extra field",
+            "ocf.mimetype.extra_field",
+            vec![],
         ),
     }
 }
@@ -1109,7 +1117,7 @@ pub fn open(bytes: Vec<u8>, report: &mut Report) -> Option<Ocf> {
     // inconsistent when they were not.
     if bytes.len() < 58 {
         let n = bytes.len();
-        report.push(
+        report.push_rule(
             PKG_003,
             Severity::Error,
             if n == 0 {
@@ -1117,6 +1125,8 @@ pub fn open(bytes: Vec<u8>, report: &mut Report) -> Option<Ocf> {
             } else {
                 format!("the EPUB file is too short to hold a ZIP header ({n} bytes)")
             },
+            "ocf.zip.too_short",
+            if n == 0 { vec![] } else { vec![n.to_string()] },
         );
     }
     if bytes.is_empty() {
@@ -1242,10 +1252,12 @@ pub fn open(bytes: Vec<u8>, report: &mut Report) -> Option<Ocf> {
             // raw CP437-encoded bytes) makes the archive unusable enough
             // that real epubcheck stops entirely (fatal, no other findings).
             if std::str::from_utf8(f.name_raw()).is_err() {
-                report.push(
+                report.push_rule(
                     PKG_027,
                     Severity::Fatal,
                     "a ZIP entry's file name is not valid UTF-8",
+                    "ocf.filename.not_utf8",
+                    vec![],
                 );
                 return None;
             }
@@ -1313,11 +1325,13 @@ pub fn open(bytes: Vec<u8>, report: &mut Report) -> Option<Ocf> {
                         });
                     }
                     if crate::filename::ends_with_full_stop(segment) {
-                        report.push_at(
+                        report.push_at_rule(
                             PKG_011,
                             Severity::Error,
                             format!("file name '{segment}' must not end with a full stop"),
                             name.as_str(),
+                            "ocf.filename.trailing_full_stop",
+                            vec![segment.to_string()],
                         );
                     }
                     if crate::filename::has_non_ascii(segment) {
@@ -1408,11 +1422,13 @@ pub fn open(bytes: Vec<u8>, report: &mut Report) -> Option<Ocf> {
             .iter()
             .any(|other| other != name && other.starts_with(name.as_str()))
         {
-            report.push_at(
+            report.push_at_rule(
                 PKG_014,
                 Severity::Warning,
                 format!("'{name}' is an empty directory"),
                 name.as_str(),
+                "ocf.container.empty_directory",
+                vec![name.to_string()],
             );
         }
     }
@@ -1485,10 +1501,12 @@ pub fn open(bytes: Vec<u8>, report: &mut Report) -> Option<Ocf> {
 pub fn find_rootfiles(ocf: &mut Ocf, report: &mut Report) -> Vec<String> {
     const CONTAINER: &str = "META-INF/container.xml";
     if !ocf.has(CONTAINER) {
-        report.push(
+        report.push_rule(
             RSC_002,
             Severity::Fatal,
             "Required META-INF/container.xml is missing",
+            "ocf.container.missing_container_xml",
+            vec![],
         );
         return Vec::new();
     }
@@ -1498,12 +1516,14 @@ pub fn find_rootfiles(ocf: &mut Ocf, report: &mut Report) -> Vec<String> {
         // comes at the end of the run, and epubcheck, having found no
         // rootfile in what it could not read, adds RSC-003.
         if ocf.is_unreadable(CONTAINER) {
-            report.push_at(
+            report.push_at_rule(
                 RSC_003,
                 Severity::Error,
                 "container.xml could not be read, so no <rootfile> with media-type \
                  'application/oebps-package+xml' was found",
                 CONTAINER,
+                "ocf.container.unreadable",
+                vec![],
             );
         }
         return Vec::new();
@@ -1512,7 +1532,7 @@ pub fn find_rootfiles(ocf: &mut Ocf, report: &mut Report) -> Vec<String> {
     let doc = match parse_xml(&text) {
         Ok(d) => d,
         Err(e) => {
-            report.push_at_pos(
+            report.push_full(
                 RSC_005,
                 Severity::Error,
                 format!(
@@ -1521,6 +1541,8 @@ pub fn find_rootfiles(ocf: &mut Ocf, report: &mut Report) -> Vec<String> {
                 ),
                 CONTAINER,
                 Position::of_parse_error(&e),
+                "ocf.container.malformed_xml",
+                vec![parse_error_detail(&text, &e).to_string()],
             );
             return Vec::new();
         }
@@ -1581,13 +1603,15 @@ pub fn find_rootfiles(ocf: &mut Ocf, report: &mut Report) -> Vec<String> {
         .collect();
 
     if paths.is_empty() {
-        report.push_at_pos(
+        report.push_full(
             RSC_003,
             Severity::Error,
             "container.xml has no <rootfile> with media-type \
              'application/oebps-package+xml' and a full-path (OPF location)",
             CONTAINER,
             Position::of(doc.root_element()),
+            "ocf.container.no_package_rootfile",
+            vec![],
         );
     }
 
@@ -1711,7 +1735,7 @@ pub fn check_encryption(
     let doc = match parse_xml(&text) {
         Ok(d) => d,
         Err(e) => {
-            report.push_at_pos(
+            report.push_full(
                 RSC_005,
                 Severity::Error,
                 format!(
@@ -1720,6 +1744,8 @@ pub fn check_encryption(
                 ),
                 ENC,
                 Position::of_parse_error(&e),
+                "ocf.encryption.malformed_xml",
+                vec![parse_error_detail(&text, &e).to_string()],
             );
             return;
         }
@@ -2176,7 +2202,7 @@ pub fn check_ocf2_meta_files(ocf: &mut Ocf, validated_as_3: bool, report: &mut R
         let doc = match parse_xml(&text) {
             Ok(d) => d,
             Err(e) => {
-                report.push_at_pos(
+                report.push_full(
                     RSC_005,
                     Severity::Error,
                     format!(
@@ -2185,6 +2211,8 @@ pub fn check_ocf2_meta_files(ocf: &mut Ocf, validated_as_3: bool, report: &mut R
                     ),
                     name,
                     Position::of_parse_error(&e),
+                    "ocf.meta_inf.malformed_xml",
+                    vec![name.to_string(), parse_error_detail(&text, &e).to_string()],
                 );
                 continue;
             }
@@ -2239,7 +2267,7 @@ pub fn check_signatures(ocf: &mut Ocf, report: &mut Report) {
     let doc = match parse_xml(&text) {
         Ok(d) => d,
         Err(e) => {
-            report.push_at_pos(
+            report.push_full(
                 RSC_005,
                 Severity::Error,
                 format!(
@@ -2248,6 +2276,8 @@ pub fn check_signatures(ocf: &mut Ocf, report: &mut Report) {
                 ),
                 SIG,
                 Position::of_parse_error(&e),
+                "ocf.signatures.malformed_xml",
+                vec![parse_error_detail(&text, &e).to_string()],
             );
             return;
         }

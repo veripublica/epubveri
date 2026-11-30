@@ -164,7 +164,7 @@ away from it.
 | `code` | **yes** | epubcheck's message ID (`RSC-005`, `OPF-003`). The interop key. |
 | `severity` | **yes** | `fatal` \| `error` \| `warning` \| `info` \| `usage`, lowercase. |
 | `location` | **yes** | Path *inside* the EPUB container, directories included (`OEBPS/text/ch1.xhtml`). Use the whole path: two files in one book can share a basename, and reducing it to one sends the reader to the wrong file. |
-| `rule` | **yes** | epubveri's own semantic sub-code. Prefer this when `code` is too coarse — `RSC-005` alone means dozens of unrelated things. |
+| `rule` | **yes** | epubveri's own semantic sub-code. Prefer this when `code` is too coarse — `RSC-005` alone means dozens of unrelated things. Every finding carries one except CSS-004, HTM-046, OPF-035 and OPF-043, held back while a consumer that matches them by an absent `rule` moves; match those by `code`. |
 | `position` | line yes, column may improve | 1-based line and column. Use it to place a cursor. |
 | `message` | **no** | Display it; never match on it. |
 | `data.params` | **yes** | The values interpolated into `message`, so you can re-render it. |

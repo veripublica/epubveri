@@ -424,11 +424,13 @@ fn run(
                 // was validated, so it stays 2 (see the aggregation below).
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                     let mut report = epubveri::report::Report::new();
-                    report.push_at(
+                    report.push_at_rule(
                         epubveri::ids::PKG_018,
                         epubveri::report::Severity::Fatal,
                         "the EPUB file could not be found",
                         path.as_str(),
+                        "cli.input.not_found",
+                        vec![],
                     );
                     Ok(report)
                 }

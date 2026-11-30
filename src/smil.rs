@@ -699,24 +699,28 @@ fn check_fragment_scheme(
     let lower = path_part.to_ascii_lowercase();
     if lower.ends_with(".xhtml") || lower.ends_with(".html") || lower.ends_with(".htm") {
         if frag.contains('(') {
-            report.push_at_pos(
+            report.push_full(
                 MED_017,
                 Severity::Warning,
                 format!("scheme-based fragment '{frag}' should be a plain id"),
                 smil_path,
                 Position::of(node),
+                "smil.text.scheme_fragment",
+                vec![frag.to_string()],
             );
         }
     } else if lower.ends_with(".svg") {
         let is_plain_id = !frag.contains(['(', '=', ',']);
         let is_svg_view = frag.starts_with("svgView(");
         if !is_plain_id && !is_svg_view {
-            report.push_at_pos(
+            report.push_full(
                 MED_018,
                 Severity::Warning,
                 format!("invalid SVG fragment identifier '{frag}'"),
                 smil_path,
                 Position::of(node),
+                "smil.text.invalid_svg_fragment",
+                vec![frag.to_string()],
             );
         }
     }
@@ -740,12 +744,14 @@ fn check_audio(
     report_leak(src, base_dir, smil_path, node, "smil.audio", report);
     let (path_part, frag) = split_fragment(src);
     if frag.is_some() {
-        report.push_at_pos(
+        report.push_full(
             MED_014,
             Severity::Error,
             format!("audio 'src' has a URL fragment '{src}' (use clipBegin/clipEnd instead)"),
             smil_path,
             Position::of(node),
+            "smil.audio.src_fragment",
+            vec![src.to_string()],
         );
     }
     let resolved = resolve(base_dir, path_part);
@@ -775,12 +781,14 @@ fn check_audio(
         if let Some(media_type) = media_types.get(&resolved_nfc)
             && !CORE_AUDIO_TYPES.contains(&media_type.as_str())
         {
-            report.push_at_pos(
+            report.push_full(
                 MED_005,
                 Severity::Error,
                 format!("audio resource '{src}' is not a Core Media Type ({media_type})"),
                 smil_path,
                 Position::of(node),
+                "smil.audio.not_core_media_type",
+                vec![src.to_string(), media_type.to_string()],
             );
         }
     }
@@ -811,20 +819,24 @@ fn check_audio(
     let end = node.attr_no_ns("clipEnd").and_then(parse_clock_value);
     if let (Some(b), Some(e)) = (begin, end) {
         if b > e {
-            report.push_at_pos(
+            report.push_full(
                 MED_008,
                 Severity::Error,
                 "clipBegin is after clipEnd",
                 smil_path,
                 Position::of(node),
+                "smil.audio.clip_begin_after_end",
+                vec![],
             );
         } else if b == e {
-            report.push_at_pos(
+            report.push_full(
                 MED_009,
                 Severity::Error,
                 "clipBegin equals clipEnd",
                 smil_path,
                 Position::of(node),
+                "smil.audio.clip_begin_equals_end",
+                vec![],
             );
         }
     }

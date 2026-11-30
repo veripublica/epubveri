@@ -96,12 +96,14 @@ pub(crate) fn check(
         let trimmed = crate::xmlext::trim_xml_space(content);
         let package_uid = crate::xmlext::trim_xml_space(package_uid);
         if content != trimmed {
-            report.push_at_pos(
+            report.push_full(
                 NCX_004,
                 Severity::Usage,
                 "the dtb:uid has leading or trailing whitespace".to_string(),
                 ncx_path,
                 Position::of(meta),
+                "ncx.uid.surrounding_whitespace",
+                vec![],
             );
         }
         // NCX-001: the dtb:uid doesn't match the package's identifier.

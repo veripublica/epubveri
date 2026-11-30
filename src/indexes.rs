@@ -644,12 +644,14 @@ fn check_links_are_xhtml(
         if let Some((_, mt)) = items.values().find(|(p, _)| crate::opf::nfc(p) == resolved)
             && mt != "application/xhtml+xml"
         {
-            report.push_at_pos(
+            report.push_full(
                 OPF_071,
                 Severity::Error,
                 "Index collections must only contain resources pointing to XHTML Content Documents",
                 opf_path,
                 Position::of(link),
+                "indexes.collection.non_xhtml_member",
+                vec![],
             );
         }
     }

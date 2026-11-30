@@ -1392,12 +1392,14 @@ fn check_attrs_of(n: roxmltree::Node, path: &str, is_epub3: bool, report: &mut R
             if let Some(rest) = name.strip_prefix("data-")
                 && !crate::htm::is_valid_data_attr_suffix(rest)
             {
-                report.push_at_pos(
+                report.push_full(
                     crate::ids::HTM_061,
                     Severity::Error,
                     format!("'data-{rest}' is not a valid data-* attribute name"),
                     path,
                     Position::of(n),
+                    "svg.attributes.invalid_data_name",
+                    vec![rest.to_string()],
                 );
             }
             continue;
@@ -1713,12 +1715,14 @@ pub(crate) fn check_properties(
         } else {
             (OPF_018, Severity::Warning)
         };
-        report.push_at_pos(
+        report.push_full(
             id,
             severity,
             "the \"remote-resources\" property is declared but this SVG document references no remote resource",
             path,
             Position::of(svg_root),
+            "svg.properties.unneeded",
+            vec!["remote-resources".to_string()],
         );
     }
     if !unneeded.is_empty() {
@@ -1912,12 +1916,14 @@ pub(crate) fn check_link_labels(svg_root: roxmltree::Node, path: &str, report: &
                     && matches!(c.tag_name().name(), "title" | "text")
             });
         if !has_label {
-            report.push_at_pos(
+            report.push_full(
                 ACC_011,
                 Severity::Usage,
                 "SVG link has no accessible label",
                 path,
                 Position::of(a),
+                "svg.link.no_accessible_label",
+                vec![],
             );
         }
     }
@@ -3406,12 +3412,14 @@ pub(crate) fn check_content_model(
                 if cname == "textPath" && pname == "text" {
                     continue;
                 }
-                report.push_at_pos(
+                report.push_full(
                     id,
                     severity,
                     format!("element \"{cname}\" is not allowed inside \"{pname}\""),
                     path,
                     Position::of(child),
+                    "svg.content_model.child_not_allowed",
+                    vec![cname.to_string(), pname.to_string()],
                 );
             } else if !is_text_element
                 && child.is_text()
@@ -3422,12 +3430,14 @@ pub(crate) fn check_content_model(
                 // Indentation is not content: epubcheck accepts a `<rect>`
                 // spread over three lines around its `<desc>`, and rejects
                 // `<rect>hello</rect>`. Measured both ways.
-                report.push_at_pos(
+                report.push_full(
                     id,
                     severity,
                     format!("text is not allowed inside \"{pname}\""),
                     path,
                     Position::of(child),
+                    "svg.content_model.text_not_allowed",
+                    vec![pname.to_string()],
                 );
             }
         }
@@ -3443,12 +3453,14 @@ pub(crate) fn check_content_model(
                 .map(|e| format!("\"{e}\""))
                 .collect::<Vec<_>>()
                 .join(", ");
-            report.push_at_pos(
+            report.push_full(
                 id,
                 severity,
                 format!("element \"{pname}\" has incomplete content; expected one of {expected}"),
                 path,
                 Position::of(parent),
+                "svg.content_model.incomplete",
+                vec![pname.to_string(), expected.clone()],
             );
         }
     }
@@ -3489,12 +3501,14 @@ fn check_font_content(
                 .text()
                 .is_some_and(|t| !crate::xmlext::is_xml_blank(t))
             {
-                report.push_at_pos(
+                report.push_full(
                     id,
                     severity,
                     "text is not allowed inside \"font\"",
                     path,
                     Position::of(child),
+                    "svg.content_model.text_not_allowed",
+                    vec!["font".to_string()],
                 );
             }
             continue;
@@ -3521,18 +3535,20 @@ fn check_font_content(
             (_, None) => false,
         };
         if !fits {
-            report.push_at_pos(
+            report.push_full(
                 id,
                 severity,
                 format!("element \"{cname}\" is not allowed inside \"font\""),
                 path,
                 Position::of(child),
+                "svg.content_model.child_not_allowed",
+                vec![cname.to_string(), "font".to_string()],
             );
             continue;
         }
         let Some(at) = at else { continue };
         if at > stage {
-            report.push_at_pos(
+            report.push_full(
                 id,
                 severity,
                 format!(
@@ -3541,6 +3557,8 @@ fn check_font_content(
                 ),
                 path,
                 Position::of(child),
+                "svg.content_model.font_child_out_of_order",
+                vec![cname.to_string(), REQUIRED[stage].to_string()],
             );
         }
         if cname == "font-face" || cname == "missing-glyph" {
@@ -3550,7 +3568,7 @@ fn check_font_content(
         }
     }
     if stage < 2 {
-        report.push_at_pos(
+        report.push_full(
             id,
             severity,
             format!(
@@ -3559,6 +3577,8 @@ fn check_font_content(
             ),
             path,
             Position::of(font),
+            "svg.content_model.incomplete",
+            vec!["font".to_string(), REQUIRED[stage].to_string()],
         );
     }
 }

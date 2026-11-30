@@ -853,6 +853,18 @@ pub(crate) enum IdKind {
 
 impl IdKind {
     /// How the kind reads in a finding's message.
+    /// A stable token for the same kind, for `params`: `describe` is English
+    /// prose, and a consumer re-rendering the message needs a value it can
+    /// look up, not a phrase.
+    pub(crate) fn token(self) -> &'static str {
+        match self {
+            Self::Generic => "element",
+            Self::SvgSymbol => "svg_symbol",
+            Self::SvgPaint => "svg_paint",
+            Self::SvgClipPath => "svg_clip_path",
+        }
+    }
+
     pub(crate) fn describe(self) -> &'static str {
         match self {
             Self::Generic => "an element",
@@ -2147,11 +2159,13 @@ fn check_refines_cycles(doc: &roxmltree::Document, opf_path: &str, report: &mut 
                     for id in &seen {
                         reported.insert(id.clone());
                     }
-                    report.push_at(
+                    report.push_at_rule(
                         OPF_065,
                         Severity::Error,
                         "a chain of \"refines\" attributes forms a cycle",
                         opf_path,
+                        "opf.meta.refines_cycle",
+                        vec![],
                     );
                 }
                 break;
@@ -2571,12 +2585,14 @@ fn check_uuid_identifiers(doc: &roxmltree::Document, opf_path: &str, report: &mu
             continue;
         };
         if !is_valid_uuid(uuid_part) {
-            report.push_at_pos(
+            report.push_full(
                 OPF_085,
                 Severity::Warning,
                 format!("dc:identifier '{text}' does not look like a valid UUID"),
                 opf_path,
                 Position::of(n),
+                "opf.metadata.identifier_not_uuid",
+                vec![text.to_string()],
             );
         }
     }
@@ -2714,12 +2730,14 @@ fn check_meta_property_scheme_shape(
                 );
             } else if is_epub3 && scheme.contains(':') && !vocab_property_is_well_formed(scheme) {
                 // `scheme="xsd:"`: OPF-026, as for `property` — same parser.
-                report.push_at_pos(
+                report.push_full(
                     OPF_026,
                     Severity::Error,
                     format!("meta scheme '{scheme}' is not well-formed"),
                     opf_path,
                     Position::of(n),
+                    "opf.meta.scheme_malformed",
+                    vec![scheme.to_string()],
                 );
             } else if is_epub3 && !scheme.is_empty() && !scheme.contains(':') {
                 report.push_node_attr(
@@ -2756,12 +2774,14 @@ fn check_meta_property_scheme_shape(
                 && !property.contains(' ')
                 && !vocab_property_is_well_formed(property)
             {
-                report.push_at_pos(
+                report.push_full(
                     OPF_026,
                     Severity::Error,
                     format!("meta property '{property}' is not well-formed"),
                     opf_path,
                     Position::of(n),
+                    "opf.meta.property_malformed",
+                    vec![property.to_string()],
                 );
             }
         }
@@ -3142,16 +3162,32 @@ fn check_prefix_declaration(
                 },
             ),
         };
-        report.push_at_pos(id, severity, text, path, Position::of(node));
+        let (rule, params): (&'static str, Vec<String>) = match fault {
+            PrefixFault::Syntax => ("opf.prefix.syntax_error", Vec::new()),
+            PrefixFault::EmptyPrefix => ("opf.prefix.empty_prefix", Vec::new()),
+            PrefixFault::NotNcName(p) => ("opf.prefix.invalid_ncname", vec![p.clone()]),
+            PrefixFault::NoColon(p) => ("opf.prefix.missing_colon", p.iter().cloned().collect()),
+            PrefixFault::NoSpace(p) => ("opf.prefix.missing_space", p.iter().cloned().collect()),
+            PrefixFault::IllegalSpace(p) => {
+                ("opf.prefix.illegal_space", p.iter().cloned().collect())
+            }
+            PrefixFault::IllegalWhitespaceBetween(_) => {
+                ("opf.prefix.whitespace_between_mappings", Vec::new())
+            }
+            PrefixFault::MissingUri(p) => ("opf.prefix.missing_uri", p.iter().cloned().collect()),
+        };
+        report.push_full(id, severity, text, path, Position::of(node), rule, params);
     }
     for (name, uri) in &pairs {
         if is_unparseable_uri(uri) {
-            report.push_at_pos(
+            report.push_full(
                 OPF_006,
                 Severity::Error,
                 format!("the URI declared for the prefix \"{name}\" is not a valid URI"),
                 path,
                 Position::of(node),
+                "opf.prefix.invalid_uri",
+                vec![name.to_string()],
             );
         }
     }
@@ -3298,12 +3334,14 @@ fn check_prefix_usage(
         // that only consists of a prefix and colon is invalid".
         if local.is_empty() || prefix.is_empty() {
             if !matches!(ctx, PrefixContext::Package) {
-                report.push_at_pos(
+                report.push_full(
                     OPF_026,
                     Severity::Error,
                     format!("epub:type value '{tok}' is not well-formed"),
                     path,
                     Position::of(node),
+                    "opf.content_document.epub_type_malformed",
+                    vec![tok.to_string()],
                 );
             }
             continue;
@@ -3347,12 +3385,14 @@ fn check_prefix_usage(
         if declared.contains_key(prefix) {
             continue;
         }
-        report.push_at_pos(
+        report.push_full(
             OPF_028,
             Severity::Error,
             format!("undeclared prefix '{prefix}' used in '{tok}'"),
             path,
             Position::of(node),
+            "opf.prefix.undeclared",
+            vec![prefix.to_string(), tok.to_string()],
         );
     }
 }
@@ -3612,12 +3652,14 @@ fn check_collection_roles(doc: &roxmltree::Document, opf_path: &str, report: &mu
             }
         }
         if !valid {
-            report.push_at_pos(
+            report.push_full(
                 OPF_070,
                 Severity::Warning,
                 format!("collection role '{role}' is not a valid URL"),
                 opf_path,
                 Position::of(n),
+                "opf.collection.role_invalid_url",
+                vec![role.to_string()],
             );
         }
     }
@@ -3945,12 +3987,14 @@ fn check_guide_references(
         let resolved = nfc(&resolve(base_dir, path_part));
         match items_by_path.get(&resolved) {
             None => {
-                report.push_at_pos(
+                report.push_full(
                     OPF_031,
                     Severity::Error,
                     format!("guide reference '{href}' is not declared in the manifest"),
                     opf_path,
                     Position::of(r),
+                    "opf.guide.reference_not_in_manifest",
+                    vec![href.to_string()],
                 );
                 if !name_index.contains_key(&resolved) {
                     report.push_node(
@@ -4000,12 +4044,14 @@ fn check_guide_references(
                 if !is_referenced_content_document_type(mt, is_epub3)
                     && !is_deprecated_content_document_type(mt)
                 {
-                    report.push_at_pos(
+                    report.push_full(
                         OPF_032,
                         Severity::Error,
                         format!("guide reference '{href}' does not target a Content Document"),
                         opf_path,
                         Position::of(r),
+                        "opf.guide.reference_not_content_document",
+                        vec![href.to_string()],
                     );
                 }
                 // Independently of that, the guide reference is subject to the
@@ -4023,7 +4069,7 @@ fn check_guide_references(
                 if !crate::cmt::is_core_media_type(mt)
                     && !crate::foreign::fallback_reaches_core(id, items, fallback_map)
                 {
-                    report.push_at_pos(
+                    report.push_full(
                         RSC_032,
                         Severity::Error,
                         format!(
@@ -4031,6 +4077,8 @@ fn check_guide_references(
                         ),
                         opf_path,
                         Position::of(r),
+                        "opf.guide.reference_foreign_no_fallback",
+                        vec![href.to_string()],
                     );
                 }
                 // epubcheck only resolves a fragment against XHTML and SVG
@@ -4605,12 +4653,14 @@ fn check_duplicate_ids(doc: &roxmltree::Document, opf_path: &str, report: &mut R
     }
     for (node, id) in ids() {
         if counts.get(&id).is_some_and(|&c| c > 1) {
-            report.push_at_pos(
+            report.push_full(
                 RSC_005,
                 Severity::Error,
                 format!("duplicate id \"{id}\""),
                 opf_path,
                 Position::of(node),
+                "opf.package.duplicate_id",
+                vec![id.to_string()],
             );
         }
     }
@@ -4685,11 +4735,13 @@ fn decode_opf_bytes(
                 .clone()
                 .unwrap_or_else(|| String::from_utf8_lossy(bytes).into_owned());
             if utf16_opf_validated_as_3(&peek, options) {
-                report.push_at(
+                report.push_at_rule(
                     RSC_027,
                     Severity::Warning,
                     "the OPF is UTF-16 encoded; EPUB requires UTF-8",
                     opf_path,
+                    "opf.encoding.utf16",
+                    vec![],
                 );
             }
             let text = match decoded {
@@ -4987,7 +5039,7 @@ fn check_declared_version_advisory(
     if signals.len() < 2 {
         return;
     }
-    report.push_at(
+    report.push_at_rule(
         ADV_004,
         Severity::Usage,
         format!(
@@ -4997,6 +5049,8 @@ fn check_declared_version_advisory(
             signals.join(", ")
         ),
         opf_path,
+        "opf.package.epub3_content_declared_epub2",
+        vec![signals.join(", ").to_string()],
     );
 }
 
@@ -5188,12 +5242,14 @@ fn check_unique_identifier(
     // Measured on 5.4.0, EPUB 3 and 2.
     let uid_attr = pkg.attr_no_ns("unique-identifier");
     if uid_attr == Some("") {
-        report.push_at_pos(
+        report.push_full(
             OPF_048,
             Severity::Error,
             "<package>'s unique-identifier attribute has no value",
             opf_path,
             pos,
+            "opf.package.unique_identifier_empty",
+            vec![],
         );
     }
     match uid_attr {
@@ -5238,12 +5294,14 @@ fn check_unique_identifier(
                 "opf.package.missing_unique_identifier_attribute",
                 Vec::new(),
             );
-            report.push_at_pos(
+            report.push_full(
                 OPF_048,
                 Severity::Error,
                 "<package> is missing its required unique-identifier attribute",
                 opf_path,
                 pos,
+                "opf.package.unique_identifier_missing",
+                vec![],
             );
             // epubcheck reports OPF-030 here too, printing its Java `null` for
             // the value it never read. The id, the severity and the count
@@ -5475,19 +5533,23 @@ fn check_rendition(ocf: &mut Ocf, opf_path: &str, options: &crate::Options, repo
         // "not found" would be false. epubcheck's `PackageDocumentPeeker`
         // cannot read a version from it either, hence OPF-001.
         None if ocf.is_unreadable(opf_path) => {
-            report.push_at(
+            report.push_at_rule(
                 OPF_001,
                 Severity::Error,
                 "the EPUB version could not be determined: the package document could not be read",
                 opf_path,
+                "opf.package.version_undetermined",
+                vec![],
             );
             return;
         }
         None => {
-            report.push(
+            report.push_rule(
                 OPF_002,
                 Severity::Fatal,
                 format!("OPF package document not found: {opf_path}"),
+                "opf.package.not_found",
+                vec![opf_path.to_string()],
             );
             return;
         }
@@ -5728,7 +5790,7 @@ fn check_text(
     };
     let major = match requested_major {
         Some(requested) if requested != declared_major => {
-            report.push_at(
+            report.push_at_rule(
                 PKG_001,
                 Severity::Warning,
                 format!(
@@ -5736,6 +5798,8 @@ fn check_text(
                      but the package document declares version {version}"
                 ),
                 opf_path,
+                "opf.package.version_overridden",
+                vec![requested.to_string(), version.to_string()],
             );
             requested
         }
@@ -5801,12 +5865,14 @@ fn check_text(
             // included.
             if is_epub3 {
                 for token in v.xml_tokens().filter(|t| !vocab_property_is_well_formed(t)) {
-                    report.push_at_pos(
+                    report.push_full(
                         OPF_026,
                         Severity::Error,
                         format!("properties value '{token}' is not well-formed"),
                         opf_path,
                         Position::of(n),
+                        "opf.manifest_item.properties_malformed",
+                        vec![token.to_string()],
                     );
                 }
             }
@@ -5828,12 +5894,14 @@ fn check_text(
         {
             if is_epub3 {
                 for token in v.xml_tokens().filter(|t| !vocab_property_is_well_formed(t)) {
-                    report.push_at_pos(
+                    report.push_full(
                         OPF_026,
                         Severity::Error,
                         format!("link rel '{token}' is not well-formed"),
                         opf_path,
                         Position::of(n),
+                        "opf.link.rel_malformed",
+                        vec![token.to_string()],
                     );
                 }
             }
@@ -5908,13 +5976,15 @@ fn check_text(
         // the two `opf-legacy-oebps12-mediatype-*` books prints
         // `USAGE(OPF-047)`. At warning level we announced a legacy package by
         // default where epubcheck says nothing without `-u`.
-        report.push_at_pos(
+        report.push_full(
             OPF_047,
             Severity::Usage,
             "package document uses legacy OEBPS 1.2 syntax, allowing backwards \
              compatibility",
             opf_path,
             Position::of(pkg),
+            "opf.package.oebps12_syntax",
+            vec![],
         );
     }
     // PKG-023 (usage): validation profiles are an EPUB 3 feature, so asking
@@ -5930,11 +6000,13 @@ fn check_text(
     // as an ignored profile would describe a request the caller never
     // successfully made.
     if is_epub2 && crate::PROFILES.contains(&profile.unwrap_or_default()) {
-        report.push_at(
+        report.push_at_rule(
             PKG_023,
             Severity::Usage,
             "validation profiles do not apply to EPUB 2; the default profile was used",
             opf_path,
+            "opf.profile.not_applicable_epub2",
+            vec![],
         );
     }
     // The 'dict'/'edupub'/'preview' CLI profiles are all EPUB 3-only
@@ -6524,12 +6596,14 @@ fn check_text(
                     .collect();
                 if crate::xmlext::is_xml_blank(&text) {
                     let name = n.tag_name().name();
-                    report.push_at_pos(
+                    report.push_full(
                         OPF_055,
                         Severity::Warning,
                         format!("dc:{name} is empty"),
                         opf_path,
                         Position::of(n),
+                        "opf.metadata.required_element_empty",
+                        vec![name.to_string()],
                     );
                 }
             }
@@ -6587,7 +6661,7 @@ fn check_text(
                     vec![text.trim_matches(crate::xmlext::is_xml_space).to_string()],
                 );
             } else {
-                report.push_at_pos(
+                report.push_full(
                     OPF_054,
                     Severity::Error,
                     format!(
@@ -6596,6 +6670,8 @@ fn check_text(
                     ),
                     opf_path,
                     Position::of(n),
+                    "opf.metadata.date_invalid",
+                    vec![text.trim_matches(crate::xmlext::is_xml_space).to_string()],
                 );
             }
         }
@@ -6772,12 +6848,14 @@ fn check_text(
         {
             let sum: f64 = parts.iter().sum();
             if (total - sum).abs() > 1.0 {
-                report.push_at_pos(
+                report.push_full(
                     MED_016,
                     Severity::Warning,
                     "media:duration total does not match the sum of overlay durations",
                     opf_path,
                     Position::of(md),
+                    "opf.smil.duration_sum_mismatch",
+                    vec![],
                 );
             }
         }
@@ -6963,12 +7041,14 @@ fn check_text(
             // reports RSC-001 for the file it cannot find, plus OPF-003 for the
             // real file nothing declares.
             if is_epub3 && !is_remote_url(href) && href.contains('#') {
-                report.push_at_pos(
+                report.push_full(
                     OPF_091,
                     Severity::Error,
                     format!("manifest item href '{href}' must not have a fragment identifier"),
                     opf_path,
                     Position::of(item),
+                    "opf.manifest_item.href_has_fragment",
+                    vec![href.to_string()],
                 );
             }
             // EPUB 3 only (#95): `OPFHandler30` owns this one too, and an
@@ -7087,12 +7167,14 @@ fn check_text(
             // OPF-042 version-scoped (#91). It is invisible to a grep for
             // call sites, which is why three hand audits walked past this.
             if !is_epub3 && mt == "text/x-oeb1-css" {
-                report.push_at_pos(
+                report.push_full(
                     OPF_037,
                     Severity::Warning,
                     "media-type 'text/x-oeb1-css' is a deprecated OEB 1.x construct",
                     opf_path,
                     Position::of(item),
+                    "opf.manifest_item.oeb1_css_media_type",
+                    vec![],
                 );
             }
             // OPF-038/OPF-039: inside an **OEBPS 1.2** package the modern
@@ -7113,7 +7195,7 @@ fn check_text(
             // stays unimplemented, which is the rest of the scope decision.
             if is_oeb12 {
                 if mt == "text/html" {
-                    report.push_at_pos(
+                    report.push_full(
                         OPF_038,
                         Severity::Warning,
                         format!(
@@ -7122,10 +7204,12 @@ fn check_text(
                         ),
                         opf_path,
                         Position::of(item),
+                        "opf.manifest_item.oeb12_document_media_type",
+                        vec![mt.to_string()],
                     );
                 } else if item.attr_no_ns("fallback").is_none() {
                     if mt == "application/xhtml+xml" || mt == "application/x-dtbook+xml" {
-                        report.push_at_pos(
+                        report.push_full(
                             OPF_038,
                             Severity::Warning,
                             format!(
@@ -7134,9 +7218,11 @@ fn check_text(
                             ),
                             opf_path,
                             Position::of(item),
+                            "opf.manifest_item.oeb12_document_media_type",
+                            vec![mt.to_string()],
                         );
                     } else if mt == "text/css" {
-                        report.push_at_pos(
+                        report.push_full(
                             OPF_039,
                             Severity::Warning,
                             format!(
@@ -7145,6 +7231,8 @@ fn check_text(
                             ),
                             opf_path,
                             Position::of(item),
+                            "opf.manifest_item.oeb12_css_media_type",
+                            vec![mt.to_string()],
                         );
                     }
                 }
@@ -7203,12 +7291,14 @@ fn check_text(
                     );
                 }
                 if resolved_nfc == opf_own_name {
-                    report.push_at_pos(
+                    report.push_full(
                         OPF_099,
                         Severity::Error,
                         format!("manifest item '{id}' references the package document itself"),
                         opf_path,
                         Position::of(item),
+                        "opf.manifest_item.references_package",
+                        vec![id.to_string()],
                     );
                 }
                 // A manifest line written twice — same id, same href — is one
@@ -7227,7 +7317,7 @@ fn check_text(
                     resolved.clone()
                 };
                 match resource_seen.get(&same_resource) {
-                    Some(first_id) if first_id != id => report.push_at_pos(
+                    Some(first_id) if first_id != id => report.push_full(
                         OPF_074,
                         Severity::Error,
                         format!(
@@ -7235,6 +7325,8 @@ fn check_text(
                         ),
                         opf_path,
                         Position::of(item),
+                        "opf.manifest_item.duplicate_resource",
+                        vec![id.to_string(), first_id.to_string()],
                     ),
                     Some(_) => {}
                     None => {
@@ -7519,11 +7611,13 @@ fn check_text(
     fallback_targets.sort();
     for target in fallback_targets {
         if !items.contains_key(target) {
-            report.push_at(
+            report.push_at_rule(
                 OPF_040,
                 Severity::Error,
                 format!("fallback references unknown manifest item id '{target}'"),
                 opf_path,
+                "opf.manifest_item.fallback_unknown_id",
+                vec![target.to_string()],
             );
         }
     }
@@ -7531,11 +7625,13 @@ fn check_text(
     fallback_style_targets.sort();
     for target in fallback_style_targets {
         if !items.contains_key(target) {
-            report.push_at(
+            report.push_at_rule(
                 OPF_041,
                 Severity::Error,
                 format!("fallback-style references unknown manifest item id '{target}'"),
                 opf_path,
+                "opf.manifest_item.fallback_style_unknown_id",
+                vec![target.to_string()],
             );
         }
     }
@@ -7557,11 +7653,13 @@ fn check_text(
                 && !rest.is_empty()
                 && declared.contains(&nfc(name))
             {
-                report.push_at(
+                report.push_at_rule(
                     PKG_025,
                     Severity::Error,
                     format!("'{name}' is a publication resource stored inside META-INF"),
                     name.as_str(),
+                    "ocf.meta_inf.publication_resource",
+                    vec![name.to_string()],
                 );
             }
         }
@@ -7570,12 +7668,14 @@ fn check_text(
         // reserved name is the root `mimetype` only; one in a subdirectory is
         // an ordinary file. epubcheck 5.4.0 gives only USAGE OPF-097.
         if declared.contains("mimetype") {
-            report.push_at(
+            report.push_at_rule(
                 crate::ids::SPEC_006,
                 Severity::Error,
                 "the mimetype file is listed in the manifest; it is not a publication resource"
                     .to_string(),
                 opf_path,
+                "opf.manifest.mimetype_listed",
+                Vec::new(),
             );
         }
     }
@@ -7840,12 +7940,14 @@ fn check_text(
     {
         let rel_tokens: Vec<&str> = link.attr_no_ns("rel").unwrap_or("").xml_tokens().collect();
         if rel_tokens.contains(&"alternate") && rel_tokens.len() > 1 {
-            report.push_at_pos(
+            report.push_full(
                 OPF_089,
                 Severity::Error,
                 "the \"alternate\" keyword must not be combined with other link relationships",
                 opf_path,
                 Position::of(link),
+                "opf.link.alternate_combined",
+                vec![],
             );
         }
         // Deprecated metadata link-rel keywords (EPUB 3 §D.4.1): the legacy
@@ -7954,12 +8056,14 @@ fn check_text(
             && let Some(mt) = media_type
             && !mt.starts_with("audio/")
         {
-            report.push_at_pos(
+            report.push_full(
                 OPF_095,
                 Severity::Error,
                 format!("a \"voicing\" link's media-type '{mt}' must be an audio type"),
                 opf_path,
                 Position::of(link),
+                "opf.link.voicing_not_audio",
+                vec![mt.to_string()],
             );
         }
         let Some(href_attr) = attr_no_ns_node(link, "href") else {
@@ -7970,12 +8074,14 @@ fn check_text(
             .trim_matches(crate::url::is_url_edge_space);
         if let Some(frag) = href.strip_prefix('#') {
             if items.contains_key(frag) {
-                report.push_at_pos(
+                report.push_full(
                     OPF_098,
                     Severity::Error,
                     "a link target must not reference a manifest item id",
                     opf_path,
                     Position::of(link),
+                    "opf.link.targets_manifest_id",
+                    vec![],
                 );
             }
             continue;
@@ -8036,12 +8142,14 @@ fn check_text(
         }
         if is_external(href) {
             if media_type_always_required && media_type.is_none() {
-                report.push_at_pos(
+                report.push_full(
                     OPF_094,
                     Severity::Error,
                     "a \"record\"/\"voicing\" link must declare a media-type even when remote",
                     opf_path,
                     Position::of(link),
+                    "opf.link.remote_missing_media_type",
+                    vec![],
                 );
             }
             continue;
@@ -8104,12 +8212,14 @@ fn check_text(
         // without a media-type is OPF-093 there (measured on 5.4.0). Its own
         // OPF-094 fixtures are both remote, which the branch above covers.
         if media_type.is_none() {
-            report.push_at_pos(
+            report.push_full(
                 OPF_093,
                 Severity::Error,
                 "a link to a local resource must declare a media-type",
                 opf_path,
                 Position::of(link),
+                "opf.link.local_missing_media_type",
+                vec![],
             );
         }
     }
@@ -8210,12 +8320,14 @@ fn check_text(
                 Vec::new(),
             );
             if !items.contains_key(page_map.trim_matches(crate::xmlext::is_xml_space)) {
-                report.push_at_pos(
+                report.push_full(
                     OPF_063,
                     Severity::Warning,
                     format!("page-map reference '{page_map}' was not found in the manifest"),
                     opf_path,
                     Position::of(sp),
+                    "opf.spine.page_map_not_in_manifest",
+                    vec![page_map.to_string()],
                 );
             }
         }
@@ -8240,12 +8352,14 @@ fn check_text(
                 .iter()
                 .all(|ir| ir.attr_no_ns("linear").map(crate::xmlext::trim_xml_space) == Some("no"))
         {
-            report.push_at_pos(
+            report.push_full(
                 OPF_033,
                 Severity::Error,
                 "<spine> contains no linear resources",
                 opf_path,
                 Position::of(sp),
+                "opf.spine.no_linear_items",
+                vec![],
             );
         }
         let mut spine_seen: HashSet<&str> = HashSet::new();
@@ -8353,7 +8467,7 @@ fn check_text(
                                 "image/svg+xml",
                             ];
                             if !is_epub3 && EPUB2_NON_SPINE_TYPES.contains(&mt.as_str()) {
-                                report.push_at_pos(
+                                report.push_full(
                                     OPF_042,
                                     Severity::Error,
                                     format!(
@@ -8361,6 +8475,8 @@ fn check_text(
                                     ),
                                     opf_path,
                                     Position::of(ir),
+                                    "opf.spine.itemref_forbidden_media_type",
+                                    vec![idref.to_string(), mt.to_string()],
                                 );
                                 continue;
                             }
@@ -8385,12 +8501,14 @@ fn check_text(
                                     // distinct from OPF-043 (no fallback at all).
                                     // Same ERROR either way; the ID sharpens the
                                     // message (#41).
-                                    report.push_at_pos(
+                                    report.push_full(
                                         OPF_044,
                                         Severity::Error,
                                         format!("spine item idref '{idref}' has non-content media-type '{mt}' whose fallback chain never reaches a content document"),
                                         opf_path,
                                         Position::of(ir),
+                                        "opf.spine.fallback_never_reaches_content",
+                                        vec![idref.to_string(), mt.to_string()],
                                     );
                                 } else {
                                     // Error, not a warning: a spine item the
@@ -8644,12 +8762,14 @@ fn check_text(
                 ),
                 Some((ncx_path, mt)) => {
                     if mt != NCX {
-                        report.push_at_pos(
+                        report.push_full(
                             OPF_050,
                             Severity::Error,
                             format!("spine 'toc' references '{toc}' with media-type '{mt}'; an NCX ({NCX}) is expected"),
                             opf_path,
                             Position::of(sp),
+                            "opf.spine.toc_media_type_not_ncx",
+                            vec![toc.to_string(), mt.to_string(), NCX.to_string()],
                         );
                     } else if let Some(orig) = name_index.get(&nfc(ncx_path)).cloned()
                         && let Some(b) = ocf.read_content(&orig)
@@ -8809,11 +8929,13 @@ fn check_text(
             );
         }
         if spine_order.contains_key(&nfc(path)) {
-            report.push_at(
+            report.push_at_rule(
                 OPF_077,
                 Severity::Warning,
                 "the Data Navigation Document should not be referenced from the spine",
                 opf_path,
+                "opf.spine.data_nav_in_spine",
+                vec![],
             );
         }
     }
@@ -9732,7 +9854,7 @@ fn check_text(
                     }
                     let target = nfc(&resolve(&dir_here, &href));
                     if fixed_layout_docs.get(&target) == Some(&false) {
-                        report.push_at_pos(
+                        report.push_full(
                             NAV_009,
                             Severity::Error,
                             format!(
@@ -9740,6 +9862,8 @@ fn check_text(
                             ),
                             path.clone(),
                             Position::of(region_nav),
+                            "regionnav.target.not_fixed_layout",
+                            vec![href.to_string()],
                         );
                     }
                 }
@@ -10525,12 +10649,14 @@ fn check_text(
         // not an error (the document may still be usable).
         for ns in d.root_element().namespaces() {
             if ns.name() == Some("epub") && ns.uri() != EPUB_NS {
-                report.push_at_pos(
+                report.push_full(
                     HTM_010,
                     Severity::Usage,
                     format!("Namespace \"{}\" is unusual", ns.uri()),
                     path.clone(),
                     Position::of(d.root_element()),
+                    "opf.content_document.unusual_namespace",
+                    vec![ns.uri().to_string()],
                 );
             }
         }
@@ -10687,20 +10813,24 @@ fn check_text(
                     && n.tag_name().name() == "object"
                     && essence(actual_type) != essence(declared_type)
                 {
-                    report.push_at_pos(
+                    report.push_full(
                         OPF_013,
                         Severity::Error,
                         text,
                         path.clone(),
                         Position::of(n),
+                        "opf.content_document.declared_type_mismatch",
+                        vec![declared_type.to_string(), actual_type.to_string()],
                     );
                 } else {
-                    report.push_at_pos(
+                    report.push_full(
                         OPF_013,
                         Severity::Warning,
                         text,
                         path.clone(),
                         Position::of(n),
+                        "opf.content_document.declared_type_mismatch",
+                        vec![declared_type.to_string(), actual_type.to_string()],
                     );
                 }
             }
@@ -10791,12 +10921,14 @@ fn check_text(
                             vec![href.to_string()],
                         );
                     } else if crate::url::has_unregistered_scheme(href) {
-                        report.push_at_pos(
+                        report.push_full(
                             HTM_025,
                             Severity::Warning,
                             format!("URL '{href}' uses an unregistered scheme"),
                             path.clone(),
                             Position::of(a),
+                            "opf.content_document.unregistered_scheme",
+                            vec![href.to_string()],
                         );
                     }
                 }
@@ -10812,12 +10944,14 @@ fn check_text(
                 // `is_external` bail-out below, which counts an empty href as
                 // external (nothing to resolve) and would skip past this.
                 if href.trim_matches(crate::url::is_url_edge_space).is_empty() {
-                    report.push_at_pos(
+                    report.push_full(
                         HTM_045,
                         Severity::Usage,
                         "the empty \"href\" points this document at itself",
                         path.clone(),
                         Position::of(a),
+                        "opf.content_document.empty_href_self",
+                        vec![],
                     );
                     continue;
                 }
@@ -10929,7 +11063,7 @@ fn check_text(
                 if let Some(&(_, kind)) = target_ids.get(frag_key(frag).as_ref())
                     && kind != IdKind::Generic
                 {
-                    report.push_at_pos(
+                    report.push_full(
                         RSC_014,
                         Severity::Usage,
                         format!(
@@ -10938,6 +11072,8 @@ fn check_text(
                         ),
                         path.clone(),
                         Position::of(a),
+                        "opf.content_document.hyperlink_incompatible_target",
+                        vec![href.to_string(), kind.token().to_string()],
                     );
                 }
             }
@@ -11038,7 +11174,7 @@ fn check_text(
                     continue;
                 };
                 if !ref_kind.accepts(kind) {
-                    report.push_at_pos(
+                    report.push_full(
                         RSC_014,
                         Severity::Usage,
                         format!(
@@ -11047,6 +11183,8 @@ fn check_text(
                         ),
                         path.clone(),
                         Position::of(n),
+                        "opf.content_document.reference_incompatible_target",
+                        vec![href.to_string(), kind.token().to_string()],
                     );
                 }
             }
@@ -11066,12 +11204,14 @@ fn check_text(
                 && href.contains('#')
                 && items_by_path.contains_key(nfc(&resolve(&dir, href)).as_str())
             {
-                report.push_at_pos(
+                report.push_full(
                     RSC_013,
                     Severity::Usage,
                     format!("stylesheet reference '{href}' must not have a fragment identifier"),
                     path.clone(),
                     Position::of(n),
+                    "opf.content_document.stylesheet_fragment",
+                    vec![href.to_string()],
                 );
             }
         }
@@ -11212,12 +11352,14 @@ fn check_text(
                 // An undeclared target stops at RSC-007 or RSC-008 first.
                 let declared = items.values().any(|(ip, _)| nfc(ip) == resolved);
                 if !is_svg && declared {
-                    report.push_at_pos(
+                    report.push_full(
                         RSC_009,
                         Severity::Warning,
                         format!("non-SVG image '{v}' is referenced with a fragment identifier"),
                         path.clone(),
                         Position::of(n),
+                        "opf.content_document.raster_image_fragment",
+                        vec![v.to_string()],
                     );
                 }
             }
@@ -11283,12 +11425,14 @@ fn check_text(
                         // false positive found via a real `nav-landmarks-
                         // valid` fixture using exactly that shape).
                         if is_remote_url(href) || is_file_url(href) {
-                            report.push_at_pos(
+                            report.push_full(
                                 NAV_010,
                                 Severity::Error,
                                 format!("external link '{href}' in a toc/page-list/landmarks nav"),
                                 path.clone(),
                                 Position::of(a),
+                                "navdoc.link.external_in_nav",
+                                vec![href.to_string()],
                             );
                         }
                     }
@@ -12464,7 +12608,7 @@ fn check_text(
                             && u.contains('#')
                             && items_by_path.contains_key(target.as_str())
                         {
-                            report.push_at_pos(
+                            report.push_full(
                                 RSC_013,
                                 Severity::Usage,
                                 format!(
@@ -12472,6 +12616,8 @@ fn check_text(
                                 ),
                                 path.clone(),
                                 Position::of(node),
+                                "opf.content_document.stylesheet_fragment",
+                                vec![u.to_string()],
                             );
                         }
                         resource_refs.insert(target);
@@ -12587,12 +12733,14 @@ fn check_text(
                     && let Some(class) = node.attr_no_ns("class")
                     && class.xml_tokens().count() > 1
                 {
-                    report.push_at_pos(
+                    report.push_full(
                         CSS_005,
                         Severity::Usage,
                         "link element's class names conflicting alt style tags",
                         path.clone(),
                         Position::of(node),
+                        "opf.content_document.alt_style_class_conflict",
+                        vec![],
                     );
                 }
                 // CSS-015: an alternate-stylesheet link must have a
@@ -12730,7 +12878,7 @@ fn check_text(
                     } else {
                         (unused_id, unused_sev)
                     };
-                    report.push_at_pos(
+                    report.push_full(
                         id,
                         sev,
                         format!(
@@ -12738,6 +12886,8 @@ fn check_text(
                         ),
                         path.clone(),
                         Position::of(d.root_element()),
+                        "opf.content_document.property_declared_unneeded",
+                        vec![name.to_string()],
                     );
                 }
             }
@@ -12762,12 +12912,14 @@ fn check_text(
             // (confirmed the hard way: a naive uniform version false-
             // positived on `index-whole-pub-valid`).
             if declared_tokens.contains(&"index") && crate::indexes::index_elements(&d).is_empty() {
-                report.push_at_pos(
+                report.push_full(
                     OPF_015,
                     Severity::Error,
                     "the \"index\" property is declared but doesn't appear to be needed",
                     path.clone(),
                     Position::of(d.root_element()),
+                    "opf.manifest_item.index_property_unneeded",
+                    vec![],
                 );
             }
         }
@@ -12896,12 +13048,14 @@ fn check_text(
             .filter(|r| !restricted_remote_refs.contains(*r))
         {
             if crate::url::is_insecure_remote(r) {
-                report.push_at_pos(
+                report.push_full(
                     RSC_031,
                     Severity::Warning,
                     format!("remote resource '{r}' should use https"),
                     path.clone(),
                     Position::of(d.root_element()),
+                    "opf.content_document.remote_not_https",
+                    vec![r.to_string()],
                 );
             }
         }
@@ -12924,12 +13078,14 @@ fn check_text(
     let is_dictionary_pub = is_dict_pub;
     // At the first dictionary-typed element, where epubcheck puts it.
     if !is_dictionary_type && let Some((path, pos)) = &first_dictionary_marker {
-        report.push_at_pos(
+        report.push_full(
             OPF_079,
             Severity::Warning,
             "dictionary content was detected, but the dc:type identifier \"dictionary\" is not declared",
             path.as_str(),
             *pos,
+            "opf.dictionary.dc_type_missing",
+            vec![],
         );
     }
 
@@ -14860,38 +15016,46 @@ fn check_text(
                 if declared.is_some()
                     && !overlay_on_non_content_doc.contains(content_doc_path.as_str())
                 {
-                    report.push_at(
+                    report.push_at_rule(
                         MED_013,
                         Severity::Error,
                         "content document declares a media-overlay attribute but is not referenced from that overlay",
                         content_doc_path.clone(),
+                        "opf.smil.overlay_not_referencing_document",
+                        vec![],
                     );
                 }
             }
             1 => {
                 let actual_overlay = actual.unwrap().iter().next().unwrap();
                 match declared {
-                    None => report.push_at(
+                    None => report.push_at_rule(
                         MED_010,
                         Severity::Error,
                         "content document is referenced from a media overlay but has no media-overlay attribute",
                         content_doc_path.clone(),
+                        "opf.smil.document_missing_overlay_attribute",
+                        vec![],
                     ),
-                    Some(d) if d != actual_overlay => report.push_at(
+                    Some(d) if d != actual_overlay => report.push_at_rule(
                         MED_012,
                         Severity::Error,
                         "content document references the wrong media overlay",
                         content_doc_path.clone(),
+                        "opf.smil.wrong_overlay",
+                        vec![],
                     ),
                     Some(_) => {}
                 }
             }
             _ => {
-                report.push_at(
+                report.push_at_rule(
                     MED_011,
                     Severity::Error,
                     "content document is declared/referenced in more than one media overlay",
                     content_doc_path.clone(),
+                    "opf.smil.document_in_multiple_overlays",
+                    vec![],
                 );
             }
         }
@@ -15099,11 +15263,13 @@ fn check_dictionaries(
             continue;
         }
         if !path.to_ascii_lowercase().ends_with(".xml") {
-            report.push_at(
+            report.push_at_rule(
                 OPF_080,
                 Severity::Warning,
                 format!("Search Key Map document '{path}' should have an .xml extension"),
                 opf_path,
+                "opf.dictionary.search_key_map_extension",
+                vec![path.to_string()],
             );
         }
         let Some(orig) = name_index.get(&nfc(path)).cloned() else {
@@ -15156,12 +15322,14 @@ fn check_dictionaries(
                 && target_mt != "application/xhtml+xml"
                 && target_mt != "image/svg+xml"
             {
-                report.push_at_pos(
+                report.push_full(
                     RSC_021,
                     Severity::Error,
                     format!("search-key-group href '{href}' does not target a Content Document"),
                     path.as_str(),
                     Position::of(d.root_element()),
+                    "opf.dictionary.search_key_group_not_content_document",
+                    vec![href.to_string()],
                 );
                 continue;
             }
@@ -15452,7 +15620,7 @@ fn check_dictionaries(
             }
             match items_by_path.get(&resolved) {
                 None => {
-                    report.push_at_pos(
+                    report.push_full(
                         OPF_081,
                         Severity::Error,
                         format!(
@@ -15460,6 +15628,8 @@ fn check_dictionaries(
                         ),
                         opf_path,
                         Position::of(link),
+                        "opf.dictionary.link_not_in_manifest",
+                        vec![href.to_string()],
                     );
                     // A second, different question, and epubcheck asks both:
                     // OPF-081 is "the manifest does not declare this", and
@@ -15510,32 +15680,38 @@ fn check_dictionaries(
                             skm_owner.insert(resolved.clone(), idx);
                         }
                     } else if mt != "application/xhtml+xml" && mt != "image/svg+xml" {
-                        report.push_at_pos(
+                        report.push_full(
                             OPF_084,
                             Severity::Error,
                             format!("dictionary collection link '{href}' is neither a Search Key Map Document nor an XHTML Content Document"),
                             opf_path,
                             Position::of(link),
+                            "opf.dictionary.link_wrong_type",
+                            vec![href.to_string()],
                         );
                     }
                 }
             }
         }
         match skm_count {
-            0 => report.push_at_pos(
+            0 => report.push_full(
                 OPF_083,
                 Severity::Error,
                 "a dictionary collection contains no Search Key Map Document",
                 opf_path,
                 Position::of(*collection),
+                "opf.dictionary.no_search_key_map",
+                vec![],
             ),
             1 => {}
-            _ => report.push_at_pos(
+            _ => report.push_full(
                 OPF_082,
                 Severity::Error,
                 "a dictionary collection must not contain more than one Search Key Map Document",
                 opf_path,
                 Position::of(*collection),
+                "opf.dictionary.multiple_search_key_maps",
+                vec![],
             ),
         }
         if !has_dict_content {
@@ -15729,11 +15905,13 @@ fn check_external_identifiers(
             continue;
         };
         if public_id != *allowed_public || system_id != *allowed_system {
-            report.push_at(
+            report.push_at_rule(
                 OPF_073,
                 Severity::Error,
                 format!("DOCTYPE external identifier is not allowed for media type '{mt}'"),
                 opf_path,
+                "opf.content_document.doctype_external_id",
+                vec![mt.to_string()],
             );
         }
     }
@@ -15769,11 +15947,13 @@ fn check_image_signatures(
             // epubcheck's `BitmapChecker` reports an image it cannot read as
             // corrupt, and nothing else does.
             if ocf.claim_unreadable(&orig) {
-                report.push_at(
+                report.push_at_rule(
                     PKG_021,
                     Severity::Error,
                     format!("image '{path}' is corrupt (it could not be read)"),
                     path.as_str(),
+                    "opf.image.unreadable",
+                    vec![path.to_string()],
                 );
             }
             continue;
@@ -15786,35 +15966,43 @@ fn check_image_signatures(
         // header matches nothing is a declared/actual mismatch (OPF-029), not
         // MED-004 - that was the divergence in #45.
         if bytes.len() < 4 {
-            report.push_at(
+            report.push_at_rule(
                 MED_004,
                 Severity::Error,
                 format!("image '{path}' is corrupt (too short to contain an image header)"),
                 path.as_str(),
+                "opf.image.too_short",
+                vec![path.to_string()],
             );
-            report.push_at(
+            report.push_at_rule(
                 PKG_021,
                 Severity::Error,
                 format!("image '{path}' is corrupt"),
                 path.as_str(),
+                "opf.image.corrupt",
+                vec![path.to_string()],
             );
             continue;
         }
         match crate::image::sniff_image_type(&bytes) {
             None => {
-                report.push_at(
+                report.push_at_rule(
                     OPF_029,
                     Severity::Error,
                     format!(
                         "image '{path}' is declared as '{mt}' but its content doesn't match that media type"
                     ),
                     path.as_str(),
+                    "opf.image.media_type_mismatch",
+                    vec![path.to_string(), mt.to_string()],
                 );
-                report.push_at(
+                report.push_at_rule(
                     PKG_021,
                     Severity::Error,
                     format!("image '{path}' is corrupt"),
                     path.as_str(),
+                    "opf.image.corrupt",
+                    vec![path.to_string()],
                 );
             }
             Some(actual) => {
@@ -16294,12 +16482,14 @@ fn check_font_obfuscation(
             .find(|(path, _)| nfc(path) == resolved)
             .map(|(_, mt)| mt.as_str());
         if !media_type.is_some_and(|mt| FONT_CORE_MEDIA_TYPES.contains(&mt)) {
-            report.push_at_pos(
+            report.push_full(
                 PKG_026,
                 Severity::Error,
                 format!("obfuscated resource '{uri}' is not a font Core Media Type"),
                 ENC,
                 Position::of(enc_data),
+                "ocf.obfuscation.not_font",
+                vec![uri.to_string()],
             );
         }
     }

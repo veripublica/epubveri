@@ -51,12 +51,14 @@ pub(crate) fn check_misplaced(d: &roxmltree::Document, path: &str, report: &mut 
             && n.tag_name().name() == "nav"
             && n.attribute((EPUB_NS, "type")) == Some("region-based")
     }) {
-        report.push_at_pos(
+        report.push_full(
             HTM_052,
             Severity::Error,
             "region-based navigation must be defined in the Data Navigation Document, not here",
             path,
             Position::of(n),
+            "regionnav.location.not_data_nav",
+            vec![],
         );
     }
 }

@@ -72,12 +72,14 @@ pub(crate) fn check_xml_version(text: &str, path: &str, report: &mut Report) {
     {
         let decl = &text.trim_start()[..decl_end + "<?xml".len() + "?>".len()];
         if decl.contains("version=\"1.1\"") || decl.contains("version='1.1'") {
-            report.push_at_pos(
+            report.push_full(
                 HTM_001,
                 Severity::Error,
                 "XML declaration must not use version 1.1",
                 path,
                 Position::of_offset(text, offset_in(text, decl)),
+                "htm.xml_declaration.version_1_1",
+                vec![],
             );
         }
     }
@@ -876,12 +878,14 @@ fn check_doctype(text: &str, path: &str, report: &mut Report) {
             let Some(end) = rest.find('>') else { continue };
             let decl = &rest[..end];
             if decl.contains("SYSTEM") || decl.contains("PUBLIC") {
-                report.push_at_pos(
+                report.push_full(
                     HTM_003,
                     Severity::Error,
                     "entity is declared external (SYSTEM/PUBLIC)",
                     path,
                     Position::of_offset(text, offset_in(text, decl)),
+                    "htm.entity.external",
+                    vec![],
                 );
             }
         }
@@ -924,12 +928,14 @@ pub(crate) fn check_opf_doctype(text: &str, opf_path: &str, report: &mut Report)
         && public_id.is_none_or(|p| p == OEB12_PUBLIC)
         && system_id.is_none_or(|s| s == OEB12_SYSTEM);
     if !allowed {
-        report.push_at_pos(
+        report.push_full(
             HTM_009,
             Severity::Error,
             format!("the OPF document's DOCTYPE '{root_name}' is not a legacy OEB 1.2 package"),
             opf_path,
             Position::of_offset(text, offset_in(text, root_name)),
+            "htm.doctype.not_oeb12_package",
+            vec![root_name.to_string()],
         );
     }
 }
@@ -1228,19 +1234,23 @@ pub(crate) fn check_dom(d: &roxmltree::Document, path: &str, is_epub3: bool, rep
                 .is_some_and(|t| crate::xmlext::trim_xml_space(t) == "image")
         {
             match node.attr_no_ns("alt") {
-                None => report.push_at_pos(
+                None => report.push_full(
                     RSC_005,
                     Severity::Error,
                     "element \"input\" missing required attribute \"alt\"",
                     path,
                     Position::of(node),
+                    "htm.input_image.alt_missing",
+                    vec![],
                 ),
-                Some("") => report.push_at_pos(
+                Some("") => report.push_full(
                     RSC_005,
                     Severity::Error,
                     "value of attribute \"alt\" is invalid; must be a string with at least 1 character",
                     path,
                     Position::of(node),
+                    "htm.input_image.alt_empty",
+                    vec![],
                 ),
                 Some(_) => {}
             }
@@ -1248,12 +1258,14 @@ pub(crate) fn check_dom(d: &roxmltree::Document, path: &str, is_epub3: bool, rep
         if node.tag_name().namespace() == Some(XHTML_NS)
             && matches!(node.tag_name().name(), "base" | "embed" | "rp")
         {
-            report.push_at_pos(
+            report.push_full(
                 HTM_055,
                 Severity::Usage,
                 format!("'{}' is a discouraged construct", node.tag_name().name()),
                 path,
                 Position::of(node),
+                "htm.element.discouraged",
+                vec![node.tag_name().name().to_string()],
             );
         }
 
@@ -1261,34 +1273,40 @@ pub(crate) fn check_dom(d: &roxmltree::Document, path: &str, is_epub3: bool, rep
             match attr.namespace() {
                 Some(ns) if ns == SSML_NS && attr.name() == "ph" => {
                     if crate::xmlext::is_xml_blank(attr.value()) {
-                        report.push_at_pos(
+                        report.push_full(
                             HTM_007,
                             Severity::Warning,
                             "ssml:ph should not be empty",
                             path,
                             Position::of(node),
+                            "htm.ssml.ph_empty",
+                            vec![],
                         );
                     }
                 }
                 Some(ns) if !KNOWN_NAMESPACES.contains(&ns) && reserved_namespace_host(ns) => {
-                    report.push_at_pos(
+                    report.push_full(
                         HTM_054,
                         Severity::Error,
                         format!("attribute uses a reserved namespace '{ns}'"),
                         path,
                         Position::of(node),
+                        "htm.attribute.reserved_namespace",
+                        vec![ns.to_string()],
                     );
                 }
                 None => {
                     if let Some(rest) = attr.name().strip_prefix("data-")
                         && !is_valid_data_attr_suffix(rest)
                     {
-                        report.push_at_pos(
+                        report.push_full(
                             HTM_061,
                             Severity::Error,
                             format!("'data-{rest}' is not a valid data-* attribute name"),
                             path,
                             Position::of(node),
+                            "htm.attribute.invalid_data_name",
+                            vec![rest.to_string()],
                         );
                     }
                 }

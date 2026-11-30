@@ -347,10 +347,12 @@ pub fn validate_bytes_with_options(bytes: Vec<u8>, options: &Options) -> Report 
             edupub::check_multi_rendition_dc_type(&mut container, &opf_paths, &mut report);
             renditions::check(&mut container, &mut report);
         } else if validated_as_3 {
-            report.push(
+            report.push_rule(
                 ids::PKG_013,
                 report::Severity::Error,
                 "container.xml declares more than one rootfile outside of EPUB 3 Multiple Renditions",
+                "ocf.container.multiple_rootfiles",
+                vec![],
             );
         } else {
             // OCF 2.0.1 § 3.5.1: "Only one <rootfile> element with a
@@ -358,11 +360,13 @@ pub fn validate_bytes_with_options(bytes: Vec<u8>, options: &Options) -> Report 
             // included", and the first is the EPUB rootfile. A SHOULD is a
             // warning (epub-test-books, `Section3.5.1/rootfile-two-opf`);
             // epubcheck 5.4.0 reports an error.
-            report.push(
+            report.push_rule(
                 ids::PKG_013,
                 report::Severity::Warning,
                 "container.xml declares more than one package document; OCF 2.0.1 recommends \
                  one, and the first is the publication's",
+                "ocf.container.multiple_rootfiles_epub2",
+                vec![],
             );
         }
     }
@@ -419,10 +423,12 @@ pub fn validate_path_with_options(path: &Path, options: &Options) -> std::io::Re
         && ext != "epub"
     {
         if ext.eq_ignore_ascii_case("epub") {
-            report.push(
+            report.push_rule(
                 ids::PKG_016,
                 report::Severity::Warning,
                 "the file extension should be lowercase \".epub\"",
+                "ocf.file.extension_not_lowercase",
+                vec![],
             );
         } else if let Some(version) = report.epub_version.clone() {
             let (id, severity) = if version.starts_with('3') {
@@ -430,10 +436,12 @@ pub fn validate_path_with_options(path: &Path, options: &Options) -> std::io::Re
             } else {
                 (ids::PKG_017, report::Severity::Warning)
             };
-            report.push(
+            report.push_rule(
                 id,
                 severity,
                 format!("\".{ext}\" is an uncommon extension for an EPUB file"),
+                "ocf.file.uncommon_extension",
+                vec![ext.to_string()],
             );
         }
     }

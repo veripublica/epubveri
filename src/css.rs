@@ -271,11 +271,13 @@ fn check_in(
         // encoding. Inclusion of Byte Order Mark (BOM) is mandatory for
         // UTF-16". Nothing there recommends UTF-8.
         if is_epub3 && has_utf16_bom(bytes) {
-            report.push_at(
+            report.push_at_rule(
                 CSS_003,
                 Severity::Warning,
                 "stylesheet is UTF-16 encoded",
                 css_path,
+                "css.encoding.utf16",
+                vec![],
             );
         }
         // **A BOM outranks the declaration, and a declaration that is not
@@ -959,19 +961,23 @@ fn check_style_attribute_declaration(
             .any(|p| name.eq_ignore_ascii_case(p))
     {
         if kept {
-            report.push_at(
+            report.push_at_rule(
                 CSS_001,
                 Severity::Error,
                 format!("the '{name}' property must not be used in an EPUB style sheet"),
                 path,
+                "css.property.direction_or_bidi",
+                vec![name.to_string()],
             );
         }
     } else if name.eq_ignore_ascii_case("position") && is_position_fixed(&d.value) {
-        report.push_at(
+        report.push_at_rule(
             CSS_006,
             Severity::Usage,
             "use of 'position: fixed' is not recommended".to_string(),
             path,
+            "css.property.position_fixed",
+            vec![],
         );
     }
 }
@@ -1894,23 +1900,27 @@ fn check_declaration(d: &Spanned<Declaration>, ctx: Ctx, report: &mut Report) {
             .any(|p| name.eq_ignore_ascii_case(p))
     {
         if is_kept(kept, d.span.start) {
-            report.push_at_pos(
+            report.push_full(
                 CSS_001,
                 Severity::Error,
                 format!("the '{name}' property must not be used in an EPUB style sheet"),
                 css_path,
                 at,
+                "css.property.direction_or_bidi",
+                vec![name.to_string()],
             );
         }
     } else if name.eq_ignore_ascii_case("position") && is_position_fixed(&d.node.value) {
         // CSS-006: `position: fixed` (matches epubcheck, which compares
         // the first value component to "fixed", case-insensitively).
-        report.push_at_pos(
+        report.push_full(
             CSS_006,
             Severity::Usage,
             "use of 'position: fixed' is not recommended".to_string(),
             css_path,
             at,
+            "css.property.position_fixed",
+            vec![],
         );
     }
 }
@@ -1987,12 +1997,14 @@ fn check_font_face(block: &Block, name_span: Span, ctx: Ctx, report: &mut Report
     if empty {
         // An empty block has no token to point at, so anchor CSS-019 at the
         // `@font-face` keyword itself.
-        report.push_at_pos(
+        report.push_full(
             CSS_019,
             Severity::Warning,
             "@font-face has an empty declaration block",
             css_path,
             origin.position(css, name_span.start),
+            "css.font_face.empty_block",
+            vec![],
         );
         return;
     }
@@ -2017,12 +2029,14 @@ fn check_font_face(block: &Block, name_span: Span, ctx: Ctx, report: &mut Report
             );
         }
         if let Some(empty) = src_urls.iter().find(|u| u.node.is_empty()) {
-            report.push_at_pos(
+            report.push_full(
                 CSS_002,
                 Severity::Error,
                 "@font-face 'src' has an empty url()",
                 css_path,
                 origin.position(css, empty.span.start),
+                "css.font_face.empty_src_url",
+                vec![],
             );
         }
     }
