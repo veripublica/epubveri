@@ -80,6 +80,12 @@ path = "src/spike.rs"
 name = "fuzz"
 path = "src/fuzz.rs"
 
+# epub-test-books' expected verdicts, read from its index.json, against the
+# CLI's exit code. CI runs it at a pinned commit of that repository.
+[[bin]]
+name = "testbooks"
+path = "src/testbooks.rs"
+
 [dependencies]
 epubveri = { path = ".." }
 zip = { version = "9.3.0", default-features = false, features = ["deflate"] }

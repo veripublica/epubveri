@@ -69,6 +69,25 @@ jobs:
       - name: Test (workspace)
         run: cargo test --workspace --locked
 
+      # epub-test-books' expected verdicts, at a pinned commit (the one its
+      # tag names, so a moved tag cannot change what is tested). Each set
+      # settles one clause; `--bin testbooks` runs the CLI as the sets'
+      # READMEs record it and fails on a verdict that differs from
+      # `expected_verdict` unless `marked.epubveri` already records it. This
+      # replaces learning of a disagreement from that project's note after a
+      # release. Raise the pin the way a dependency is raised: move it, let
+      # the run go green or answer each failure, commit.
+      - name: Check out epub-test-books
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: veripublica/epub-test-books
+          ref: 3d4bf64698ec6d37016a5393b934ef347927bd5b # v0.11.1
+          path: test-books
+          persist-credentials: false
+
+      - name: epub-test-books verdicts
+        run: cargo run --locked -p epubveri-harness --bin testbooks -- test-books target/debug/epubveri
+
       # Prove the validator still compiles to WebAssembly: the core library
       # and the epubveri-wasm bindings crate (which exercises the
       # wasm-bindgen / tsify codegen). A full `wasm-pack build` is run locally
