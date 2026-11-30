@@ -13864,6 +13864,19 @@ fn check_text(
                 // RSC-008 arm. It has one now. This loop keeps only the two
                 // questions nothing else asks of a `url()` - the query
                 // component and the fallback below.
+                //
+                // **The fallback question holds for EPUB 3.3 too, not only
+                // 3.4.** 3.3 § 3.3 requires a fallback for every foreign
+                // resource; § 3.4 exempts one only when it is not "embedded
+                // directly in EPUB content documents (e.g., via [html]
+                // embedded content and [svg] image and foreignObject
+                // elements)". That list is an "e.g.", not a closed set, and an
+                // image painted by `background-image` is displayed in the
+                // document. 3.4 § 3.4 states the case outright ("A foreign
+                // image resource referenced from a url function ... is an
+                // example of a resource not exempted"), and its change log
+                // records the rewording as a clarification (w3c/epub-specs
+                // #2649), not a new rule. epubcheck agrees at both versions.
                 // Not asked of a nested url: `image-set(url(a.foo) type(..),
                 // url(a.png))` carries its own fallback, so "no fallback"
                 // would not be true of every one.
