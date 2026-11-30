@@ -1977,7 +1977,7 @@ fn check_font_face(block: &Block, name_span: Span, ctx: Ctx, report: &mut Report
         report.push_full(
             CSS_028,
             Severity::Usage,
-            "@font-face declaration",
+            "style sheet declares a font with @font-face",
             css_path,
             origin.position(css, name_span.start),
             "css.font_face.declared",

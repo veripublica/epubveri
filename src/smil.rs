@@ -243,7 +243,7 @@ pub(crate) fn check(
                 report.push_node(
                     OPF_088,
                     Severity::Usage,
-                    format!("epub:type value '{token}' is not in the default vocabulary"),
+                    format!("epub:type '{token}' is not a term of the EPUB structural semantics vocabulary; a term from another vocabulary needs a prefix"),
                     smil_path,
                     n,
                     "opf.content_document.epub_type_not_default_vocab",

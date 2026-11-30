@@ -118,7 +118,7 @@ pub(crate) fn check(
                 NCX_001,
                 Severity::Error,
                 format!(
-                    "dtb:uid '{trimmed}' does not match the package's identifier '{package_uid}'"
+                    "the NCX's dtb:uid '{trimmed}' differs from the package's unique identifier '{package_uid}'"
                 ),
                 ncx_path,
                 Position::of(meta),
@@ -604,7 +604,11 @@ fn check_empty_text(container: roxmltree::Node, ncx_path: &str, report: &mut Rep
         report.push_full(
             NCX_006,
             Severity::Usage,
-            "empty text label",
+            if container.tag_name().name() == "docTitle" {
+                "the NCX's docTitle has no text"
+            } else {
+                "an NCX navLabel has no text"
+            },
             ncx_path,
             Position::of(text_el),
             "ncx.nav_label.empty_text",

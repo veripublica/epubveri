@@ -1348,7 +1348,7 @@ pub fn open(bytes: Vec<u8>, report: &mut Report) -> Option<Ocf> {
                         report.push_at_rule(
                             PKG_010,
                             Severity::Warning,
-                            format!("file name '{segment}' contains a space"),
+                            format!("file name '{segment}' contains a space, which older reading systems may not handle"),
                             name.as_str(),
                             "ocf.filename.contains_space",
                             vec![segment.to_string()],

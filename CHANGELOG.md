@@ -31,6 +31,36 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 
   Ids, severities, rule keys, params and positions are unchanged.
 
+### Changed
+
+- **Fifteen of the most-seen messages are reworded to say what is wrong in
+  plain words.** They were chosen by how many books they appear on, over 562
+  real books and 717 epub-test-books sets. Each one now gives the
+  requirement, not a label, and drops spec jargon. Examples:
+  - CSS-028 was `@font-face declaration` and is now `style sheet declares a
+    font with @font-face`.
+  - RSC-012 was `fragment identifier 'x' is not defined in 'a.xhtml'` and is
+    now `'#x' points to nothing in 'a.xhtml': no element there has that id`.
+  - HTM-057 now says what a viewport dimension must be.
+  - PKG-010 now says why a space in a file name matters.
+
+  The rest:
+  - CSS-007;
+  - NCX-001;
+  - NCX-006 (which now names `docTitle` or `navLabel`);
+  - OPF-003;
+  - OPF-030;
+  - OPF-088;
+  - RSC-001;
+  - RSC-020 (manifest, NCX and guide hrefs);
+  - the empty-`dc:*` RSC-005 rules;
+  - the duplicate-id RSC-005 rule.
+
+  **Only the `message` text changes.** Over those 1,279 books, 61,507 findings
+  compared with `-u --advisory` differ in `message` alone: no id, severity,
+  rule key, params, position or verdict moved. A consumer that matches on
+  message text must move to `rule`, which is what `rule` is for.
+
 ## [0.51.2] - 2026-11-29
 
 ### Changed

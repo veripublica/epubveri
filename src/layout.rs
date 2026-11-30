@@ -156,7 +156,7 @@ fn check_viewport_content(content: &str, path: &str, node: roxmltree::Node, repo
                     report.push_node(
                         HTM_057,
                         Severity::Error,
-                        format!("viewport '{key}' value '{value}' is not valid"),
+                        viewport_invalid_value_message(key, value),
                         path,
                         node,
                         "layout.viewport.invalid_value",
@@ -206,6 +206,20 @@ fn check_viewport_content(content: &str, path: &str, node: roxmltree::Node, repo
 /// A viewport meta `width` / `height` value: a positive CSS 2 number
 /// (`syndata.html#numbers`: an optional sign, then digits, or digits, a dot
 /// and at least one digit) or the matching `device-*` keyword.
+/// HTM-057's text. It says what [`is_valid_viewport_dimension`] accepts, so a
+/// change to that function has to change this too.
+fn viewport_invalid_value_message(key: &str, value: &str) -> String {
+    let keyword = if key == "height" {
+        "device-height"
+    } else {
+        "device-width"
+    };
+    format!(
+        "viewport '{key}' value '{value}' is not valid; it must be a positive number \
+         written in digits (such as 1200 or 1200.5) or {keyword}"
+    )
+}
+
 fn is_valid_viewport_dimension(key: &str, value: &str) -> bool {
     if (key == "width" && value == "device-width") || (key == "height" && value == "device-height")
     {

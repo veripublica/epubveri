@@ -3855,7 +3855,9 @@ fn check_collection_link_fragments(
             report.push_node(
                 RSC_012,
                 Severity::Error,
-                format!("fragment identifier '{frag}' is not defined in '{resolved}'"),
+                format!(
+                    "'#{frag}' points to nothing in '{resolved}': no element there has that id"
+                ),
                 opf_path,
                 link,
                 "opf.collection.link_fragment_not_defined",
@@ -3912,7 +3914,7 @@ fn check_guide_references(
             report.push_node_attr(
                 RSC_020,
                 Severity::Error,
-                format!("guide reference '{href}' contains unencoded spaces"),
+                format!("guide reference '{href}' contains a space, which a URL must write as %20"),
                 opf_path.to_string(),
                 r,
                 href_attr,
@@ -4072,7 +4074,7 @@ fn check_guide_references(
                     report.push_node(
                         missing_fragment_id(&media, &resolved),
                         fragment_id_severity(missing_fragment_id(&media, &resolved)),
-                        format!("fragment identifier '{frag}' is not defined in '{resolved}'"),
+                        format!("'#{frag}' points to nothing in '{resolved}': no element there has that id"),
                         opf_path,
                         r,
                         "opf.guide.reference_fragment_not_defined",
@@ -4185,7 +4187,7 @@ fn check_ncx_content_fragments(
             report.push_node_attr(
                 RSC_020,
                 Severity::Error,
-                format!("NCX content src '{src}' contains unencoded spaces"),
+                format!("NCX content src '{src}' contains a space, which a URL must write as %20"),
                 ncx_path,
                 n,
                 src_attr,
@@ -4395,7 +4397,7 @@ fn check_ncx_content_fragments(
             report.push_node(
                 missing_fragment_id(&media, &resolved),
                 fragment_id_severity(missing_fragment_id(&media, &resolved)),
-                format!("fragment identifier '{frag}' is not defined in '{target}'"),
+                format!("'#{frag}' points to nothing in '{target}': no element there has that id"),
                 ncx_path,
                 n,
                 "opf.ncx.content_fragment_not_defined",
@@ -4474,7 +4476,7 @@ fn check_identifier_not_empty(doc: &roxmltree::Document, opf_path: &str, report:
             report.push_full(
                 RSC_005,
                 Severity::Error,
-                "dc:identifier must be a string with length at least 1".to_string(),
+                "dc:identifier is empty; it must hold a value".to_string(),
                 opf_path,
                 Position::of(n),
                 "opf.package.opf_identifier_not_empty",
@@ -4528,7 +4530,7 @@ fn check_dc_values_not_empty(
             report.push_full(
                 RSC_005,
                 Severity::Error,
-                format!("dc:{name} must be a string with length at least 1"),
+                format!("dc:{name} is empty; it must hold a value"),
                 opf_path,
                 Position::of(n),
                 "opf.package.dc_value_not_empty",
@@ -5213,7 +5215,7 @@ fn check_unique_identifier(
                         OPF_030,
                         Severity::Error,
                         format!(
-                            "package unique-identifier '{uid}' does not match any dc:identifier id"
+                            "the package's unique-identifier names '{uid}', but no dc:identifier has that id"
                         ),
                         opf_path,
                         pos,
@@ -6923,7 +6925,7 @@ fn check_text(
                 report.push_node_attr(
                     RSC_020,
                     Severity::Error,
-                    format!("manifest item href '{href}' contains unencoded spaces"),
+                    format!("manifest item href '{href}' contains a space, which a URL must write as %20"),
                     opf_path,
                     item,
                     href_attr,
@@ -7388,7 +7390,9 @@ fn check_text(
                 report.push_node(
                     RSC_001,
                     Severity::Error,
-                    format!("manifest item '{id}' references a missing resource '{href}'"),
+                    format!(
+                        "manifest item '{id}' points to '{href}', which is not in the container"
+                    ),
                     opf_path,
                     item,
                     "opf.manifest_item.missing_resource",
@@ -8957,7 +8961,7 @@ fn check_text(
                 report.push_at_rule(
                     OPF_003,
                     Severity::Usage,
-                    format!("container resource '{name}' is not listed in the manifest"),
+                    format!("file '{name}' is in the container but not listed in the manifest"),
                     opf_path,
                     "opf.container.resource_not_in_manifest",
                     vec![name.to_string()],
@@ -10044,7 +10048,7 @@ fn check_text(
                     report.push_node(
                         RSC_005,
                         Severity::Error,
-                        format!("Duplicate ID \"{id}\""),
+                        format!("id \"{id}\" is used more than once in this document"),
                         path.clone(),
                         n,
                         "opf.content_document.duplicate_id",
@@ -10432,7 +10436,7 @@ fn check_text(
                     report.push_node_attr(
                         OPF_088,
                         Severity::Usage,
-                        format!("epub:type value '{token}' is not in the default vocabulary"),
+                        format!("epub:type '{token}' is not a term of the EPUB structural semantics vocabulary; a term from another vocabulary needs a prefix"),
                         path.clone(),
                         n,
                         type_attr,
@@ -10896,7 +10900,7 @@ fn check_text(
                             &media_types_by_path,
                             &target_nfc,
                         )),
-                        format!("fragment identifier '{frag}' is not defined in '{target_nfc}'"),
+                        format!("'#{frag}' points to nothing in '{target_nfc}': no element there has that id"),
                         path.clone(),
                         a,
                         "opf.content_document.dangling_fragment",
@@ -11025,7 +11029,7 @@ fn check_text(
                     report.push_node(
                         RSC_012,
                         Severity::Error,
-                        format!("fragment identifier '{frag}' is not defined in '{target_nfc}'"),
+                        format!("'#{frag}' points to nothing in '{target_nfc}': no element there has that id"),
                         path.clone(),
                         n,
                         "opf.content_document.dangling_fragment",
@@ -14661,7 +14665,7 @@ fn check_text(
                     report.push_at_rule(
                         RSC_012,
                         Severity::Error,
-                        format!("fragment identifier '{frag}' is not defined in '{target}'"),
+                        format!("'#{frag}' points to nothing in '{target}': no element there has that id"),
                         path.clone(),
                         "opf.smil.text_fragment_not_defined",
                         vec![frag.clone(), target.clone()],
@@ -15171,7 +15175,9 @@ fn check_dictionaries(
                 report.push_at_rule(
                     RSC_012,
                     Severity::Error,
-                    format!("fragment identifier '{frag}' is not defined in '{resolved}'"),
+                    format!(
+                        "'#{frag}' points to nothing in '{resolved}': no element there has that id"
+                    ),
                     path.as_str(),
                     "opf.dictionary.search_key_group_fragment_not_defined",
                     vec![frag.to_string(), resolved.clone()],
@@ -16076,8 +16082,8 @@ fn check_exempt_font_usage(
                     CSS_007,
                     Severity::Info,
                     format!(
-                        "font '{}' has media type '{mt}', which is not a font Core Media Type; \
-                         fonts need no fallback, but reading systems need not support it",
+                        "font '{}' is declared as '{mt}', a media type reading systems need not support for fonts; \
+                         fonts need no fallback, so this is not an error",
                         u.node
                     ),
                     path,
@@ -16155,8 +16161,8 @@ fn check_exempt_font_usage(
                 CSS_007,
                 Severity::Info,
                 format!(
-                    "font '{}' has media type '{mt}', which is not a font Core Media Type; \
-                     fonts need no fallback, but reading systems need not support it",
+                    "font '{}' is declared as '{mt}', a media type reading systems need not support for fonts; \
+                     fonts need no fallback, so this is not an error",
                     u.node
                 ),
                 path,
@@ -22597,7 +22603,7 @@ mod tests {
             let got = book(version, r#"<dc:identifier id="x2"></dc:identifier>"#);
             assert!(
                 got.iter()
-                    .any(|t| t == "dc:identifier must be a string with length at least 1"),
+                    .any(|t| t == "dc:identifier is empty; it must hold a value"),
                 "an empty dc:identifier is reported at {version}: {got:?}"
             );
         }
@@ -31765,14 +31771,19 @@ mod tests {
     fn every_dc_element_must_be_non_empty_in_epub3() {
         // `epub_with_metadata` builds a book with no navigation document, so
         // one unrelated RSC-005 is always present; the filter is on the
-        // message the non-empty family shares, not on the id.
+        // rule keys of the non-empty family, not on the id. It read the
+        // message text until 2026-11-30, when that text was reworded.
         let rsc005 = |bytes: Vec<u8>| -> Vec<String> {
             crate::validate_bytes(bytes)
                 .messages
                 .iter()
                 .filter(|m| {
                     m.id == crate::ids::RSC_005
-                        && m.text.contains("must be a string with length at least 1")
+                        && matches!(
+                            m.rule,
+                            Some("opf.package.opf_identifier_not_empty")
+                                | Some("opf.package.dc_value_not_empty")
+                        )
                 })
                 .map(|m| m.text.clone())
                 .collect::<Vec<_>>()

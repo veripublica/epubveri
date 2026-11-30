@@ -73,7 +73,7 @@ One JSON object per run. Trimmed from a real run:
           "rule": "opf.container.resource_not_in_manifest",
           "severity": "usage",
           "location": "OEBPS/content.opf",
-          "message": "container resource 'OEBPS/stray.txt' is not listed in the manifest",
+          "message": "file 'OEBPS/stray.txt' is in the container but not listed in the manifest",
           "data": { "params": ["OEBPS/stray.txt"] }
         },
         {
