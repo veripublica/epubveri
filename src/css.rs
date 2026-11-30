@@ -962,7 +962,7 @@ fn check_style_attribute_declaration(
             report.push_at(
                 CSS_001,
                 Severity::Error,
-                format!("use of the '{name}' property is not recommended"),
+                format!("the '{name}' property must not be used in an EPUB style sheet"),
                 path,
             );
         }
@@ -1897,7 +1897,7 @@ fn check_declaration(d: &Spanned<Declaration>, ctx: Ctx, report: &mut Report) {
             report.push_at_pos(
                 CSS_001,
                 Severity::Error,
-                format!("use of the '{name}' property is not recommended"),
+                format!("the '{name}' property must not be used in an EPUB style sheet"),
                 css_path,
                 at,
             );

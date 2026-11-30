@@ -8,6 +8,16 @@ epubveri is pre-1.0, so breaking changes land as minor-version bumps
 (`0.x.0`), per [Cargo's SemVer compatibility
 rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **CSS-001's message no longer calls the property "not recommended".** The
+  finding is an error because EPUB 3.3 § 6.3.1.2 (3.4 § 7.4.1.2) says a style
+  sheet "MUST NOT include" `direction` or `unicode-bidi`. The old wording read
+  as a SHOULD. It now reads "the 'direction' property must not be used in an
+  EPUB style sheet". The id, severity and positions are unchanged.
+
 ## [0.51.2] - 2026-11-29
 
 ### Changed
