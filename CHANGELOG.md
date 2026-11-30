@@ -8,7 +8,12 @@ epubveri is pre-1.0, so breaking changes land as minor-version bumps
 (`0.x.0`), per [Cargo's SemVer compatibility
 rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 
-## [Unreleased]
+## [0.52.0] - 2026-11-30
+
+This release is about messages. Seven messages now use the modal verb of
+their clause. Fifteen of the most-seen messages say what is wrong in plain
+words. Almost every finding now carries a `rule` key and its `params`.
+No verdict changes.
 
 ### Fixed
 
@@ -34,7 +39,8 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
   - **OPF-014** (error) on an SVG document said `scripted` or `mathml`
     "should be declared". EPUB 3.3 § 5.6.2.1 says creators "MUST set" them.
 
-  Ids, severities, rule keys, params and positions are unchanged.
+  These fixes change the text only. Ids, severities and positions are
+  unchanged.
 
 ### Added
 
@@ -82,7 +88,8 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 
   **Only the `message` text changes.** Over those 1,279 books, 61,507 findings
   compared with `-u --advisory` differ in `message` alone: no id, severity,
-  rule key, params, position or verdict moved. A consumer that matches on
+  rule key, params, position or verdict moved. This was measured before the
+  `rule` keys above were added. That step was measured on its own. A consumer that matches on
   message text must move to `rule`, which is what `rule` is for.
 
 ## [0.51.2] - 2026-11-29
