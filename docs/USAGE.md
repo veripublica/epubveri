@@ -41,31 +41,44 @@ There are two sets of plugins, and they are not the same thing.
 
 ### Ours
 
-[**veripublica/epubveri-plugins**](https://github.com/veripublica/epubveri-plugins),
-GPL-3, written and maintained by us. Three plugins, each with its own version:
+Written and maintained by us, GPL-3, in two repositories, one per editor:
+[**veripublica/sigil-plugins**](https://github.com/veripublica/sigil-plugins)
+and [**veripublica/calibre-plugins**](https://github.com/veripublica/calibre-plugins).
+Three of them run epubveri, each with its own version:
 
 | Plugin | What it does | Install it from |
 |---|---|---|
-| Sigil | checks the book you are editing | the zip on [Releases](https://github.com/veripublica/epubveri-plugins/releases), then Plugins → Manage Plugins → Add Plugin |
-| calibre, Edit Book | checks the book you are editing | calibre's own plugin list (Preferences → Plugins → Get new plugins), or the zip from Releases |
-| calibre, library | checks every EPUB in your library at once and shows which defects recur across it | the same two places |
+| Sigil | checks the book you are editing | the zip from the [sigil-plugins download table](https://github.com/veripublica/sigil-plugins#download), then Plugins → Manage Plugins → Add Plugin |
+| calibre, Edit Book | checks the book you are editing | the zip from the [calibre-plugins table](https://github.com/veripublica/calibre-plugins#readme), then Preferences → Plugins → Load plugin from file |
+| calibre, library | checks every EPUB in your library at once and shows which defects recur across it | the same table and the same steps |
 
-The current version of each is on the
-[plugins page](https://github.com/veripublica/epubveri-plugins#readme); the
-release tag says which program a download is for.
+Each repository's README has a table with the current version of every plugin
+and a direct download; use it rather than the Releases page, whose "Latest"
+label marks whichever plugin was released last. The same two repositories also
+hold the plugins for [epubsana](https://github.com/veripublica/epubsana), which
+repairs what epubveri finds, and
+[kepubverto](https://github.com/veripublica/kepubverto), which makes a KEPUB
+for Kobo readers. Releases from before the move (Sigil before 0.3.5, calibre
+Edit Book before 0.4.6, calibre library before 0.5.4) are still in
+[epubveri-plugins](https://github.com/veripublica/epubveri-plugins).
 
 They verify the epubveri binary against the release's `SHA256SUMS.txt` before
 running it, and again before every later run. **They show every finding by
 default**, each line labelled, so a book gets the same report in the editor as
 on the command line. In calibre you can turn the usage notes and the advisory
-findings off in *Preferences → Plugins → epubveri → Customize*; Sigil offers a
-plugin no settings screen at all, so its plugin shows everything.
+findings off in *Preferences → Plugins → epubveri → Customize*. Sigil gives a
+plugin no settings screen, so the Sigil plugin keeps the same switches in a
+file, `<Sigil preferences>/plugins_prefs/epubveri/epubveri.json`, which it
+writes on its first run with everything on. Neither can hide an error or a
+warning.
 
 **They are young.** The Sigil one was first released on 2 September 2026 and
 has been run on macOS, Windows and Linux. The calibre ones followed from 3
-September. We develop and test those on macOS only: they reach Windows and
-Linux through calibre's plugin list, but we have not run them there ourselves.
-Bugs go to [their issue tracker](https://github.com/veripublica/epubveri-plugins/issues).
+September. We develop and test those on macOS only: users have run them on other
+platforms, Windows included, but we have not run them there ourselves.
+Bugs go to the issue tracker of
+[sigil-plugins](https://github.com/veripublica/sigil-plugins/issues) or
+[calibre-plugins](https://github.com/veripublica/calibre-plugins/issues).
 
 ### Doitsu's
 

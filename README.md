@@ -4,7 +4,7 @@ epubveri checks an EPUB file against the EPUB specification and tells you what i
 
 I built it for people who make ebooks, and for software that has to check them, such as editors and conversion pipelines, where shipping a Java runtime is a problem.
 
-To check a book right now, [try it in your browser](https://veripublica.github.io/epubveri/). If you edit in Sigil or calibre, [my plugins](https://github.com/veripublica/epubveri-plugins) run it for you. Otherwise download the program from the [releases page](https://github.com/veripublica/epubveri/releases) ([step by step](docs/USAGE.md)) or install it with Rust:
+To check a book right now, [try it in your browser](https://veripublica.github.io/epubveri/). If you edit in Sigil or calibre, my plugins for [Sigil](https://github.com/veripublica/sigil-plugins) and [calibre](https://github.com/veripublica/calibre-plugins) run it for you. Otherwise download the program from the [releases page](https://github.com/veripublica/epubveri/releases) ([step by step](docs/USAGE.md)) or install it with Rust:
 
 ```sh
 cargo install epubveri
