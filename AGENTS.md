@@ -225,6 +225,8 @@ Each line is a place where epubveri follows the specification and epubcheck
   § 7.4.3.2 gives this URL for the Structural Semantics Vocabulary, and
   § 5.3.4 forbids mapping a prefix to a default vocabulary. epubcheck 5.4.0
   checks only the `www` spelling.
+- **More than one `pageBreakSource` is RSC-005.** EPUB 3.4 § D.2.9:
+  "Cardinality: zero or one". epubcheck 5.4.0 does not count them.
 - **SPEC-006: the manifest lists the `mimetype` file** (EPUB 3.3 § 4.2.2,
   "MUST NOT be listed in the manifest"). epubcheck 5.4.0 gives only USAGE
   OPF-097 ([w3c/epubcheck#1779](https://github.com/w3c/epubcheck/issues/1779)).

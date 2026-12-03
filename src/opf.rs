@@ -5623,11 +5623,18 @@ fn check_text(
             } else {
                 offset_at(&text, Position::of_parse_error(&e))
             };
-            if recover_root_start_tag(&text).is_none_or(|(off, _)| read_to <= off) {
+            // A fault *inside* the root start tag is the same case. The parser
+            // delivers no element from a tag it refused, so there is no version
+            // either (5.4.0, 2026-12-03: a repeated attribute, an unbound
+            // prefix and a `<` in a value are each OPF-001). The stub below
+            // does not parse for those, but it does for a repeated `xmlns`,
+            // which roxmltree accepts, and that claimed OPF-030 on a sound
+            // identifier.
+            if recover_root_start_tag(&text).is_none_or(|(off, tag)| read_to < off + tag.len()) {
                 report.push_at_rule(
                     OPF_001,
                     Severity::Error,
-                    "the EPUB version could not be read: the package document is not well-formed before its root element",
+                    "the EPUB version could not be read: the package document is not well-formed at or before its root start tag",
                     opf_path,
                     "opf.package.version_unreadable",
                     Vec::new(),
@@ -7255,7 +7262,16 @@ fn check_text(
                 // names no file: to epubcheck the file `x` does not satisfy
                 // `x#a` (RSC-001), and `x#a` does not duplicate `x`.
                 match crate::url::trim_url(href).split_once('#') {
-                    Some((_, frag)) => format!("{}#{frag}", resolve(&base_dir, href)),
+                    Some((_, frag)) => {
+                        let mut url = format!("{}#{frag}", resolve(&base_dir, href));
+                        // A container entry can be *named* `B_#1.xhtml`. Only
+                        // `B_%231.xhtml` refers to it, so `B_#1.xhtml` must not
+                        // become its key and pass for declared and present.
+                        while name_index.contains_key(&nfc(&url)) {
+                            url.push('#');
+                        }
+                        url
+                    }
                     None => resolve(&base_dir, href),
                 }
             };
@@ -8519,12 +8535,14 @@ fn check_text(
                                     // error OPF-043" - two independent
                                     // statements, and we disagreed with both,
                                     // invisibly (issue #26).
-                                    report.push_at_pos(
+                                    report.push_full(
                                         OPF_043,
                                         Severity::Error,
                                         format!("spine item idref '{idref}' has non-content media-type '{mt}' with no fallback"),
                                         opf_path,
                                         Position::of(ir),
+                                        "opf.spine.non_content_no_fallback",
+                                        vec![idref.to_string(), mt.to_string()],
                                     );
                                 }
                             }
@@ -15790,7 +15808,7 @@ fn check_html_declared_as_xhtml(
             == Some("text/html")
         {
             let href = item.attr_no_ns("href").unwrap_or_default();
-            report.push_at_pos(
+            report.push_full(
                 OPF_035,
                 Severity::Warning,
                 format!(
@@ -15798,6 +15816,8 @@ fn check_html_declared_as_xhtml(
                 ),
                 opf_path,
                 Position::of(item),
+                "opf.manifest_item.text_html_media_type",
+                vec![href.to_string()],
             );
         }
     }
@@ -21112,6 +21132,12 @@ mod tests {
             1,
             "two in different groups is still one violation — the count is global"
         );
+
+        // EPUB 3.4 D.2.9: "Cardinality: zero or one".
+        const PBS: &str = r#"<meta property="pageBreakSource">none</meta>"#;
+        assert_eq!(findings(PBS), 0, "one pageBreakSource is right");
+        assert_eq!(findings(&format!("{PBS}{PBS}")), 1);
+        assert_eq!(findings(&format!("{PBS}{PBS}{PBS}")), 1);
     }
 
     /// The meta-properties vocabulary reports a refinement duplicate the way
@@ -23297,10 +23323,28 @@ mod tests {
             <package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" unique-identifier=\"id\">\
             <metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:identifier id=\"id\">urn:x</dc:identifier></metadata></package>";
         let ch1 = "<?xml version=\"1.0\"?><html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>t</title></head><body><p>x</p></body></html>";
-        let r = crate::validate_bytes(epub_with_opf(Some(opf), ch1));
-        let mut ids: Vec<_> = r.messages.iter().map(|m| m.id).collect();
-        ids.sort();
-        assert_eq!(ids, [crate::ids::OPF_001, crate::ids::RSC_016]);
+        let ids = |opf: &str| {
+            let r = crate::validate_bytes(epub_with_opf(Some(opf), ch1));
+            let mut ids: Vec<_> = r.messages.iter().map(|m| m.id).collect();
+            ids.sort();
+            ids
+        };
+        assert_eq!(ids(opf), [crate::ids::OPF_001, crate::ids::RSC_016]);
+        // Inside the root start tag is no better (5.4.0, 2026-12-03).
+        let sound = opf.trim_start();
+        for fault in [
+            "version=\"3.0\" version=\"3.0\"",
+            "version=\"3.0\" xmlns=\"http://www.idpf.org/2007/opf\"",
+            "version=\"3.0\" zz:a=\"b\"",
+            "version=\"3.0\" a=\"<\"",
+        ] {
+            let broken = sound.replace("version=\"3.0\"", fault);
+            assert_eq!(
+                ids(&broken),
+                [crate::ids::OPF_001, crate::ids::RSC_016],
+                "{fault}"
+            );
+        }
     }
 
     /// A malformed package document: what epubcheck still reports from the
@@ -33270,6 +33314,110 @@ mod tests {
             ids.contains(&crate::ids::OPF_035),
             "OPF-035 is a statement about the manifest, not the file: {ids:?}"
         );
+    }
+
+    /// XHTML 1.1 types `headers` as IDREFS, so each token is an NCName and
+    /// there is at least one. Whether a token names an element is not asked in
+    /// EPUB 2, by epubcheck 5.4.0 either (measured 2026-12-03).
+    #[test]
+    fn epub2_headers_is_a_list_of_names() {
+        let faults = |headers: &str| {
+            let doc = PLAIN_DOC.replace(
+                "<p>x</p>",
+                &format!(
+                    "<table><tr><th id=\"a1\">H</th></tr>\
+                     <tr><td headers=\"{headers}\">x</td></tr></table>"
+                ),
+            );
+            crate::validate_bytes(epub_declaring("2.0", "application/xhtml+xml", &doc, ""))
+                .messages
+                .iter()
+                .filter(|m| m.id == crate::ids::RSC_005)
+                .count()
+        };
+        assert_eq!(faults("1a"), 1);
+        assert_eq!(faults("a1 1b"), 1);
+        assert_eq!(faults(""), 1);
+        assert_eq!(faults("a1"), 0);
+        assert_eq!(faults(" a1  b2 "), 0);
+        assert_eq!(faults("nowhere"), 0);
+    }
+
+    /// Two `xmlns` on one start tag break XML 1.0's "Unique Att Spec", which
+    /// roxmltree does not check for that one name.
+    #[test]
+    fn a_repeated_default_namespace_is_not_well_formed() {
+        let fatal = |doc: &str| {
+            crate::validate_bytes(epub_declaring("2.0", "application/xhtml+xml", doc, ""))
+                .messages
+                .iter()
+                .filter(|m| m.id == crate::ids::RSC_016)
+                .map(|m| m.location.clone())
+                .collect::<Vec<_>>()
+        };
+        const NS: &str = "xmlns=\"http://www.w3.org/1999/xhtml\"";
+        assert!(fatal(PLAIN_DOC).is_empty());
+        assert_eq!(
+            fatal(&PLAIN_DOC.replace(NS, &format!("{NS} {NS}"))).len(),
+            1
+        );
+        assert_eq!(
+            fatal(&PLAIN_DOC.replace(NS, &format!("{NS} xmlns = 'urn:b'"))).len(),
+            1,
+            "another value, quote and spacing are the same attribute"
+        );
+        assert_eq!(
+            fatal(&PLAIN_DOC.replace("<p>", &format!("<p {NS} {NS}>"))).len(),
+            1,
+            "below the root"
+        );
+        // Not attributes of one tag: a nested declaration, text, a comment,
+        // and a value that quotes one.
+        let sound = PLAIN_DOC.replace(
+            "<p>x</p>",
+            &format!(
+                "<!-- <p {NS} {NS}> --><p {NS} title='a xmlns=\"b\" xmlns=\"c\"'>{NS} {NS}</p>"
+            ),
+        );
+        assert!(fatal(&sound).is_empty());
+    }
+
+    /// A container entry named `B_#1.xhtml` is referred to as `B_%231.xhtml`.
+    /// Written with a bare `#`, the href names `B_`, which is not there.
+    #[test]
+    fn a_fragment_is_not_part_of_a_file_name() {
+        use std::io::{Read, Write};
+        let book = |version: &str, href: &str| {
+            let src = epub_declaring(version, "application/xhtml+xml", PLAIN_DOC, "");
+            let mut zin = zip::ZipArchive::new(std::io::Cursor::new(src)).unwrap();
+            let mut out = Vec::new();
+            let mut z = zip::ZipWriter::new(std::io::Cursor::new(&mut out));
+            for i in 0..zin.len() {
+                let mut f = zin.by_index(i).unwrap();
+                let o =
+                    zip::write::SimpleFileOptions::default().compression_method(f.compression());
+                let name = f.name().unwrap().replace("ch1.html", "B_#1.xhtml");
+                let mut body = String::new();
+                f.read_to_string(&mut body).unwrap();
+                z.start_file(name, o).unwrap();
+                z.write_all(body.replace("ch1.html", href).as_bytes())
+                    .unwrap();
+            }
+            z.finish().unwrap();
+            ids_of(out)
+        };
+        for version in ["2.0", "3.0"] {
+            let bare = book(version, "B_#1.xhtml");
+            assert!(
+                bare.contains(&crate::ids::RSC_001) && bare.contains(&crate::ids::OPF_003),
+                "{version}: {bare:?}"
+            );
+            let encoded = book(version, "B_%231.xhtml");
+            assert!(
+                !encoded.contains(&crate::ids::RSC_001) && !encoded.contains(&crate::ids::OPF_003),
+                "{version}: {encoded:?}"
+            );
+        }
     }
 
     /// #74: ID-reference resolution is EPUB 3 only. Its sibling

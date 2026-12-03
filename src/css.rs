@@ -259,11 +259,13 @@ fn check_in(
     // arriving as a separate argument no other origin could ever supply.
     if let CssOrigin::File { bytes: Some(bytes) } = origin {
         if bytes.starts_with(&[0, 0, 0xFE, 0xFF]) {
-            report.push_at(
+            report.push_at_rule(
                 CSS_004,
                 Severity::Error,
                 "stylesheet is UTF-32BE encoded, which is not utf-8 or utf-16",
                 css_path,
+                "css.encoding.utf32",
+                vec![],
             );
         }
         // EPUB 2 allows UTF-16 with a BOM: OPS 2.0.1 § 1.4.1.5, "External CSS
@@ -306,13 +308,15 @@ fn check_in(
         if let Some(charset) = styloria::charset_rule(bytes)
             && let Some(encoding) = charset_label_fault(charset)
         {
-            report.push_at(
+            report.push_at_rule(
                 CSS_004,
                 Severity::Error,
                 format!(
                     "@charset value '{charset}' names {encoding}, which is not utf-8 or utf-16"
                 ),
                 css_path,
+                "css.charset.not_utf8_or_utf16",
+                vec![charset.to_string()],
             );
         }
     }

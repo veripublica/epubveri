@@ -8,6 +8,47 @@ epubveri is pre-1.0, so breaking changes land as minor-version bumps
 (`0.x.0`), per [Cargo's SemVer compatibility
 rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 
+## [Unreleased]
+
+Four checks that were missing, so some books that passed now fail, and the
+last four `rule` keys.
+
+### Fixed
+
+- **Two `xmlns` attributes on one start tag are RSC-016 (fatal).** XML 1.0
+  § 3.1, "Unique Att Spec": an attribute name "MUST NOT appear more than once
+  in the same start-tag or empty-element tag". Any other repeated attribute,
+  `xmlns:a` included, was already reported. It applies to every XML file in
+  the book, whether or not the two values agree.
+- **A manifest `href` with a `#` no longer finds a file whose name contains
+  one.** `href="B_#1.xhtml"` names `B_`, so it is RSC-001, and the container's
+  `B_#1.xhtml` is undeclared (OPF-003, usage). `href="B_%231.xhtml"` refers to
+  that file and passes, as before.
+- **EPUB 2: `headers` on a `td` or `th` must be a list of XML names.** XHTML
+  1.1 types it as IDREFS, so `headers="1a"` and `headers=""` are RSC-005.
+- **A fault inside the `package` start tag is OPF-001 beside the RSC-016.**
+  The version cannot be read from a tag the parser refused. The OPF-001
+  message now says "at or before its root start tag".
+
+  epubcheck 5.4.0 reports all four. epubsana found the first three.
+
+### Added
+
+- **More than one `pageBreakSource` is RSC-005.** EPUB 3.4 § D.2.9 (Candidate
+  Recommendation Draft, 1 December 2026): "Cardinality: zero or one". EPUB 3.3
+  does not define the property. epubcheck 5.4.0 does not check it.
+- **`rule` and `params` on CSS-004, HTM-046, OPF-035 and OPF-043,** the four
+  ids 0.52.0 left without:
+  - CSS-004: `css.encoding.utf32` and `css.charset.not_utf8_or_utf16`;
+  - HTM-046: `layout.viewport.missing_meta`;
+  - OPF-035: `opf.manifest_item.text_html_media_type`;
+  - OPF-043: `opf.spine.non_content_no_fallback`.
+
+  A consumer that matches these ids by an absent `rule` must accept the keys.
+
+Over 574 real books and 723 epub-test-books sets, compared with
+`-u --advisory`, one verdict moved: the set with two `pageBreakSource`.
+
 ## [0.52.0] - 2026-11-30
 
 This release is about messages. Seven messages now use the modal verb of

@@ -4156,7 +4156,7 @@
     <ref name="rowGroupAttrs-epub2"/>
     <optional><attribute name="abbr"><data type="string"/></attribute></optional>
     <optional><attribute name="axis"><data type="string"/></attribute></optional>
-    <optional><attribute name="headers"><data type="string"/></attribute></optional>
+    <optional><attribute name="headers"><data type="IDREFS"/></attribute></optional>
     <optional><attribute name="rowspan"><data type="string"/></attribute></optional>
     <optional><attribute name="colspan"><data type="string"/></attribute></optional>
     <optional>

@@ -24,6 +24,11 @@ pub(crate) enum XmlError {
     Parse(roxmltree::Error),
     /// Declined by [`xmlguard::check`] before the parser saw it.
     Refused(xmlguard::Refusal),
+    /// One start tag declares the default namespace twice, at this position.
+    /// roxmltree refuses a repeated `xmlns:a` and any other repeated
+    /// attribute, but not a repeated `xmlns` (0.21.2); see
+    /// [`repeated_default_namespace`].
+    RepeatedXmlns(roxmltree::TextPos),
 }
 
 impl std::fmt::Display for XmlError {
@@ -31,6 +36,9 @@ impl std::fmt::Display for XmlError {
         match self {
             XmlError::Parse(e) => write!(f, "{e}"),
             XmlError::Refused(r) => write!(f, "{r}"),
+            XmlError::RepeatedXmlns(pos) => {
+                write!(f, "attribute 'xmlns' at {pos} is already defined")
+            }
         }
     }
 }
@@ -58,6 +66,7 @@ impl XmlError {
         match self {
             XmlError::Parse(e) => e.pos(),
             XmlError::Refused(_) => roxmltree::TextPos::new(1, 1),
+            XmlError::RepeatedXmlns(pos) => *pos,
         }
     }
 }
@@ -80,7 +89,59 @@ pub(crate) fn parse_xml(text: &str) -> Result<roxmltree::Document<'_>, XmlError>
         allow_dtd: true,
         ..Default::default()
     };
-    roxmltree::Document::parse_with_options(text, opts).map_err(XmlError::Parse)
+    let doc = roxmltree::Document::parse_with_options(text, opts).map_err(XmlError::Parse)?;
+    match repeated_default_namespace(&doc) {
+        Some(at) => Err(XmlError::RepeatedXmlns(doc.text_pos_at(at))),
+        None => Ok(doc),
+    }
+}
+
+/// The offset of the second `xmlns` in the first start tag that has two,
+/// whatever their values. XML 1.0 § 3.1, well-formedness constraint "Unique
+/// Att Spec": "An attribute name MUST NOT appear more than once in the same
+/// start-tag or empty-element tag".
+///
+/// Read from the source because the tree keeps declarations, not attributes.
+/// Only tags the parser accepted are read, so outside quotes a name is
+/// followed by `=` and nothing else has to be placed.
+fn repeated_default_namespace(doc: &roxmltree::Document) -> Option<usize> {
+    let text = doc.input_text();
+    // Nearly every document declares it once, on the root.
+    text.match_indices("xmlns").nth(1)?;
+    doc.descendants().filter(|n| n.is_element()).find_map(|n| {
+        let start = n.range().start;
+        second_xmlns(&text.as_bytes()[start..]).map(|at| start + at)
+    })
+}
+
+/// The offset of the second `xmlns` attribute in the start tag `tag` opens
+/// with.
+fn second_xmlns(tag: &[u8]) -> Option<usize> {
+    let (mut quote, mut seen) = (0u8, false);
+    for (i, &c) in tag.iter().enumerate() {
+        if quote != 0 {
+            if c == quote {
+                quote = 0;
+            }
+        } else if c == b'"' || c == b'\'' {
+            quote = c;
+        } else if c == b'>' {
+            return None;
+        } else if c == b'x'
+            && i > 0
+            && tag[i - 1].is_ascii_whitespace()
+            && let Some(rest) = tag[i..].strip_prefix(b"xmlns")
+            && rest
+                .first()
+                .is_some_and(|&c| c == b'=' || c.is_ascii_whitespace())
+        {
+            if seen {
+                return Some(i);
+            }
+            seen = true;
+        }
+    }
+    None
 }
 
 /// Whether a `roxmltree` parse error is an entity-reference problem — an

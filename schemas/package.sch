@@ -430,6 +430,19 @@
   </pattern>
 
 
+  <!-- EPUB 3.4 D.2.9: "Cardinality: zero or one", and D.1 reads that as
+       "the number of times the property MAY be specified". It extends the
+       publication and no other expression, so the count is the package's,
+       whatever `refines` says. EPUB 3.3 does not define the property, so no
+       3.3 book is held to another rule. epubcheck 5.4.0 does not check it. -->
+  <pattern id="meta-page-break-source-cardinality">
+    <rule context="opf:package/opf:metadata">
+      <assert test="count(opf:meta[normalize-space(@property) = 'pageBreakSource']) &lt;= 1"
+        >the "pageBreakSource" property must not occur more than one time</assert>
+    </rule>
+  </pattern>
+
+
   <pattern id="meta-title-type-cardinality">
     <rule context="opf:meta[normalize-space(@property) = 'title-type']">
       <report test="preceding-sibling::opf:meta[normalize-space(@property) = 'title-type'][normalize-space(@refines) = normalize-space(current()/@refines)]"

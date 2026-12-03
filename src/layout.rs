@@ -28,12 +28,14 @@ pub(crate) fn check_xhtml_viewport(d: &roxmltree::Document, path: &str, report: 
     let metas: Vec<_> = d.descendants().filter(is_viewport_meta).collect();
 
     if metas.is_empty() {
-        report.push_at_pos(
+        report.push_full(
             HTM_046,
             Severity::Error,
             "fixed-layout content document has no viewport meta element",
             path,
             Position::of(d.root_element()),
+            "layout.viewport.missing_meta",
+            Vec::new(),
         );
         return;
     }

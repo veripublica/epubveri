@@ -378,10 +378,7 @@ pub struct Message {
     /// epubveri's own stable, semantic sub-code (e.g.
     /// `"opf.spine.duplicate_itemref"`), distinguishing the many unrelated
     /// violations a shared, epubcheck-compatible `id` (esp. `RSC-005`) can
-    /// mean. Every finding carries one except CSS-004, HTM-046, OPF-035 and
-    /// OPF-043: epubsana matches those by an absent `rule`, so their keys wait
-    /// until it no longer does (2026-11-30; it was rolled out by priority
-    /// before that, see issue #2). `id`
+    /// mean. Every finding the library makes carries one. `id`
     /// itself never absorbs this: it stays exactly the epubcheck-
     /// compatibility contract it always was.
     pub rule: Option<&'static str>,
