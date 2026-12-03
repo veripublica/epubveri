@@ -24687,10 +24687,7 @@ mod tests {
                 "<meta name=\"d\" content=\"1\" scheme=\"ISO8601\"/>",
                 "<p>x</p>",
             ),
-            (
-                "<base href=\"http://example.org/\" target=\"_blank\"/>",
-                "<p>x</p>",
-            ),
+            ("<base href=\"http://example.org/\"/>", "<p>x</p>"),
             ("", "<p><q cite=\"http://example.org/\">said</q></p>"),
         ] {
             assert_eq!(

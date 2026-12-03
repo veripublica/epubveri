@@ -2321,7 +2321,7 @@ mod tests {
             r#"<style type="text/css" title="t" dir="ltr" lang="en" media="all" xml:space="preserve">p{}</style>"#,
             r#"<meta name="n" content="c" scheme="s" dir="ltr" lang="en"/>"#,
             r#"<script type="text/javascript" charset="utf-8" defer="defer" src="s.js"></script>"#,
-            r#"<base href="c.xhtml" target="_self"/>"#,
+            r#"<base href="c.xhtml"/>"#,
         ] {
             assert!(ok(h), "EPUB 2 accepts {h}");
         }
@@ -2340,6 +2340,7 @@ mod tests {
             r#"<script type="text/javascript" xml:lang="en"></script>"#,
             r#"<script type="text/javascript" title="t"></script>"#,
             r#"<base/>"#,
+            r#"<base href="c.xhtml" target="_self"/>"#,
             r#"<base href="c.xhtml" id="x"/>"#,
             r#"<base href="c.xhtml" lang="en"/>"#,
         ] {
@@ -2368,12 +2369,9 @@ mod tests {
             )
             .is_empty()
         };
-        // nameident.rng, target.rng, hypertext.rng, csismap.rng.
+        // nameident.rng, hypertext.rng, csismap.rng. Not target.rng: XHTML 1.1's
+        // own DTD leaves it out.
         assert!(ok("<p><a name=\"anchor\">x</a></p>"), "a/@name");
-        assert!(
-            ok("<p><a href=\"x\" target=\"_blank\">x</a></p>"),
-            "a/@target"
-        );
         assert!(
             ok("<p><a href=\"x\" charset=\"utf-8\" rel=\"next\" rev=\"prev\">x</a></p>"),
             "a link attrs"
@@ -3361,6 +3359,8 @@ mod tests {
             "<map id=\"m\"><area/></map>",
             "<a href=\"a\" usemap=\"#b\">x</a>",
             "<a href=\"a\" download=\"b\">x</a>",
+            "<a href=\"a\" target=\"_blank\">x</a>",
+            "<map id=\"m\"><area alt=\"a\" target=\"_top\"/></map>",
             "<a href=\"a\" shape=\"oval\">x</a>",
             "<a href=\"a\" hreflang=\"not a language\">x</a>",
             "<img src=\"a\" alt=\"\" shape=\"rect\"/>",

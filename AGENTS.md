@@ -99,6 +99,9 @@ Each line is a place where epubveri follows the specification and epubcheck
   against the XHTML 1.1 DTD, which types `headers` as IDREFS, and XML 1.0
   § 3.3.1 has each match an ID. epubcheck 5.4.0 checks only the syntax
   ([w3c/epubcheck#1795](https://github.com/w3c/epubcheck/issues/1795)).
+- **EPUB 2: `target` on `a`, `area` and `base` is RSC-005.** OPS 2.0.1 § 1.4.1.2
+  holds a document to the XHTML 1.1 DTD, which leaves out the Target module.
+  epubcheck 5.4.0's grammar adds it.
 - **A sound image whose file has no extension, or one epubcheck does not know,
   is PKG-022, a warning.** epubcheck 5.4.0 reports it as corrupted (PKG-021, an
   error) ([w3c/epubcheck#1793](https://github.com/w3c/epubcheck/issues/1793)).
