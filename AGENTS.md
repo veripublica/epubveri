@@ -199,7 +199,9 @@ Each line is a place where epubveri follows the specification and epubcheck
   `label` alone, or inside a `datalist`, text; otherwise no interactive
   content, `datalist`, `object` or `tabindex` descendant. `selectedcontent`
   belongs inside the `button` that is a `select`'s first child, once; that
-  `button` only in a drop-down box; `legend` first in an `optgroup`.
+  `button` only in a drop-down box; `legend` first in an `optgroup`. A
+  `required` `select` that shows one row must begin with a placeholder
+  `option`, and a `datalist` holds phrasing content or `option`s, not both.
   epubcheck 5.4.0's grammar admits all of these and nothing else checks
   them; epubveri reports RSC-005
   ([w3c/epubcheck#1785](https://github.com/w3c/epubcheck/issues/1785)).

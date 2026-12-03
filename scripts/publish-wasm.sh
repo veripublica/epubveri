@@ -55,8 +55,9 @@ echo "==> Building epubveri-wasm (bundler, @veripublica scope)"
 rm -rf epubveri-wasm/pkg
 wasm-pack build epubveri-wasm --target bundler --scope veripublica --out-name epubveri
 
-# wasm-pack writes `files` before it copies the licences, so npm would drop this.
-jq '.files += ["LICENSE-THIRD-PARTY.txt"]' epubveri-wasm/pkg/package.json > epubveri-wasm/pkg/package.json.new
+# wasm-pack writes `files` before it copies the licences, so npm would drop these.
+# `LICENSE` needs no entry: npm always packs it.
+jq '.files += ["LICENSE-COMMERCIAL.md", "LICENSE-THIRD-PARTY.txt"]' epubveri-wasm/pkg/package.json > epubveri-wasm/pkg/package.json.new
 mv epubveri-wasm/pkg/package.json.new epubveri-wasm/pkg/package.json
 
 STAGE="${TMPDIR:-/tmp}/epubveri-wasm-pkg"
@@ -64,7 +65,7 @@ rm -rf "$STAGE"
 cp -R epubveri-wasm/pkg "$STAGE"
 
 # Belt-and-suspenders: drop any iCloud conflict copies that were present at
-# copy time ("LICENSE 2", "LICENSE.COMMERCIAL 2.md", …). /tmp itself is not
+# copy time ("LICENSE 2", "LICENSE-COMMERCIAL 2.md", …). /tmp itself is not
 # iCloud-synced, so none are created after this point.
 find "$STAGE" \( -name '* [0-9]' -o -name '* [0-9].*' \) -delete
 if find "$STAGE" \( -name '* [0-9]' -o -name '* [0-9].*' \) | grep -q .; then

@@ -36,20 +36,18 @@ use std::ops::Range;
 /// own tokenizer was recursive up to 0.21.1 and has not been since 0.21.2.
 ///
 /// Where the whole validation (parse, RELAX NG, Schematron) first fails,
-/// measured 2026-09-23 with roxmltree 0.21.1 on a build with this limit lifted,
-/// nested `<div>` and
-/// nested tables alike: the 8 MiB main thread survives 8,000 and aborts at
-/// 12,000; a 2 MiB thread (what an embedder's worker runs) survives 2,000
-/// and aborts at 3,000; the WASM package under node's default stack
-/// survives 1,500 and throws `RangeError` at 2,000. 0.8.6 had measured
-/// ~4,000 for the 2 MiB thread, so the threshold falls as the code grows,
+/// measured 2026-12-03 with roxmltree 0.21.2 on a build with this limit lifted,
+/// nested `<div>` and nested tables alike: the 8 MiB main thread survives 8,000
+/// and aborts at 12,000; a 2 MiB thread (what an embedder's worker runs)
+/// survives 2,000 and aborts at 3,000; the WASM package under node 22's default
+/// stack survives about 900 and then throws `RangeError`. The WASM figure was
+/// about 990 for 0.53.0 on the same machine: it falls as the validator grows,
 /// and the ladder is worth re-running.
 ///
 /// 256 comes from data, not taste: across the 65-book local shelf the
 /// deepest document nests **24** elements (median 8, p95 11). That leaves
-/// this ~10x above the worst real book and ~6x below the lowest measured
-/// failure (WASM), and all three environments give identical findings at
-/// exactly 256. It bounds our own recursion and roxmltree's; a caller that
+/// this ~10x above the worst real book and ~3.5x below the lowest measured
+/// failure (WASM). It bounds our own recursion and roxmltree's; a caller that
 /// walks the parsed tree recursively on a smaller stack needs its own margin.
 ///
 /// **All of that is for an optimised build.** Unoptimised, roxmltree 0.21.1

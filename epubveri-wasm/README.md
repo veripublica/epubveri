@@ -167,18 +167,13 @@ matches how you'll load it; use `--target nodejs` for Node.
 Dual-licensed: **AGPL-3.0-only OR a commercial license** (`LicenseRef-veripublica-Commercial`).
 Open-source use is free under the AGPL; closed/commercial embedders should contact the
 author for a commercial license. Both texts ship inside the npm package —
-`LICENSE` (the AGPL) and `LICENSE.COMMERCIAL.md` (what the `LicenseRef-` above
+`LICENSE` (the AGPL) and `LICENSE-COMMERCIAL.md` (what the `LicenseRef-` above
 means, and who to ask). `LICENSE-THIRD-PARTY.txt` holds the licences of the crates
 compiled into the package.
 
-> **The `.` in `LICENSE.COMMERCIAL.md` is load-bearing — do not rename it to a
-> hyphen.** These two files are copies of the repository root's `LICENSE` and
-> `LICENSE-COMMERCIAL.md`; `wasm-pack` only picks up licenses from the crate
-> directory, so the copies have to live here. npm then always packs a file
-> matching `license` optionally followed by a *dotted* extension, whatever
-> `files` says — a hyphen does not match, and the file is silently dropped from
-> the tarball. That is not hypothetical: it is what happened to
-> `LICENSE-COMMERCIAL.md` in 0.5.10, which shipped the AGPL text with no word of
-> the commercial option beside it. Relying on `wasm-pack`'s own `files` list
-> instead is not an option — it writes `package.json` *before* it copies the
-> licenses, so a clean build never lists them.
+> `LICENSE` and `LICENSE-COMMERCIAL.md` here are copies of the repository root's:
+> `wasm-pack` only picks up licences from the crate directory. It also writes
+> `package.json` before it copies them, so npm would pack neither
+> `LICENSE-COMMERCIAL.md` nor `LICENSE-THIRD-PARTY.txt`. `scripts/publish-wasm.sh`
+> and the release workflow add both to `files`, and the workflow then checks the
+> packed list.

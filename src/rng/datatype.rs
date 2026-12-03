@@ -49,6 +49,10 @@ pub enum Datatype {
     /// present, its value must be an ASCII case-insensitive match for
     /// "utf-8"". Exact, like [`Datatype::HtmlStyleType`].
     HtmlScriptCharset,
+    /// HTML's "valid non-negative integer" that is above zero: ASCII digits
+    /// alone, so neither XSD's `+2` nor its surrounding white space. Named by
+    /// us, for `select`'s `size`.
+    HtmlPositiveInteger,
     /// An EPUB 3 `dir` attribute: HTML § 2.3.3 makes an enumerated
     /// attribute's value "an ASCII case-insensitive match for one of the
     /// conforming keywords for that attribute, with no leading or trailing
@@ -122,6 +126,7 @@ impl Datatype {
             "metaCharset" => MetaCharset,
             "epub2StyleType" => Epub2StyleType,
             "htmlStyleType" => HtmlStyleType,
+            "htmlPositiveInteger" => HtmlPositiveInteger,
             "htmlScriptCharset" => HtmlScriptCharset,
             "htmlDir" => HtmlDir,
             "rdfaPrefix" => RdfaPrefix,
@@ -171,6 +176,7 @@ impl Datatype {
                 Datatype::Boolean => "\"true\", \"false\", \"1\" or \"0\"",
                 Datatype::Integer => "a whole number",
                 Datatype::NonNegativeInteger => "a whole number, 0 or more",
+                Datatype::HtmlPositiveInteger => "a whole number, 1 or more, in digits only",
                 Datatype::PositiveInteger => "a whole number, 1 or more",
                 Datatype::Decimal | Datatype::Float => "a number",
                 _ => return None,
@@ -238,6 +244,9 @@ impl Datatype {
                     || essence.eq_ignore_ascii_case("text/x-oeb1-css")
             }
             Datatype::HtmlStyleType => raw.eq_ignore_ascii_case("text/css"),
+            Datatype::HtmlPositiveInteger => {
+                raw.bytes().all(|b| b.is_ascii_digit()) && raw.bytes().any(|b| b != b'0')
+            }
             Datatype::HtmlScriptCharset => raw.eq_ignore_ascii_case("utf-8"),
             Datatype::HtmlDir => ["ltr", "rtl", "auto"]
                 .iter()
@@ -566,6 +575,12 @@ mod tests {
         assert!(!D::NonNegativeInteger.allows("-1"));
         assert!(D::PositiveInteger.allows("1"));
         assert!(!D::PositiveInteger.allows("0"));
+        for ok in ["1", "02", "99999999999999999999999999999999999999999999"] {
+            assert!(D::HtmlPositiveInteger.allows(ok), "{ok}");
+        }
+        for bad in ["", "0", "00", "-1", "+2", " 2", "1.5", "x", "\u{662}"] {
+            assert!(!D::HtmlPositiveInteger.allows(bad), "{bad:?}");
+        }
         assert!(D::Integer.allows("-7"));
         assert!(!D::Integer.allows("3.5"));
     }

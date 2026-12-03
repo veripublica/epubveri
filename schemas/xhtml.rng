@@ -1505,7 +1505,7 @@
       <optional><attribute name="form"><data type="string"/></attribute></optional>
       <optional><attribute name="required"><data type="token"/></attribute></optional>
       <optional><attribute name="name"><data type="string"/></attribute></optional>
-      <optional><attribute name="size"><data type="string"/></attribute></optional>
+      <optional><attribute name="size"><data type="htmlPositiveInteger"/></attribute></optional>
       <optional><attribute name="autocomplete"><data type="string"/></attribute></optional>
       <optional><ref name="buttonEl"/></optional>
       <ref name="selectContent"/>
@@ -1546,8 +1546,8 @@
     <element name="datalist"><ref name="globalAttrs"/>
       <!-- `datalist.inner = option.elem* & common.inner.phrasing` (5.4.0, as
            5.3.0). HTML's model is "either phrasing content or option and
-           script-supporting elements", not a mix of the two; the mix is not
-           checked yet (no text() node test in our XPath). -->
+           script-supporting elements", not a mix of the two; the mix is
+           `htm::check_datalists`. -->
       <mixed>
         <zeroOrMore>
           <choice>

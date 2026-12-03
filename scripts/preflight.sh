@@ -452,6 +452,10 @@ else
   check "severities match epubcheck's DefaultSeverities" \
     cargo run --release -q -p epubveri-harness --bin severities
 
+  # wasm-pack takes licences from the crate's own folder, so they are copies.
+  check "epubveri-wasm's licence files match the root's" \
+    sh -c 'cmp LICENSE epubveri-wasm/LICENSE && cmp LICENSE-COMMERCIAL.md epubveri-wasm/LICENSE-COMMERCIAL.md'
+
   # Every archive and the npm package carry these. A stale list is a dependency
   # whose licence text we ship without.
   check "LICENSE-THIRD-PARTY.txt matches what the packages link" \

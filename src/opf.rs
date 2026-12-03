@@ -7304,6 +7304,27 @@ fn check_text(
                 }
             };
             let resolved_nfc = nfc(&resolved);
+            // An empty reference, or a query or fragment alone, resolves to the
+            // document it is in. `https:` does too, but RSC-020 has it.
+            let names_package = crate::url::https_relative(href).is_none()
+                && crate::url::trim_url(href)
+                    .split(['?', '#'])
+                    .next()
+                    .is_none_or(str::is_empty)
+                || (!is_external(href) && nfc(&resolve(&base_dir, href)) == opf_own_name);
+            if names_package {
+                report.push_full(
+                    OPF_099,
+                    Severity::Error,
+                    format!(
+                        "manifest item '{id}' href '{href}' references the package document itself"
+                    ),
+                    opf_path,
+                    Position::of(item),
+                    "opf.manifest_item.references_package",
+                    vec![id.to_string()],
+                );
+            }
             if !is_external(href) {
                 if href_leaks_container_root(&base_dir, href) {
                     // `push_full` rather than `push_at_pos`: the href has to
@@ -7332,17 +7353,6 @@ fn check_text(
                         href_attr,
                         "opf.manifest_item.href_has_query_string",
                         vec![id.to_string(), href.to_string()],
-                    );
-                }
-                if resolved_nfc == opf_own_name {
-                    report.push_full(
-                        OPF_099,
-                        Severity::Error,
-                        format!("manifest item '{id}' references the package document itself"),
-                        opf_path,
-                        Position::of(item),
-                        "opf.manifest_item.references_package",
-                        vec![id.to_string()],
                     );
                 }
                 // A manifest line written twice — same id, same href — is one
@@ -7522,7 +7532,7 @@ fn check_text(
             {
                 data_nav_items.push((resolved.clone(), mt.to_string()));
             }
-            if !is_external(href) && !name_index.contains_key(&nfc(&resolved)) {
+            if !is_external(href) && !names_package && !name_index.contains_key(&nfc(&resolved)) {
                 report.push_node(
                     RSC_001,
                     Severity::Error,
@@ -9967,6 +9977,8 @@ fn check_text(
                 crate::htm::check_role_placement(&d, &path, report);
                 crate::htm::check_meta_attributes(&d, &path, report);
                 crate::htm::check_ruby_bases(&d, &path, report);
+                crate::htm::check_selects(&d, &path, report);
+                crate::htm::check_datalists(&d, &path, report);
             }
         }
 
@@ -28788,6 +28800,47 @@ mod tests {
         assert_eq!(ids("ch2.xhtml", true), vec![RSC_001]);
         assert_eq!(ids("ch2.xhtml#p1", true), vec![RSC_001, RSC_012]);
         assert_eq!(ids("ch2.xhtml", false), vec![RSC_007]);
+    }
+
+    /// `href=""`, a query or a fragment alone resolves to the package document,
+    /// which the manifest must not list. An empty `href` passed as valid.
+    #[test]
+    fn a_manifest_href_that_resolves_to_the_package_document_is_opf_099() {
+        let ids = |href: &str| {
+            let opf = format!(
+                r#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">x</dc:identifier><dc:title>T</dc:title><dc:language>en</dc:language><meta property="dcterms:modified">2020-01-01T00:00:00Z</meta></metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="z" href="{href}" media-type="image/png"/></manifest><spine><itemref idref="nav"/></spine></package>"#
+            );
+            let nav = r#"<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>t</title></head><body><nav epub:type="toc"><ol><li><a href="nav.xhtml">c</a></li></ol></nav></body></html>"#;
+            let mut v: Vec<_> =
+                crate::validate_bytes(zip_book(&[("content.opf", &opf), ("nav.xhtml", nav)]))
+                    .messages
+                    .iter()
+                    .map(|m| m.id)
+                    .filter(|i| {
+                        [
+                            crate::ids::OPF_091,
+                            crate::ids::OPF_099,
+                            crate::ids::RSC_001,
+                            crate::ids::RSC_033,
+                        ]
+                        .contains(i)
+                    })
+                    .collect();
+            v.sort_unstable();
+            v
+        };
+        use crate::ids::{OPF_091, OPF_099, RSC_001, RSC_033};
+        for href in ["", " ", "content.opf", "./content.opf"] {
+            assert_eq!(ids(href), [OPF_099], "{href:?}");
+        }
+        for href in ["?x", "content.opf?x"] {
+            assert_eq!(ids(href), [OPF_099, RSC_033], "{href:?}");
+        }
+        for href in ["#x", "content.opf#x"] {
+            assert_eq!(ids(href), [OPF_091, OPF_099], "{href:?}");
+        }
+        assert_eq!(ids("."), [RSC_001]);
+        assert_eq!(ids("missing.png"), [RSC_001]);
     }
 
     const CONTAINER_ROOT_OPF: &str = r#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;

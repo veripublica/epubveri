@@ -282,15 +282,8 @@
       <report test="descendant::*[@tabindex]">an "option" must not contain an element with a "tabindex" attribute</report>
     </rule>
   </pattern>
-  <!-- `select`: "Zero or one button elements if the select is a drop-down
-       box". `multiple` makes it a list box. So does a display size above 1,
-       but that is the `size` value read by HTML's integer parser (`1.5` is
-       1), which our XPath has no function for; `size` is not checked. -->
-  <pattern id="select-button-drop-down-only">
-    <rule context="h:button[parent::h:select]">
-      <report test="parent::h:select[@multiple]">a "select" with "multiple" must not contain a "button"</report>
-    </rule>
-  </pattern>
+  <!-- A `select`'s `button` belongs to a drop-down box only, which depends on
+       the `size` value as HTML reads it: `htm::check_selects`. -->
   <!-- `selectedcontent`: "As a descendant of a button element which is a
        child of a select element", and that `button` "may also have one
        descendant selectedcontent element". -->

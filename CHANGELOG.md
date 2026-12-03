@@ -18,6 +18,22 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 - **EPUB 3: a `ruby` inside the base of another must be the whole base, and hold
   no `ruby` itself** (RSC-005, `htm.ruby.nested_in_base`). The same section of
   HTML. epubcheck 5.4.0 does not check it.
+- **A manifest `href` that is empty, or only a query or a fragment, is OPF-099.**
+  It resolves to the package document, which the manifest must not list. A book
+  with `href=""` passed as valid. `href="?x"` and `href="content.opf#x"` were
+  RSC-001, as if a file were missing.
+- **EPUB 3: more of HTML's rules for `select` and `datalist`** (4.10.7, 4.10.8),
+  all RSC-005:
+  - `size` must be a whole number above zero, as in epubcheck; any text passed;
+  - a `select` with `required` that shows one row must begin with an `option`
+    whose value is empty (`htm.select.required_without_placeholder`);
+  - a `select` with `size` above 1 must not contain a `button`, as with
+    `multiple` before. `multiple` with `size="1"` is no longer reported, as HTML
+    lets that be a drop-down box;
+  - a `datalist` with `option` children must not also hold text or other
+    elements (`htm.datalist.mixed_content`).
+
+  epubcheck 5.4.0 checks only the first.
 - **RSC-006, RSC-008, RSC-013, RSC-020, RSC-032 and RSC-033 on a `url()` in a
   style sheet now give a line and column.** They gave only the file.
 
@@ -49,6 +65,8 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
     and MED-003 also name that type.
   - **An element with nothing in it is "empty"**, not "incomplete": `element
     "guide" is empty; it must contain "reference"`.
+- **The npm package's commercial licence file is now `LICENSE-COMMERCIAL.md`,**
+  as in the repository and the release archives. It was `LICENSE.COMMERCIAL.md`.
 - **Rust API:** `rng::AttributeFault` and `rng::ElementFault::NotAllowed` carry
   the new facts, and `rng::Grammar` has an `edition`. `AttributeFault` is no
   longer `Copy`.

@@ -711,11 +711,11 @@ mod tests {
         // ninth is `aria-role-name-prohibited`, from 5.4.0's two new DPUB
         // roles, and the tenth `bdo-dir-not-auto`, HTML's own rule — 4
         // `obsolete-*` patterns, the USAGE RSC-036 family, and
-        // `script-src-type` from 5.4.0 — and 7 for HTML's customizable
-        // `select`: four `option-*` cases, `select-button-drop-down-only` and
+        // `script-src-type` from 5.4.0 — and 6 for HTML's customizable
+        // `select`: four `option-*` cases and
         // two `selectedcontent-*`. A change that dropped rules would trip
         // this.
-        assert_eq!(xhtml_schema().patterns.len(), 55);
+        assert_eq!(xhtml_schema().patterns.len(), 54);
     }
 
     /// HTML's four `option` content models, one case each, with the
@@ -756,8 +756,7 @@ mod tests {
         }
     }
 
-    /// `selectedcontent` lives in a `select`'s `button`, once, and that
-    /// `button` belongs to a drop-down `select` only.
+    /// `selectedcontent` lives in a `select`'s `button`, once.
     #[test]
     fn selectedcontent_and_the_select_button_are_placed() {
         let ok = r#"<p><select><button><selectedcontent></selectedcontent></button><option>x</option></select></p>"#;
@@ -774,12 +773,6 @@ mod tests {
                 r#"<p><select><button><selectedcontent></selectedcontent><selectedcontent></selectedcontent></button><option>x</option></select></p>"#
             ),
             vec![r#"the "button" of a "select" must not contain more than one "selectedcontent" element"#.to_string()]
-        );
-        assert_eq!(
-            xhtml_findings(
-                r#"<p><select multiple="multiple"><button>b</button><option>x</option></select></p>"#
-            ),
-            vec![r#"a "select" with "multiple" must not contain a "button""#.to_string()]
         );
     }
 
