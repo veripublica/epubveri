@@ -123,10 +123,10 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
   - the `value` of a color `input` must be a CSS color;
   - two `autofocus` in one document, `dialog` or popover
     (`htm.autofocus.more_than_one`).
-- **EPUB 2: `target` on `a`, `area` and `base` is RSC-005.** OPS 2.0.1 § 1.4.1.2
-  holds a document to the XHTML 1.1 DTD, which has no `target`. epubcheck 5.4.0
-  accepts it, so a book that passes there can fail here. The repair is to remove
-  the attribute.
+- **EPUB 2: `target` on `a`, `area` and `base`, and the elements `iframe` and
+  `applet`, are RSC-005.** OPS 2.0.1 § 1.4.1.2 holds a document to the XHTML 1.1 DTD,
+  which has none of them. epubcheck 5.4.0 accepts them, so a book that passes there
+  can fail here.
 - **EPUB 2: more of XHTML 1.1's attribute lists**, all RSC-005, as in epubcheck:
   - `area` must have `alt` and `map` must have `id`; `map` has no `name`;
   - `usemap` and `download` on `a`, `shape` and `coords` on `img`, the language

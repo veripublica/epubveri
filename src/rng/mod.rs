@@ -2349,10 +2349,9 @@ mod tests {
     }
 
     /// #58, grammar round: the rest of XHTML 1.1's `a` and `img` attribute
-    /// sets. OPS 2.0.1 assembles `a.attlist` from four included modules and
-    /// we carried only the hypertext module's half, so `<a name="x">` - the
-    /// classic pre-`id` anchor form, and the commonest of these in real
-    /// EPUB 2 books - drew RSC-005. Same class as #47, one element over.
+    /// sets, which several modules assemble. `name` on `a` is in none of them;
+    /// `htm::check_obsolete_attrs` reports it, and the grammar's own finding is
+    /// dropped there, so it is said once.
     ///
     /// The negative half is the point: the attributes XHTML 1.1 does *not*
     /// have must stay rejected. `legacy.rng` is not among content.rng's
@@ -2369,9 +2368,9 @@ mod tests {
             )
             .is_empty()
         };
-        // nameident.rng, hypertext.rng, csismap.rng. Not target.rng: XHTML 1.1's
-        // own DTD leaves it out.
-        assert!(ok("<p><a name=\"anchor\">x</a></p>"), "a/@name");
+        // hypertext.rng and csismap.rng. Not nameident.rng and target.rng.
+        assert!(!ok("<p><a name=\"anchor\">x</a></p>"), "a/@name");
+        assert!(ok("<p><a id=\"anchor\">x</a></p>"), "a/@id");
         assert!(
             ok("<p><a href=\"x\" charset=\"utf-8\" rel=\"next\" rev=\"prev\">x</a></p>"),
             "a link attrs"
@@ -3360,6 +3359,8 @@ mod tests {
             "<a href=\"a\" usemap=\"#b\">x</a>",
             "<a href=\"a\" download=\"b\">x</a>",
             "<a href=\"a\" target=\"_blank\">x</a>",
+            "<iframe src=\"a\"></iframe>",
+            "<applet width=\"1\" height=\"1\"></applet>",
             "<map id=\"m\"><area alt=\"a\" target=\"_top\"/></map>",
             "<a href=\"a\" shape=\"oval\">x</a>",
             "<a href=\"a\" hreflang=\"not a language\">x</a>",
