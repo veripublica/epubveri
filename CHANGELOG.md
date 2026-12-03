@@ -8,7 +8,7 @@ epubveri is pre-1.0, so breaking changes land as minor-version bumps
 (`0.x.0`), per [Cargo's SemVer compatibility
 rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 
-## [Unreleased]
+## [0.54.0] - 2026-12-03
 
 ### Fixed
 
@@ -81,8 +81,8 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
     (`htm.time.text_without_datetime`);
   - an attribute where HTML forbids it, as `target` on an `a` without `href` or
     `defer` on a script without `src` (`htm.attribute.not_for_element`);
-  - `coords` that do not fit the `shape` or are not whole numbers, a subtitles `track` without `srclang`,
-    `rel="preload"` without `as`.
+  - `coords` that do not fit the `shape` or are not whole numbers, a subtitles
+    `track` without `srclang`, `rel="preload"` without `as`.
 - **More valid markup was reported as RSC-005.** These now pass:
   - EPUB 3: any attribute of its own on `embed`, as HTML allows; headings in
     `summary` and `legend`; a `time` inside a `time` that has `datetime`; `media`
@@ -166,7 +166,7 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
     an XML name, which cannot begin with "1"`.
   - **RSC-007 gives the path the reference names:** `'../Styles/x.css' points
     to 'OEBPS/Styles/x.css', which is not in the publication`.
-  - **RSC-032, MED-003 and MED_007 no longer say "foreign resource"** but that
+  - **RSC-032, MED-003 and MED-007 no longer say "foreign resource"** but that
     reading systems need not support the media type. RSC-032 on one resource
     and MED-003 also name that type.
   - **An element with nothing in it is "empty"**, not "incomplete": `element
