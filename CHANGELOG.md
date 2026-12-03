@@ -106,6 +106,22 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 - **EPUB 3: a `link` in the body whose `rel` HTML keeps to the head**, such as
   `rel="icon"`, is RSC-005 (`htm.link.in_body`; HTML 4.2.4). epubcheck 5.4.0 does
   not check it.
+- **EPUB 3: attributes with a syntax of their own are read** (HTML 2.3.10, 4.6.8,
+  4.8.4.2, 4.8.5, 4.10.5.1.14, 6.6.7). All are RSC-005, and epubcheck 5.4.0 checks
+  only the color:
+  - `srcset` and `imagesrcset`: one width or density per image, each different, no
+    stray commas, and widths exactly where there is a `sizes`
+    (`htm.srcset.syntax`, `htm.srcset.widths_without_sizes`,
+    `htm.srcset.sizes_without_widths`);
+  - `sizes` and `imagesizes` (`htm.sizes.syntax`, `htm.sizes.auto`);
+  - `media` must be a media query list (`htm.media.query`);
+  - `allow` on `iframe` (`htm.iframe.allow`), and the name in `is`
+    (`htm.is.custom_element_name`);
+  - the `value` of a color `input` must be a CSS color;
+  - two `autofocus` in one document, `dialog` or popover
+    (`htm.autofocus.more_than_one`);
+  - a `rel` that repeats a keyword, or uses `copyright` for `license` or `previous`
+    for `prev` (`htm.rel.synonym`).
 - **EPUB 2: more of XHTML 1.1's attribute lists**, all RSC-005, as in epubcheck:
   - `area` must have `alt` and `map` must have `id`; `map` has no `name`;
   - `usemap` and `download` on `a`, `shape` and `coords` on `img`, the language

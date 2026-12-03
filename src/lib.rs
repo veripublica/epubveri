@@ -21,6 +21,7 @@
 pub const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), env!("EPUBVERI_BUILD"));
 
 pub(crate) mod aria_roles;
+pub(crate) mod attr_values;
 pub(crate) mod attrs;
 pub mod cmt;
 pub mod css;

@@ -228,7 +228,10 @@ Each line is a place where epubveri follows the specification and epubcheck
   character, `target=""`, the attributes a kind of `script` or `link` does not
   take, a `rect` `area` without `coords`, a subtitles `track` without `srclang`,
   two open `details` of one name, `media` on a `meta` other than `theme-color`, and
-  a `link` in the body whose `rel` is not "body-ok" (4.2.4).
+  a `link` in the body whose `rel` is not "body-ok" (4.2.4). It reads the syntax of
+  `srcset`, `sizes`, `media`, `allow` and `is`, and reports a second `autofocus` in
+  one scope (6.6.7) and a repeated or outdated `rel` keyword (4.6.8). A `data:` URL
+  with line breaks is therefore an error in `srcset`, which ends a URL at a space.
 - **EPUB 2 follows OCF 2.0.1 on file names and rootfiles.** § 3.3 does not
   forbid `|`, controls or private use, and lets two names differ only by
   normalization; § 3.5.1 says only one package rootfile SHOULD be included,
@@ -499,7 +502,7 @@ and the shelf 18.5 s against about 19 minutes. Each release is also checked by
 | `src/report.rs`, `src/envelope.rs` | Findings; the JSON envelope. |
 | `src/ocf.rs`, `src/filename.rs`, `src/encoding.rs` | The container, file names, encoding detection. |
 | `src/opf.rs` | The package document and whole-book cross-references. |
-| `src/htm.rs`, `src/forms.rs`, `src/attrs.rs`, `src/svg.rs`, `src/mathml.rs`, `src/css.rs`, `src/navdoc.rs`, `src/ncx.rs`, `src/url.rs`, `src/image.rs`, `src/cmt.rs`, `src/foreign.rs`, `src/ssv.rs`, `src/aria_roles.rs` | Content and resources. CSS goes through the sibling crate [styloria](https://github.com/veripublica/styloria). |
+| `src/htm.rs`, `src/forms.rs`, `src/attrs.rs`, `src/attr_values.rs`, `src/svg.rs`, `src/mathml.rs`, `src/css.rs`, `src/navdoc.rs`, `src/ncx.rs`, `src/url.rs`, `src/image.rs`, `src/cmt.rs`, `src/foreign.rs`, `src/ssv.rs`, `src/aria_roles.rs` | Content and resources. CSS goes through the sibling crate [styloria](https://github.com/veripublica/styloria). |
 | `src/smil.rs`, `src/edupub.rs`, `src/dict.rs`, `src/indexes.rs`, `src/previews.rs`, `src/layout.rs`, `src/regionnav.rs`, `src/renditions.rs` | Extensions. |
 | `src/rng/`, `src/schematron/`, `src/xpath/` | Our RELAX NG and Schematron engines, and the XPath they use. |
 | `src/xmlguard.rs`, `src/xmlext.rs`, `src/xmlname.rs` | The pre-parse guard; XML helpers. |

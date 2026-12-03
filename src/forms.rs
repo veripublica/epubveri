@@ -6,9 +6,8 @@
 //! validator.nu's grammar with most value types loosened, so it checks some of
 //! this and not the rest; the difference is listed in `AGENTS.md`.
 //!
-//! Not checked: a `pattern` (a JavaScript regular expression), the `value` of
-//! `type="color"` (any CSS color), whether an autofill field suits its control,
-//! and a radio button alone in its group.
+//! Not checked: a `pattern` (a JavaScript regular expression), whether an autofill
+//! field suits its control, and a radio button alone in its group.
 
 use std::collections::HashSet;
 
@@ -591,6 +590,9 @@ fn value_syntax(ty: &str, multiple: bool) -> Option<Syntax> {
             "a date and time without a time zone, such as \"2026-01-31T14:30\"",
             |v| date_time(v).is_some(),
         ),
+        "color" => ("a CSS color, such as \"#1a2b3c\"", |v| {
+            v.is_empty() || crate::attr_values::is_css_color(v)
+        }),
         "number" | "range" => ("a number", |v| html_float(v).is_some()),
         _ => return None,
     })

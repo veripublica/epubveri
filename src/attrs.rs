@@ -6,11 +6,16 @@
 //! Read from the HTML Standard on 2026-12-03. What epubcheck 5.4.0 does not
 //! check, or rejects although HTML allows it, is listed in `AGENTS.md`.
 //!
-//! Not checked: the syntax of `srcset`, `sizes`, `media`, `allow` and
-//! `integrity`; and a `rel` without `href`, which RDFa allows.
+//! Not checked: a `rel` without `href`, which RDFa allows, and a `rel` keyword on
+//! an element its section does not name, as only a non-normative table forbids
+//! that. `integrity` is any text.
 
 use std::collections::HashSet;
 
+use crate::attr_values::{
+    Srcset, is_custom_element_name, is_media_query_list, is_permissions_policy,
+    is_source_size_list, sizes_begin_with_auto, srcset,
+};
 use crate::forms::{Check, Node, date, date_time, digits, month, time, week, year};
 use crate::htm::is_html;
 use crate::opf::is_script_media_type;
@@ -20,6 +25,7 @@ use crate::xmlext::{NodeExt, XmlTokens};
 
 pub(crate) fn check(doc: &roxmltree::Document, path: &str, report: &mut Report) {
     let mut open_groups = HashSet::new();
+    let mut focused = HashSet::new();
     let mut c = Check { path, report };
     for n in doc.descendants().filter(|n| n.is_element()) {
         let name = n.tag_name().name();
@@ -27,6 +33,39 @@ pub(crate) fn check(doc: &roxmltree::Document, path: &str, report: &mut Report) 
             continue;
         }
         c.no_aria(n);
+        if n.has_attr_no_ns("autofocus") && !focused.insert(autofocus_scope(n).id()) {
+            c.attr_error(
+                n,
+                "autofocus",
+                "only one element in a document, \"dialog\" or popover may have the \"autofocus\" attribute".into(),
+                "htm.autofocus.more_than_one",
+                &[],
+            );
+        }
+        if n.attr_no_ns("is")
+            .is_some_and(|v| !is_custom_element_name(v))
+        {
+            c.bad_value(
+                n,
+                "is",
+                "the name of a custom element: lower case, with a hyphen, such as \"plastic-button\"",
+                "htm.is.custom_element_name",
+            );
+        }
+        if matches!(name, "link" | "meta" | "source" | "style")
+            && n.attr_no_ns("media")
+                .is_some_and(|v| !is_media_query_list(v))
+        {
+            c.bad_value(
+                n,
+                "media",
+                "media queries separated by commas, such as \"print, (min-width: 30em)\"",
+                "htm.media.query",
+            );
+        }
+        if matches!(name, "a" | "area" | "form" | "link") {
+            c.rel(n);
+        }
         if n.has_attr_no_ns("itemprop") {
             let needs = match name {
                 "a" | "area" => "href",
@@ -71,10 +110,28 @@ pub(crate) fn check(doc: &roxmltree::Document, path: &str, report: &mut Report) 
             "script" => c.script(n),
             "link" => c.link(n),
             "meta" => c.meta(n),
-            "iframe" => c.sandbox(n),
+            "iframe" => {
+                c.sandbox(n);
+                if n.attr_no_ns("allow")
+                    .is_some_and(|v| !is_permissions_policy(v))
+                {
+                    c.bad_value(
+                        n,
+                        "allow",
+                        "features separated by \";\", each once, such as \"fullscreen; camera 'self'\"",
+                        "htm.iframe.allow",
+                    );
+                }
+            }
+            "source" if n.parent().is_some_and(|p| is_html(&p, "picture")) => {
+                let image = n.next_siblings().find(|s| is_html(s, "img"));
+                let auto = image.is_some_and(allows_auto_sizes);
+                c.image_set(n, "srcset", "sizes", auto, auto);
+            }
             "style" => c.unique_tokens(n, "blocking"),
-            "img" if n.has_attr_no_ns("controls") => {
-                if n.attr_no_ns("alt").is_none_or(str::is_empty) {
+            "img" => {
+                c.image_set(n, "srcset", "sizes", allows_auto_sizes(n), false);
+                if n.has_attr_no_ns("controls") && n.attr_no_ns("alt").is_none_or(str::is_empty) {
                     c.not_allowed(
                         n,
                         "controls",
@@ -466,10 +523,96 @@ impl Check<'_> {
                 self.not_allowed(n, attr, "a \"link\" that does not preload an image");
             }
         }
+        self.image_set(n, "imagesrcset", "imagesizes", false, false);
         if has(&ICON) {
             self.unique_tokens(n, "sizes");
         }
         self.unique_tokens(n, "blocking");
+    }
+
+    /// "A keyword must not be specified more than once per rel attribute", and
+    /// the synonyms "must not be used in documents" (4.6.8).
+    fn rel(&mut self, n: Node) {
+        self.unique_tokens(n, "rel");
+        let value = n.attr_no_ns("rel").unwrap_or_default().to_ascii_lowercase();
+        for (old, new) in [("copyright", "license"), ("previous", "prev")] {
+            if value.xml_tokens().any(|t| t == old) {
+                self.attr_error(
+                    n,
+                    "rel",
+                    format!(
+                        "attribute \"rel\" must not name \"{old}\"; HTML's keyword is \"{new}\""
+                    ),
+                    "htm.rel.synonym",
+                    &[old, new],
+                );
+            }
+        }
+    }
+
+    /// A `srcset` and its `sizes` (4.8.4.2). `auto` says whether `sizes` may be
+    /// or begin with `auto`, `may_omit` whether widths do without `sizes`.
+    fn image_set(&mut self, n: Node, set: &str, sizes: &str, auto: bool, may_omit: bool) {
+        let found = n.attr_no_ns(set).map(srcset);
+        if let Some(Err(why)) = &found {
+            let value = n.attr_no_ns(set).unwrap_or_default();
+            self.attr_error(
+                n,
+                set,
+                format!("value of attribute \"{set}\" is invalid: {why}"),
+                "htm.srcset.syntax",
+                &[set, value],
+            );
+        }
+        let found = found.and_then(Result::ok);
+        let Some(size_list) = n.attr_no_ns(sizes) else {
+            if !may_omit
+                && let Some(Srcset {
+                    has_widths: true, ..
+                }) = found
+            {
+                self.attr_error(
+                    n,
+                    set,
+                    format!(
+                        "a \"{set}\" with widths such as \"400w\" needs a \"{sizes}\" attribute"
+                    ),
+                    "htm.srcset.widths_without_sizes",
+                    &[set, sizes],
+                );
+            }
+            return;
+        };
+        if !is_source_size_list(size_list) {
+            self.bad_value(
+                n,
+                sizes,
+                "lengths separated by commas, each but the last after a media condition, such as \"(max-width: 30em) 100vw, 50vw\"",
+                "htm.sizes.syntax",
+            );
+        } else if sizes_begin_with_auto(size_list) && !auto {
+            self.attr_error(
+                n,
+                sizes,
+                format!("\"auto\" in \"{sizes}\" needs an \"img\" with loading=\"lazy\" whose \"sizes\" begins with \"auto\""),
+                "htm.sizes.auto",
+                &[sizes],
+            );
+        }
+        if let Some(Srcset {
+            has_others: true, ..
+        }) = found
+        {
+            self.attr_error(
+                n,
+                set,
+                format!(
+                    "with \"{sizes}\", every image in \"{set}\" needs a width such as \"400w\""
+                ),
+                "htm.srcset.sizes_without_widths",
+                &[set, sizes],
+            );
+        }
     }
 
     fn sandbox(&mut self, n: Node) {
@@ -504,6 +647,23 @@ impl Check<'_> {
             }
         }
     }
+}
+
+/// "An img element allows auto-sizes if" (4.8.3). The letters must be first, with
+/// no space or comment before or after them.
+fn allows_auto_sizes(img: Node) -> bool {
+    let lower = |a| img.attr_no_ns(a).unwrap_or_default().to_ascii_lowercase();
+    let sizes = lower("sizes");
+    lower("loading") == "lazy" && (sizes == "auto" || sizes.starts_with("auto,"))
+}
+
+/// "The nearest ancestor autofocus scoping root element" (6.6.7). What is in a
+/// `template` is not in the document.
+fn autofocus_scope<'a, 'i>(n: Node<'a, 'i>) -> Node<'a, 'i> {
+    n.ancestors()
+        .filter(|a| a.is_element())
+        .find(|a| is_html(a, "dialog") || is_html(a, "template") || a.has_attr_no_ns("popover"))
+        .unwrap_or_else(|| n.document().root_element())
 }
 
 /// A destination `modulepreload` takes and `preload` does not.
@@ -742,7 +902,11 @@ mod tests {
             r#"<link rel="Stylesheet" href="a"/><link itemprop="a" href="b"/>"#,
             r#"<meta property="a" content="b"/><template><meta content="a"/></template>"#,
             r#"<br aria-hidden="true"/><a href="b" itemprop="a"/>"#,
-            r#"<link rel="preload" as="image" imagesrcset="a" imagesizes="1px"/>"#,
+            r#"<link rel="preload" as="image" imagesrcset="a 1w" imagesizes="1px"/>"#,
+            r#"<img alt="" srcset="a 1w, b 2w" sizes="50vw"/><img alt="" srcset="a, b 2x"/>"#,
+            r#"<picture><source srcset="a 1w"/><img alt="" loading="lazy" sizes="auto" srcset="b 1w"/></picture>"#,
+            r#"<p autofocus=""/><dialog><p autofocus=""/></dialog><p popover=""><b autofocus=""/></p>"#,
+            r#"<button is="a-b"/><iframe allow="fullscreen"/><style media="print"/><a href="a" rel="next NOFOLLOW"/>"#,
             r#"<iframe sandbox="allow-scripts allow-popups"/><img controls="" alt="a"/>"#,
             r#"<details name="a" open=""/><details name="a"/><details open=""/><details open=""/>"#,
         ] {
@@ -762,6 +926,39 @@ mod tests {
             ),
             (r#"<br aria-label="a"/>"#, not_for),
             (r#"<a itemprop="a"/>"#, not_for),
+            (r#"<img alt="" srcset="a 5q"/>"#, "htm.srcset.syntax"),
+            (
+                r#"<img alt="" srcset="a 1w"/>"#,
+                "htm.srcset.widths_without_sizes",
+            ),
+            (
+                r#"<img alt="" srcset="a 2x" sizes="1px"/>"#,
+                "htm.srcset.sizes_without_widths",
+            ),
+            (
+                r#"<img alt="" srcset="a 1w" sizes="b"/>"#,
+                "htm.sizes.syntax",
+            ),
+            (
+                r#"<img alt="" srcset="a 1w" sizes="auto"/>"#,
+                "htm.sizes.auto",
+            ),
+            (
+                r#"<picture><source srcset="a 1w"/><img alt=""/></picture>"#,
+                "htm.srcset.widths_without_sizes",
+            ),
+            (
+                r#"<p autofocus=""/><p autofocus=""/>"#,
+                "htm.autofocus.more_than_one",
+            ),
+            (r#"<button is="a"/>"#, "htm.is.custom_element_name"),
+            (r#"<iframe allow="a, b"/>"#, "htm.iframe.allow"),
+            (r#"<style media="screen,"/>"#, "htm.media.query"),
+            (
+                r#"<a href="a" rel="next Next"/>"#,
+                "htm.attribute.repeated_keyword",
+            ),
+            (r#"<a href="a" rel="copyright"/>"#, "htm.rel.synonym"),
             (
                 r#"<time datetime="January"/>"#,
                 "opf.content_document.invalid_html5_datetime",
