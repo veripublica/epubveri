@@ -900,12 +900,9 @@ mod tests {
             .len(),
             1
         );
-        // Two <track default> — exercises the preceding-sibling axis.
+        // Two <meta charset> — exercises the preceding-sibling axis.
         assert_eq!(
-            xhtml_findings(
-                r#"<video><track default="default" /><track default="default" /></video>"#
-            )
-            .len(),
+            xhtml_findings(r#"<meta charset="utf-8" /><meta charset="utf-8" />"#).len(),
             1
         );
     }

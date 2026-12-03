@@ -54,6 +54,35 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
     `maxlength`, a `meter` or `progress` outside its range;
   - `autocomplete`, `accept`, `popovertarget` and `commandfor`; an `optgroup` with
     neither `label` nor `legend`; two `form`s with one name.
+- **EPUB 3: more valid HTML was reported as RSC-005.** These now pass:
+  - `async`, `defer`, `nomodule`, `blocking`, `crossorigin`, `fetchpriority`,
+    `integrity` and `referrerpolicy` on `script`;
+  - `inert`, `autocorrect`, `writingsuggestions`, `headingoffset`, `headingreset`
+    and `customelementregistry` on any element, and `translate=""`;
+  - `name` on `details`, `closedby` on `dialog`, `abbr` on `th`, `loading` on
+    `audio` and `video`, `fetchpriority` and `controls` on `img`, `referrerpolicy`
+    on `area`, `for` and the `shadowroot…` attributes on `template`;
+  - the `slot` element, and the `onbeforetoggle`, `oncommand`, `onpagereveal`,
+    `onpageswap` and `ontouch…` handlers;
+  - `datetime` values such as `4h 18m 3s`, `1w`, `Z` and `+03:00`;
+  - `sizes` on a `link` with `rel="shortcut icon"` or `rel="apple-touch-icon"`;
+  - one `default` `track` for each of subtitles, descriptions and chapters.
+- **EPUB 3: attribute values outside forms are checked as HTML defines them.** Any
+  text passed before in most of these; all are RSC-005:
+  - boolean attributes: `controls`, `autoplay`, `loop`, `open`, `reversed`,
+    `itemscope` and the like, so `controls="true"` is not valid;
+  - keywords, in any letter case: `hidden`, `preload`, `loading`, `scope`, `kind`,
+    `draggable`, `contenteditable`, `crossorigin`, `referrerpolicy`, `sandbox`, …;
+  - numbers: `value` on `li`, `width` and `height` on `canvas`, `colspan` up to
+    1000, `rowspan` up to 65534, and no `+` or spaces in any of them;
+  - `target`, `type`, `hreflang`, `accesskey`, and `name` on `map` and `iframe`;
+  - dates: `datetime` on `ins` and `del`; days that do not exist, on `time` too;
+    and a `time` without `datetime` whose text is not a date
+    (`htm.time.text_without_datetime`);
+  - an attribute where HTML forbids it, as `target` on an `a` without `href` or
+    `defer` on a script without `src` (`htm.attribute.not_for_element`);
+  - `coords` that do not fit the `shape`, a subtitles `track` without `srclang`,
+    `rel="preload"` without `as`.
 - **RSC-006, RSC-008, RSC-013, RSC-020, RSC-032 and RSC-033 on a `url()` in a
   style sheet now give a line and column.** They gave only the file.
 

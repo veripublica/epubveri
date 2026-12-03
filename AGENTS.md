@@ -215,6 +215,19 @@ Each line is a place where epubveri follows the specification and epubcheck
   values, `min`/`max` and `minlength`/`maxlength` that contradict, `meter` and
   `progress` outside their range (`max` is 1 unless given), `autocomplete` and
   `accept` values, and missing `src`, `value` or `label`.
+- **Other EPUB 3 attributes follow HTML too, in both directions.** epubcheck 5.4.0
+  rejects these, which HTML allows: upper-case keywords in `loading`, `popover`,
+  `inputmode` and a dozen more; `abbr` on `th`; `referrerpolicy` on `area`;
+  `customelementregistry`; most `sandbox` keywords, and several at once unless in
+  one fixed order; `datetime` values such as `4h 18m 3s`, `Z` and years past 9999;
+  fractions in `coords`; and `sizes` on a `link` whose `rel` is `shortcut icon`,
+  `apple-touch-icon` or `ICON`. epubveri also reports RSC-005 for what HTML
+  forbids and epubcheck does not check: dates that do not exist, a `time` whose
+  text is no date and which has no `datetime`, `colspan` above 1000 and `rowspan`
+  above 65534, a `+` before a number, `accesskey` tokens longer than one
+  character, `target=""`, the attributes a kind of `script` or `link` does not
+  take, a `rect` `area` without `coords`, a subtitles `track` without `srclang`,
+  and two open `details` of one name.
 - **EPUB 2 follows OCF 2.0.1 on file names and rootfiles.** § 3.3 does not
   forbid `|`, controls or private use, and lets two names differ only by
   normalization; § 3.5.1 says only one package rootfile SHOULD be included,
@@ -485,7 +498,7 @@ and the shelf 18.5 s against about 19 minutes. Each release is also checked by
 | `src/report.rs`, `src/envelope.rs` | Findings; the JSON envelope. |
 | `src/ocf.rs`, `src/filename.rs`, `src/encoding.rs` | The container, file names, encoding detection. |
 | `src/opf.rs` | The package document and whole-book cross-references. |
-| `src/htm.rs`, `src/forms.rs`, `src/svg.rs`, `src/mathml.rs`, `src/css.rs`, `src/navdoc.rs`, `src/ncx.rs`, `src/url.rs`, `src/image.rs`, `src/cmt.rs`, `src/foreign.rs`, `src/ssv.rs`, `src/aria_roles.rs` | Content and resources. CSS goes through the sibling crate [styloria](https://github.com/veripublica/styloria). |
+| `src/htm.rs`, `src/forms.rs`, `src/attrs.rs`, `src/svg.rs`, `src/mathml.rs`, `src/css.rs`, `src/navdoc.rs`, `src/ncx.rs`, `src/url.rs`, `src/image.rs`, `src/cmt.rs`, `src/foreign.rs`, `src/ssv.rs`, `src/aria_roles.rs` | Content and resources. CSS goes through the sibling crate [styloria](https://github.com/veripublica/styloria). |
 | `src/smil.rs`, `src/edupub.rs`, `src/dict.rs`, `src/indexes.rs`, `src/previews.rs`, `src/layout.rs`, `src/regionnav.rs`, `src/renditions.rs` | Extensions. |
 | `src/rng/`, `src/schematron/`, `src/xpath/` | Our RELAX NG and Schematron engines, and the XPath they use. |
 | `src/xmlguard.rs`, `src/xmlext.rs`, `src/xmlname.rs` | The pre-parse guard; XML helpers. |

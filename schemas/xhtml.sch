@@ -299,7 +299,8 @@
   </pattern>
   <pattern id="link-sizes-icon-only">
     <rule context="h:link[@sizes]">
-      <assert test="@rel='icon'">the "sizes" attribute is only allowed on a "link" whose "rel" is "icon"</assert>
+      <let name="rel" value="concat(' ', lower-case(normalize-space(@rel)), ' ')"/>
+      <assert test="contains($rel, ' icon ') or contains($rel, ' apple-touch-icon ')">the "sizes" attribute is only allowed on a "link" whose "rel" names "icon" or "apple-touch-icon"</assert>
     </rule>
   </pattern>
   <pattern id="meta-charset-once">
@@ -369,8 +370,7 @@
   </pattern>
   <pattern id="track-rules">
     <rule context="h:track">
-      <report test="@label and normalize-space(@label) = ''">a "track" element's "label" must not be empty</report>
-      <report test="@default and preceding-sibling::h:track[@default]">only one "track" of a media element may have the "default" attribute</report>
+      <report test="@label = ''">a "track" element's "label" must not be empty</report>
     </rule>
   </pattern>
 </schema>

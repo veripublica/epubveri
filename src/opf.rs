@@ -9978,6 +9978,7 @@ fn check_text(
                 crate::htm::check_meta_attributes(&d, &path, report);
                 crate::htm::check_ruby_bases(&d, &path, report);
                 crate::forms::check(&d, &path, report);
+                crate::attrs::check(&d, &path, report);
             }
         }
 
@@ -10743,26 +10744,6 @@ fn check_text(
         // OPS 2.0.1 has no MathML at all - `schema/20` never includes a MathML
         // grammar, so an EPUB 2 `<math>` is already an unknown element.
         check_mathml_alternative_text(d.root_element(), &path, is_epub3, report);
-
-        // HTML5 <time datetime="..."> value grammar.
-        for n in d
-            .descendants()
-            .filter(|n| n.is_element() && n.tag_name().name() == "time")
-        {
-            if let Some(v) = n.attr_no_ns("datetime")
-                && !crate::htm::is_valid_html5_datetime(v)
-            {
-                report.push_node(
-                    RSC_005,
-                    Severity::Error,
-                    format!("value of attribute \"datetime\" is invalid: \"{v}\""),
-                    path.clone(),
-                    n,
-                    "opf.content_document.invalid_html5_datetime",
-                    vec![v.to_string()],
-                );
-            }
-        }
 
         // epub:switch is deprecated - a separate, additive signal alongside
         // whatever structural case/default sequencing schemas/xhtml.rng

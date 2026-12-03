@@ -94,7 +94,7 @@
                padding is RSC-005). -->
           <optional><attribute name="type"><data type="htmlStyleType"/></attribute></optional>
           <optional><attribute name="media"><data type="string"/></attribute></optional>
-          <optional><attribute name="blocking"><data type="string"/></attribute></optional>
+          <optional><attribute name="blocking"><list><zeroOrMore><choice><value type="htmlKeyword">render</value></choice></zeroOrMore></list></attribute></optional>
           <text/>
         </element>
         <element name="base">
@@ -158,6 +158,14 @@
       <optional><attribute name="type"><data type="string"/></attribute></optional>
       <!-- Obsolete but conforming, UTF-8 only; see imgEl's note. -->
       <optional><attribute name="charset"><data type="htmlScriptCharset"/></attribute></optional>
+      <optional><attribute name="async"><choice><value type="htmlKeyword">async</value><value type="htmlKeyword"></value></choice></attribute></optional>
+      <optional><attribute name="defer"><choice><value type="htmlKeyword">defer</value><value type="htmlKeyword"></value></choice></attribute></optional>
+      <optional><attribute name="nomodule"><choice><value type="htmlKeyword">nomodule</value><value type="htmlKeyword"></value></choice></attribute></optional>
+      <optional><attribute name="blocking"><list><zeroOrMore><choice><value type="htmlKeyword">render</value></choice></zeroOrMore></list></attribute></optional>
+      <optional><attribute name="crossorigin"><choice><value type="htmlKeyword">anonymous</value><value type="htmlKeyword">use-credentials</value><value type="htmlKeyword"></value></choice></attribute></optional>
+      <optional><attribute name="fetchpriority"><choice><value type="htmlKeyword">auto</value><value type="htmlKeyword">high</value><value type="htmlKeyword">low</value></choice></attribute></optional>
+      <optional><attribute name="integrity"><data type="string"/></attribute></optional>
+      <optional><attribute name="referrerpolicy"><choice><value type="htmlKeyword"></value><value type="htmlKeyword">no-referrer</value><value type="htmlKeyword">no-referrer-when-downgrade</value><value type="htmlKeyword">same-origin</value><value type="htmlKeyword">origin</value><value type="htmlKeyword">strict-origin</value><value type="htmlKeyword">origin-when-cross-origin</value><value type="htmlKeyword">strict-origin-when-cross-origin</value><value type="htmlKeyword">unsafe-url</value></choice></attribute></optional>
       <text/>
     </element>
   </define>
@@ -191,6 +199,13 @@
            (`epub-xhtml-integration.rnc`), the way `title` and `meta` have
            it here. Measured on 5.4.0, 2026-10-14. -->
       <ref name="globalAttrsCore"/>
+      <optional><attribute name="for"><data type="string"/></attribute></optional>
+      <optional><attribute name="shadowrootmode"><choice><value type="htmlKeyword">open</value><value type="htmlKeyword">closed</value></choice></attribute></optional>
+      <optional><attribute name="shadowrootclonable"><choice><value type="htmlKeyword">shadowrootclonable</value><value type="htmlKeyword"></value></choice></attribute></optional>
+      <optional><attribute name="shadowrootcustomelementregistry"><choice><value type="htmlKeyword">shadowrootcustomelementregistry</value><value type="htmlKeyword"></value></choice></attribute></optional>
+      <optional><attribute name="shadowrootdelegatesfocus"><choice><value type="htmlKeyword">shadowrootdelegatesfocus</value><value type="htmlKeyword"></value></choice></attribute></optional>
+      <optional><attribute name="shadowrootserializable"><choice><value type="htmlKeyword">shadowrootserializable</value><value type="htmlKeyword"></value></choice></attribute></optional>
+      <optional><attribute name="shadowrootslotassignment"><choice><value type="htmlKeyword">named</value><value type="htmlKeyword">manual</value></choice></attribute></optional>
       <mixed>
         <zeroOrMore>
           <choice>
@@ -318,29 +333,29 @@
            <link type="text/css"> (very common, e.g. stylesheet links) was
            relying entirely on the wildcard and had no explicit rule of
            its own. -->
-      <optional><attribute name="type"><data type="string"/></attribute></optional>
+      <optional><attribute name="type"><data type="htmlMimeType"/></attribute></optional>
       <!-- #33: found by the corpus fallout of excepting `sizes` from the
            wildcard for img/source's own rules - <link rel="icon"
            sizes="..."> was relying entirely on the wildcard.
            NOTE: xhtml.sch additionally asserts sizes only on rel="icon",
            matching epubcheck's epub-xhtml-30.sch:310. Granting it here does
            not weaken that; the test suite pins both halves. -->
-      <optional><attribute name="sizes"><data type="string"/></attribute></optional>
+      <optional><attribute name="sizes"><list><zeroOrMore><data type="htmlIconSize"/></zeroOrMore></list></attribute></optional>
       <optional><attribute name="media"><data type="string"/></attribute></optional>
-      <optional><attribute name="hreflang"><data type="string"/></attribute></optional>
-      <optional><attribute name="as"><data type="string"/></attribute></optional>
+      <optional><attribute name="hreflang"><data type="language"/></attribute></optional>
+      <optional><attribute name="as"><choice><value type="htmlKeyword">audioworklet</value><value type="htmlKeyword">fetch</value><value type="htmlKeyword">font</value><value type="htmlKeyword">image</value><value type="htmlKeyword">json</value><value type="htmlKeyword">paintworklet</value><value type="htmlKeyword">script</value><value type="htmlKeyword">serviceworker</value><value type="htmlKeyword">sharedworker</value><value type="htmlKeyword">style</value><value type="htmlKeyword">text</value><value type="htmlKeyword">track</value><value type="htmlKeyword">worker</value></choice></attribute></optional>
       <optional><attribute name="integrity"><data type="string"/></attribute></optional>
-      <optional><attribute name="referrerpolicy"><data type="string"/></attribute></optional>
-      <optional><attribute name="crossorigin"><data type="string"/></attribute></optional>
+      <optional><attribute name="referrerpolicy"><choice><value type="htmlKeyword"></value><value type="htmlKeyword">no-referrer</value><value type="htmlKeyword">no-referrer-when-downgrade</value><value type="htmlKeyword">same-origin</value><value type="htmlKeyword">origin</value><value type="htmlKeyword">strict-origin</value><value type="htmlKeyword">origin-when-cross-origin</value><value type="htmlKeyword">strict-origin-when-cross-origin</value><value type="htmlKeyword">unsafe-url</value></choice></attribute></optional>
+      <optional><attribute name="crossorigin"><choice><value type="htmlKeyword">anonymous</value><value type="htmlKeyword">use-credentials</value><value type="htmlKeyword"></value></choice></attribute></optional>
       <optional><attribute name="color"><data type="string"/></attribute></optional>
-      <optional><attribute name="disabled"><data type="string"/></attribute></optional>
+      <optional><attribute name="disabled"><choice><value type="htmlKeyword">disabled</value><value type="htmlKeyword"></value></choice></attribute></optional>
       <optional><attribute name="scope"><data type="string"/></attribute></optional>
       <optional><attribute name="updateviacache"><data type="string"/></attribute></optional>
       <optional><attribute name="workertype"><data type="string"/></attribute></optional>
       <optional><attribute name="imagesrcset"><data type="string"/></attribute></optional>
       <optional><attribute name="imagesizes"><data type="string"/></attribute></optional>
-      <optional><attribute name="fetchpriority"><data type="string"/></attribute></optional>
-      <optional><attribute name="blocking"><data type="string"/></attribute></optional>
+      <optional><attribute name="fetchpriority"><choice><value type="htmlKeyword">auto</value><value type="htmlKeyword">high</value><value type="htmlKeyword">low</value></choice></attribute></optional>
+      <optional><attribute name="blocking"><list><zeroOrMore><choice><value type="htmlKeyword">render</value></choice></zeroOrMore></list></attribute></optional>
     </element>
   </define>
 
@@ -381,7 +396,10 @@
   </define>
 
   <define name="bodyEl">
-    <element name="body"><ref name="bodyAttrs"/><ref name="bodyOnlyEvents"/><ref name="flowContent"/></element>
+    <element name="body"><ref name="bodyAttrs"/><ref name="bodyOnlyEvents"/>
+      <optional><attribute name="onpagereveal"><data type="string"/></attribute></optional>
+      <optional><attribute name="onpageswap"><data type="string"/></attribute></optional>
+      <ref name="flowContent"/></element>
   </define>
 
   <!-- #36 cutover: the <body>-only window/document lifecycle events
@@ -477,13 +495,19 @@
        the same attribute in the same element pattern would swallow that. -->
   <define name="html5OnlyGlobalsNoContent">
     <optional><attribute name="about"><data type="string"/></attribute></optional>
-    <optional><attribute name="accesskey"><data type="token"/></attribute></optional>
-    <optional><attribute name="autocapitalize"><data type="token"/></attribute></optional>
-    <optional><attribute name="autofocus"><data type="token"/></attribute></optional>
-    <optional><attribute name="contenteditable"><data type="token"/></attribute></optional>
+    <optional><attribute name="accesskey"><data type="htmlAccessKey"/></attribute></optional>
+    <optional><attribute name="autocapitalize"><choice><value type="htmlKeyword">off</value><value type="htmlKeyword">none</value><value type="htmlKeyword">on</value><value type="htmlKeyword">sentences</value><value type="htmlKeyword">words</value><value type="htmlKeyword">characters</value></choice></attribute></optional>
+    <optional><attribute name="autofocus"><choice><value type="htmlKeyword">autofocus</value><value type="htmlKeyword"></value></choice></attribute></optional>
+    <optional><attribute name="contenteditable"><choice><value type="htmlKeyword">true</value><value type="htmlKeyword">false</value><value type="htmlKeyword">plaintext-only</value><value type="htmlKeyword"></value></choice></attribute></optional>
     <optional><attribute name="datatype"><data type="string"/></attribute></optional>
-    <optional><attribute name="draggable"><data type="token"/></attribute></optional>
-    <optional><attribute name="enterkeyhint"><data type="token"/></attribute></optional>
+    <optional><attribute name="draggable"><choice><value type="htmlKeyword">true</value><value type="htmlKeyword">false</value></choice></attribute></optional>
+    <optional><attribute name="enterkeyhint"><choice><value type="htmlKeyword">enter</value><value type="htmlKeyword">done</value><value type="htmlKeyword">go</value><value type="htmlKeyword">next</value><value type="htmlKeyword">previous</value><value type="htmlKeyword">search</value><value type="htmlKeyword">send</value></choice></attribute></optional>
+    <optional><attribute name="autocorrect"><choice><value type="htmlKeyword">on</value><value type="htmlKeyword">off</value><value type="htmlKeyword"></value></choice></attribute></optional>
+    <optional><attribute name="customelementregistry"><choice><value type="htmlKeyword">customelementregistry</value><value type="htmlKeyword"></value></choice></attribute></optional>
+    <optional><attribute name="headingoffset"><data type="htmlHeadingOffset"/></attribute></optional>
+    <optional><attribute name="headingreset"><choice><value type="htmlKeyword">headingreset</value><value type="htmlKeyword"></value></choice></attribute></optional>
+    <optional><attribute name="inert"><choice><value type="htmlKeyword">inert</value><value type="htmlKeyword"></value></choice></attribute></optional>
+    <optional><attribute name="writingsuggestions"><choice><value type="htmlKeyword">true</value><value type="htmlKeyword">false</value><value type="htmlKeyword"></value></choice></attribute></optional>
   </define>
 
   <define name="globalAttrsCore">
@@ -887,20 +911,20 @@
     <optional>
       <attribute name="dir"><data type="htmlDir"/></attribute>
     </optional>
-    <optional><attribute name="tabindex"><data type="integer"/></attribute></optional>
-    <optional><attribute name="hidden"><data type="token"/></attribute></optional>
+    <optional><attribute name="tabindex"><data type="htmlInteger"/></attribute></optional>
+    <optional><attribute name="hidden"><choice><value type="htmlKeyword">hidden</value><value type="htmlKeyword">until-found</value><value type="htmlKeyword"></value></choice></attribute></optional>
     <optional>
       <attribute name="translate">
-        <choice><value>yes</value><value>no</value></choice>
+        <choice><value type="htmlKeyword">yes</value><value type="htmlKeyword">no</value><value type="htmlKeyword"></value></choice>
       </attribute>
     </optional>
-    <optional><attribute name="spellcheck"><data type="token"/></attribute></optional>
+    <optional><attribute name="spellcheck"><choice><value type="htmlKeyword">true</value><value type="htmlKeyword">false</value><value type="htmlKeyword"></value></choice></attribute></optional>
 
     <!-- HTML5 microdata (epubcheck schema/30 mod/html5/microdata.rnc).
          Kept value-permissive (token/anyURI/NMTOKEN-list, not a strict
          microdata-conformance grammar) since #34's scope is attribute
          *names*, not full value-level conformance - see issue #31/#34. -->
-    <optional><attribute name="itemscope"><data type="token"/></attribute></optional>
+    <optional><attribute name="itemscope"><choice><value type="htmlKeyword">itemscope</value><value type="htmlKeyword"></value></choice></attribute></optional>
     <optional><attribute name="itemid"><data type="anyURI"/></attribute></optional>
     <optional>
       <!-- `common.data.idrefs` = `datatype.html5.space.separated.tokens`, a
@@ -977,7 +1001,7 @@
          so a namespaced name still needs excepting to avoid a duplicate-
          attribute conflict with its own explicit rule here). -->
     <optional><attribute name="xml:base"><data type="anyURI"/></attribute></optional>
-    <optional><attribute name="xml:space"><data type="token"/></attribute></optional>
+    <optional><attribute name="xml:space"><choice><value type="string">default</value><value type="string">preserve</value></choice></attribute></optional>
     <!-- Namespaced `epub:prefix` (schema/30/mod/epub-prefix-attr.rnc,
          epub.prefix.attr.ns) - distinct from the bare `prefix` added in
          slice A (RDFA's, superseded-by/coexisting-with this one).
@@ -988,8 +1012,8 @@
     <optional><attribute name="epub:prefix"><data type="string"/></attribute></optional>
 
     <!-- HTML5 interaction/editing globals (mod/html5/applications.rnc). -->
-    <optional><attribute name="inputmode"><data type="token"/></attribute></optional>
-    <optional><attribute name="popover"><data type="token"/></attribute></optional>
+    <optional><attribute name="inputmode"><choice><value type="htmlKeyword">none</value><value type="htmlKeyword">text</value><value type="htmlKeyword">tel</value><value type="htmlKeyword">url</value><value type="htmlKeyword">email</value><value type="htmlKeyword">numeric</value><value type="htmlKeyword">decimal</value><value type="htmlKeyword">search</value></choice></attribute></optional>
+    <optional><attribute name="popover"><choice><value type="htmlKeyword">auto</value><value type="htmlKeyword">manual</value><value type="htmlKeyword">hint</value><value type="htmlKeyword"></value></choice></attribute></optional>
 
     <!-- Core-scripting non-event globals (mod/html5/common.rnc /
          core-scripting.rnc). -->
@@ -1074,6 +1098,13 @@
     <optional><attribute name="onvolumechange"><data type="string"/></attribute></optional>
     <optional><attribute name="onwaiting"><data type="string"/></attribute></optional>
     <optional><attribute name="onwheel"><data type="string"/></attribute></optional>
+    <optional><attribute name="onbeforetoggle"><data type="string"/></attribute></optional>
+    <!-- Touch Events, W3C; HTML's own list has no touch handlers. -->
+    <optional><attribute name="ontouchcancel"><data type="string"/></attribute></optional>
+    <optional><attribute name="ontouchend"><data type="string"/></attribute></optional>
+    <optional><attribute name="ontouchmove"><data type="string"/></attribute></optional>
+    <optional><attribute name="ontouchstart"><data type="string"/></attribute></optional>
+    <optional><attribute name="oncommand"><data type="string"/></attribute></optional>
     <optional><attribute name="onpointerover"><data type="string"/></attribute></optional>
     <optional><attribute name="onpointerenter"><data type="string"/></attribute></optional>
     <optional><attribute name="onpointerdown"><data type="string"/></attribute></optional>
@@ -1290,6 +1321,11 @@
            (web-forms.rnc, 5.4.0). Its one context, inside a select's button,
            is `xhtml.sch`'s pattern `selectedcontent-context`. -->
       <element name="selectedcontent"><ref name="globalAttrs"/><empty/></element>
+      <element name="slot">
+        <ref name="globalAttrs"/>
+        <optional><attribute name="name"><data type="string"/></attribute></optional>
+        <ref name="flowContent"/>
+      </element>
       <element name="em"><ref name="globalAttrs"/><ref name="phrasingContent"/></element>
       <element name="strong"><ref name="globalAttrs"/><ref name="phrasingContent"/></element>
       <element name="small"><ref name="globalAttrs"/><ref name="phrasingContent"/></element>
@@ -1342,8 +1378,8 @@
       <ref name="embedEl"/>
       <ref name="objectEl"/>
       <element name="canvas"><ref name="globalAttrs"/>
-        <optional><attribute name="width"><data type="string"/></attribute></optional>
-        <optional><attribute name="height"><data type="string"/></attribute></optional>
+        <optional><attribute name="width"><data type="htmlNonNegativeInteger"/></attribute></optional>
+        <optional><attribute name="height"><data type="htmlNonNegativeInteger"/></attribute></optional>
         <ref name="flowContent"/>
       </element>
       <ref name="svgEl"/>
@@ -1622,12 +1658,12 @@
   <define name="areaEl">
     <element name="area">
       <ref name="globalAttrs"/>
-      <optional><attribute name="tabindex"><data type="integer"/></attribute></optional>
-      <optional><attribute name="shape"><data type="token"/></attribute></optional>
+      <optional><attribute name="tabindex"><data type="htmlInteger"/></attribute></optional>
+      <optional><attribute name="shape"><choice><value type="htmlKeyword">circle</value><value type="htmlKeyword">default</value><value type="htmlKeyword">poly</value><value type="htmlKeyword">rect</value></choice></attribute></optional>
       <optional><attribute name="coords"><data type="string"/></attribute></optional>
       <optional><attribute name="href"><data type="anyURI"/></attribute></optional>
       <optional><attribute name="alt"><data type="string"/></attribute></optional>
-      <optional><attribute name="target"><data type="token"/></attribute></optional>
+      <optional><attribute name="target"><data type="htmlTarget"/></attribute></optional>
       <!-- #33: area.attrs (embed.rnc). NOT referrerpolicy - confirmed
            absent from epubcheck's own area.attrs (only phrase.rnc's
            `a` gets it; a concrete case of epubcheck's schema
@@ -1635,13 +1671,14 @@
            method note - mirror epubcheck, not the spec). -->
       <optional><attribute name="download"><data type="string"/></attribute></optional>
       <optional><attribute name="ping"><data type="string"/></attribute></optional>
+      <optional><attribute name="referrerpolicy"><choice><value type="htmlKeyword"></value><value type="htmlKeyword">no-referrer</value><value type="htmlKeyword">no-referrer-when-downgrade</value><value type="htmlKeyword">same-origin</value><value type="htmlKeyword">origin</value><value type="htmlKeyword">strict-origin</value><value type="htmlKeyword">origin-when-cross-origin</value><value type="htmlKeyword">strict-origin-when-cross-origin</value><value type="htmlKeyword">unsafe-url</value></choice></attribute></optional>
     </element>
   </define>
 
   <define name="mapEl">
     <element name="map">
       <ref name="globalAttrs"/>
-      <optional><attribute name="name"><data type="string"/></attribute></optional>
+      <optional><attribute name="name"><data type="htmlMapName"/></attribute></optional>
       <interleave>
         <zeroOrMore><ref name="areaEl"/></zeroOrMore>
         <ref name="flowContent"/>
@@ -1697,12 +1734,12 @@
   <define name="aAttrs">
     <ref name="globalAttrs"/>
     <optional><attribute name="href"><data type="anyURI"/></attribute></optional>
-    <optional><attribute name="target"><data type="token"/></attribute></optional>
-    <optional><attribute name="type"><data type="string"/></attribute></optional>
+    <optional><attribute name="target"><data type="htmlTarget"/></attribute></optional>
+    <optional><attribute name="type"><data type="htmlMimeType"/></attribute></optional>
     <optional><attribute name="download"><data type="string"/></attribute></optional>
-    <optional><attribute name="hreflang"><data type="token"/></attribute></optional>
+    <optional><attribute name="hreflang"><data type="language"/></attribute></optional>
     <optional><attribute name="ping"><data type="string"/></attribute></optional>
-    <optional><attribute name="referrerpolicy"><data type="token"/></attribute></optional>
+    <optional><attribute name="referrerpolicy"><choice><value type="htmlKeyword"></value><value type="htmlKeyword">no-referrer</value><value type="htmlKeyword">no-referrer-when-downgrade</value><value type="htmlKeyword">same-origin</value><value type="htmlKeyword">origin</value><value type="htmlKeyword">strict-origin</value><value type="htmlKeyword">origin-when-cross-origin</value><value type="htmlKeyword">strict-origin-when-cross-origin</value><value type="htmlKeyword">unsafe-url</value></choice></attribute></optional>
     <!-- Obsolete but conforming; see imgEl's note. epubcheck types it as an
          id without enforcing uniqueness, and says so in its own comment. -->
     <optional><attribute name="name"><data type="ID"/></attribute></optional>
@@ -1780,8 +1817,8 @@
   <define name="imgEl">
     <element name="img">
       <ref name="imgAttrsCommon"/>
-      <optional><attribute name="width"><data type="nonNegativeInteger"/></attribute></optional>
-      <optional><attribute name="height"><data type="nonNegativeInteger"/></attribute></optional>
+      <optional><attribute name="width"><data type="htmlNonNegativeInteger"/></attribute></optional>
+      <optional><attribute name="height"><data type="htmlNonNegativeInteger"/></attribute></optional>
       <optional><attribute name="border"><value>0</value></attribute></optional>
     </element>
   </define>
@@ -1913,11 +1950,13 @@
     <optional><attribute name="sizes"><data type="string"/></attribute></optional>
     <optional><attribute name="usemap"><data type="string"/></attribute></optional>
     <!-- #33: img.attrs completion (embed.rnc). -->
-    <optional><attribute name="loading"><data type="token"/></attribute></optional>
-    <optional><attribute name="decoding"><data type="token"/></attribute></optional>
-    <optional><attribute name="crossorigin"><data type="token"/></attribute></optional>
-    <optional><attribute name="referrerpolicy"><data type="token"/></attribute></optional>
-    <optional><attribute name="ismap"><data type="token"/></attribute></optional>
+    <optional><attribute name="loading"><choice><value type="htmlKeyword">lazy</value><value type="htmlKeyword">eager</value></choice></attribute></optional>
+    <optional><attribute name="decoding"><choice><value type="htmlKeyword">sync</value><value type="htmlKeyword">async</value><value type="htmlKeyword">auto</value></choice></attribute></optional>
+    <optional><attribute name="crossorigin"><choice><value type="htmlKeyword">anonymous</value><value type="htmlKeyword">use-credentials</value><value type="htmlKeyword"></value></choice></attribute></optional>
+    <optional><attribute name="referrerpolicy"><choice><value type="htmlKeyword"></value><value type="htmlKeyword">no-referrer</value><value type="htmlKeyword">no-referrer-when-downgrade</value><value type="htmlKeyword">same-origin</value><value type="htmlKeyword">origin</value><value type="htmlKeyword">strict-origin</value><value type="htmlKeyword">origin-when-cross-origin</value><value type="htmlKeyword">strict-origin-when-cross-origin</value><value type="htmlKeyword">unsafe-url</value></choice></attribute></optional>
+    <optional><attribute name="ismap"><choice><value type="htmlKeyword">ismap</value><value type="htmlKeyword"></value></choice></attribute></optional>
+    <optional><attribute name="controls"><choice><value type="htmlKeyword">controls</value><value type="htmlKeyword"></value></choice></attribute></optional>
+    <optional><attribute name="fetchpriority"><choice><value type="htmlKeyword">auto</value><value type="htmlKeyword">high</value><value type="htmlKeyword">low</value></choice></attribute></optional>
   </define>
 
   <!-- ============ tabular + sectioning + grouping (flow-only) ============ -->
@@ -1932,7 +1971,7 @@
        needed. -->
   <define name="liEl">
     <element name="li"><ref name="globalAttrs"/>
-      <optional><attribute name="value"><data type="string"/></attribute></optional>
+      <optional><attribute name="value"><data type="htmlInteger"/></attribute></optional>
       <ref name="flowContent"/>
     </element>
   </define>
@@ -1940,9 +1979,9 @@
   <define name="olEl">
     <element name="ol">
       <ref name="globalAttrs"/>
-      <optional><attribute name="start"><data type="integer"/></attribute></optional>
-      <optional><attribute name="reversed"><data type="token"/></attribute></optional>
-      <optional><attribute name="type"><data type="token"/></attribute></optional>
+      <optional><attribute name="start"><data type="htmlInteger"/></attribute></optional>
+      <optional><attribute name="reversed"><choice><value type="htmlKeyword">reversed</value><value type="htmlKeyword"></value></choice></attribute></optional>
+      <optional><attribute name="type"><choice><value type="string">1</value><value type="string">a</value><value type="string">A</value><value type="string">i</value><value type="string">I</value></choice></attribute></optional>
       <zeroOrMore><choice><ref name="liEl"/><ref name="scriptSupportingEl"/></choice></zeroOrMore>
     </element>
   </define>
@@ -1995,7 +2034,8 @@
   <define name="detailsEl">
     <element name="details">
       <ref name="globalAttrs"/>
-      <optional><attribute name="open"><data type="token"/></attribute></optional>
+      <optional><attribute name="open"><choice><value type="htmlKeyword">open</value><value type="htmlKeyword"></value></choice></attribute></optional>
+      <optional><attribute name="name"><data type="nonEmptyString"/></attribute></optional>
       <interleave>
         <optional>
           <element name="summary"><ref name="globalAttrs"/><ref name="phrasingContent"/></element>
@@ -2024,17 +2064,18 @@
     <choice>
       <element name="td">
         <ref name="globalAttrs"/>
-        <optional><attribute name="colspan"><data type="positiveInteger"/></attribute></optional>
-        <optional><attribute name="rowspan"><data type="nonNegativeInteger"/></attribute></optional>
+        <optional><attribute name="colspan"><data type="htmlSpan"/></attribute></optional>
+        <optional><attribute name="rowspan"><data type="htmlRowSpan"/></attribute></optional>
         <optional><attribute name="headers"><data type="string"/></attribute></optional>
         <ref name="flowContent"/>
       </element>
       <element name="th">
         <ref name="globalAttrs"/>
-        <optional><attribute name="colspan"><data type="positiveInteger"/></attribute></optional>
-        <optional><attribute name="rowspan"><data type="nonNegativeInteger"/></attribute></optional>
+        <optional><attribute name="colspan"><data type="htmlSpan"/></attribute></optional>
+        <optional><attribute name="rowspan"><data type="htmlRowSpan"/></attribute></optional>
         <optional><attribute name="headers"><data type="string"/></attribute></optional>
-        <optional><attribute name="scope"><data type="token"/></attribute></optional>
+        <optional><attribute name="scope"><choice><value type="htmlKeyword">row</value><value type="htmlKeyword">col</value><value type="htmlKeyword">rowgroup</value><value type="htmlKeyword">colgroup</value></choice></attribute></optional>
+        <optional><attribute name="abbr"><data type="string"/></attribute></optional>
         <ref name="flowContent"/>
       </element>
     </choice>
@@ -2072,14 +2113,14 @@
       <zeroOrMore>
         <element name="colgroup">
           <ref name="globalAttrs"/>
-          <optional><attribute name="span"><data type="positiveInteger"/></attribute></optional>
+          <optional><attribute name="span"><data type="htmlSpan"/></attribute></optional>
           <!-- `col.elem* & script-supporting*` - interleaved, so a script may
                sit before, between or after the columns. -->
           <interleave>
             <zeroOrMore>
               <element name="col">
                 <ref name="globalAttrs"/>
-                <optional><attribute name="span"><data type="positiveInteger"/></attribute></optional>
+                <optional><attribute name="span"><data type="htmlSpan"/></attribute></optional>
               </element>
             </zeroOrMore>
             <zeroOrMore><ref name="scriptSupportingEl"/></zeroOrMore>
@@ -2110,14 +2151,14 @@
     <element name="source">
       <ref name="globalAttrs"/>
       <optional><attribute name="src"><data type="anyURI"/></attribute></optional>
-      <optional><attribute name="type"><data type="string"/></attribute></optional>
+      <optional><attribute name="type"><data type="htmlMimeType"/></attribute></optional>
       <optional><attribute name="srcset"><data type="string"/></attribute></optional>
       <optional><attribute name="sizes"><data type="string"/></attribute></optional>
       <optional><attribute name="media"><data type="string"/></attribute></optional>
       <!-- #33: source.picture.attrs (media.rnc) - <picture><source> also
            carries width/height. -->
-      <optional><attribute name="width"><data type="nonNegativeInteger"/></attribute></optional>
-      <optional><attribute name="height"><data type="nonNegativeInteger"/></attribute></optional>
+      <optional><attribute name="width"><data type="htmlNonNegativeInteger"/></attribute></optional>
+      <optional><attribute name="height"><data type="htmlNonNegativeInteger"/></attribute></optional>
     </element>
   </define>
 
@@ -2125,23 +2166,24 @@
     <element name="track">
       <ref name="globalAttrs"/>
       <attribute name="src"><data type="anyURI"/></attribute>
-      <optional><attribute name="kind"><data type="token"/></attribute></optional>
+      <optional><attribute name="kind"><choice><value type="htmlKeyword">subtitles</value><value type="htmlKeyword">captions</value><value type="htmlKeyword">descriptions</value><value type="htmlKeyword">chapters</value><value type="htmlKeyword">metadata</value></choice></attribute></optional>
       <optional><attribute name="srclang"><data type="language"/></attribute></optional>
       <optional><attribute name="label"><data type="string"/></attribute></optional>
-      <optional><attribute name="default"><data type="token"/></attribute></optional>
+      <optional><attribute name="default"><choice><value type="htmlKeyword">default</value><value type="htmlKeyword"></value></choice></attribute></optional>
     </element>
   </define>
 
   <define name="audioEl">
     <element name="audio">
       <ref name="globalAttrs"/>
-      <optional><attribute name="controls"><data type="token"/></attribute></optional>
-      <optional><attribute name="autoplay"><data type="token"/></attribute></optional>
-      <optional><attribute name="loop"><data type="token"/></attribute></optional>
-      <optional><attribute name="preload"><data type="token"/></attribute></optional>
+      <optional><attribute name="controls"><choice><value type="htmlKeyword">controls</value><value type="htmlKeyword"></value></choice></attribute></optional>
+      <optional><attribute name="autoplay"><choice><value type="htmlKeyword">autoplay</value><value type="htmlKeyword"></value></choice></attribute></optional>
+      <optional><attribute name="loop"><choice><value type="htmlKeyword">loop</value><value type="htmlKeyword"></value></choice></attribute></optional>
+      <optional><attribute name="preload"><choice><value type="htmlKeyword">none</value><value type="htmlKeyword">metadata</value><value type="htmlKeyword">auto</value><value type="htmlKeyword"></value></choice></attribute></optional>
       <!-- #33: media.attrs completion (media.rnc). -->
-      <optional><attribute name="muted"><data type="token"/></attribute></optional>
-      <optional><attribute name="crossorigin"><data type="token"/></attribute></optional>
+      <optional><attribute name="muted"><choice><value type="htmlKeyword">muted</value><value type="htmlKeyword"></value></choice></attribute></optional>
+      <optional><attribute name="crossorigin"><choice><value type="htmlKeyword">anonymous</value><value type="htmlKeyword">use-credentials</value><value type="htmlKeyword"></value></choice></attribute></optional>
+      <optional><attribute name="loading"><choice><value type="htmlKeyword">lazy</value><value type="htmlKeyword">eager</value></choice></attribute></optional>
       <!-- Doitsu, MobileRead #161: `<video>`/`<audio>` are *transparent* in
            HTML5, and epubcheck models that with two variants -
            `video.inner.flow` is `media.source, track.elem*,
@@ -2175,16 +2217,17 @@
     <element name="video">
       <ref name="globalAttrs"/>
       <optional><attribute name="poster"><data type="anyURI"/></attribute></optional>
-      <optional><attribute name="controls"><data type="token"/></attribute></optional>
-      <optional><attribute name="autoplay"><data type="token"/></attribute></optional>
-      <optional><attribute name="loop"><data type="token"/></attribute></optional>
-      <optional><attribute name="width"><data type="nonNegativeInteger"/></attribute></optional>
-      <optional><attribute name="height"><data type="nonNegativeInteger"/></attribute></optional>
+      <optional><attribute name="controls"><choice><value type="htmlKeyword">controls</value><value type="htmlKeyword"></value></choice></attribute></optional>
+      <optional><attribute name="autoplay"><choice><value type="htmlKeyword">autoplay</value><value type="htmlKeyword"></value></choice></attribute></optional>
+      <optional><attribute name="loop"><choice><value type="htmlKeyword">loop</value><value type="htmlKeyword"></value></choice></attribute></optional>
+      <optional><attribute name="width"><data type="htmlNonNegativeInteger"/></attribute></optional>
+      <optional><attribute name="height"><data type="htmlNonNegativeInteger"/></attribute></optional>
       <!-- #33: media.attrs completion (media.rnc). -->
-      <optional><attribute name="preload"><data type="token"/></attribute></optional>
-      <optional><attribute name="muted"><data type="token"/></attribute></optional>
-      <optional><attribute name="crossorigin"><data type="token"/></attribute></optional>
-      <optional><attribute name="playsinline"><data type="token"/></attribute></optional>
+      <optional><attribute name="preload"><choice><value type="htmlKeyword">none</value><value type="htmlKeyword">metadata</value><value type="htmlKeyword">auto</value><value type="htmlKeyword"></value></choice></attribute></optional>
+      <optional><attribute name="muted"><choice><value type="htmlKeyword">muted</value><value type="htmlKeyword"></value></choice></attribute></optional>
+      <optional><attribute name="crossorigin"><choice><value type="htmlKeyword">anonymous</value><value type="htmlKeyword">use-credentials</value><value type="htmlKeyword"></value></choice></attribute></optional>
+      <optional><attribute name="loading"><choice><value type="htmlKeyword">lazy</value><value type="htmlKeyword">eager</value></choice></attribute></optional>
+      <optional><attribute name="playsinline"><choice><value type="htmlKeyword">playsinline</value><value type="htmlKeyword"></value></choice></attribute></optional>
       <!-- Doitsu, MobileRead #161: `<video>`/`<audio>` are *transparent* in
            HTML5, and epubcheck models that with two variants -
            `video.inner.flow` is `media.source, track.elem*,
@@ -2229,12 +2272,12 @@
     <element name="iframe">
       <ref name="globalAttrs"/>
       <optional><attribute name="src"><data type="anyURI"/></attribute></optional>
-      <optional><attribute name="width"><data type="nonNegativeInteger"/></attribute></optional>
-      <optional><attribute name="height"><data type="nonNegativeInteger"/></attribute></optional>
+      <optional><attribute name="width"><data type="htmlNonNegativeInteger"/></attribute></optional>
+      <optional><attribute name="height"><data type="htmlNonNegativeInteger"/></attribute></optional>
       <optional><attribute name="title"><data type="string"/></attribute></optional>
       <!-- #33: found by the corpus fallout of excepting `name` from the
            wildcard for input/select/textarea/button's own rules. -->
-      <optional><attribute name="name"><data type="string"/></attribute></optional>
+      <optional><attribute name="name"><data type="htmlNavigableName"/></attribute></optional>
       <!-- The rest of HTML5's `iframe.attrs` (epubcheck's
            `mod/html5/embed.rnc`). `srcdoc` was reported as an error on
            `obsolete-seamless-error.xhtml`, where epubcheck rejects only
@@ -2252,11 +2295,11 @@
            surface with its own false-positive risk — the same call already
            made for MathML attribute values and for `role`/`aria-*`. -->
       <optional><attribute name="srcdoc"><data type="string"/></attribute></optional>
-      <optional><attribute name="loading"><data type="string"/></attribute></optional>
-      <optional><attribute name="sandbox"><data type="string"/></attribute></optional>
-      <optional><attribute name="allowfullscreen"><data type="string"/></attribute></optional>
+      <optional><attribute name="loading"><choice><value type="htmlKeyword">lazy</value><value type="htmlKeyword">eager</value></choice></attribute></optional>
+      <optional><attribute name="sandbox"><list><zeroOrMore><choice><value type="htmlKeyword">allow-downloads</value><value type="htmlKeyword">allow-forms</value><value type="htmlKeyword">allow-modals</value><value type="htmlKeyword">allow-orientation-lock</value><value type="htmlKeyword">allow-pointer-lock</value><value type="htmlKeyword">allow-popups</value><value type="htmlKeyword">allow-popups-to-escape-sandbox</value><value type="htmlKeyword">allow-presentation</value><value type="htmlKeyword">allow-same-origin</value><value type="htmlKeyword">allow-scripts</value><value type="htmlKeyword">allow-top-navigation</value><value type="htmlKeyword">allow-top-navigation-by-user-activation</value><value type="htmlKeyword">allow-top-navigation-to-custom-protocols</value></choice></zeroOrMore></list></attribute></optional>
+      <optional><attribute name="allowfullscreen"><choice><value type="htmlKeyword">allowfullscreen</value><value type="htmlKeyword"></value></choice></attribute></optional>
       <optional><attribute name="allow"><data type="string"/></attribute></optional>
-      <optional><attribute name="referrerpolicy"><data type="string"/></attribute></optional>
+      <optional><attribute name="referrerpolicy"><choice><value type="htmlKeyword"></value><value type="htmlKeyword">no-referrer</value><value type="htmlKeyword">no-referrer-when-downgrade</value><value type="htmlKeyword">same-origin</value><value type="htmlKeyword">origin</value><value type="htmlKeyword">strict-origin</value><value type="htmlKeyword">origin-when-cross-origin</value><value type="htmlKeyword">strict-origin-when-cross-origin</value><value type="htmlKeyword">unsafe-url</value></choice></attribute></optional>
     </element>
   </define>
 
@@ -2277,9 +2320,9 @@
     <element name="embed">
       <ref name="globalAttrs"/>
       <optional><attribute name="src"><data type="anyURI"/></attribute></optional>
-      <optional><attribute name="type"><data type="string"/></attribute></optional>
-      <optional><attribute name="width"><data type="nonNegativeInteger"/></attribute></optional>
-      <optional><attribute name="height"><data type="nonNegativeInteger"/></attribute></optional>
+      <optional><attribute name="type"><data type="htmlMimeType"/></attribute></optional>
+      <optional><attribute name="width"><data type="htmlNonNegativeInteger"/></attribute></optional>
+      <optional><attribute name="height"><data type="htmlNonNegativeInteger"/></attribute></optional>
     </element>
   </define>
 
@@ -2296,12 +2339,12 @@
            before the change: 0 EPUB 3 books with a `param`, 0 with a
            `data`-less `object`. -->
       <attribute name="data"><data type="anyURI"/></attribute>
-      <optional><attribute name="type"><data type="string"/></attribute></optional>
-      <optional><attribute name="width"><data type="nonNegativeInteger"/></attribute></optional>
-      <optional><attribute name="height"><data type="nonNegativeInteger"/></attribute></optional>
+      <optional><attribute name="type"><data type="htmlMimeType"/></attribute></optional>
+      <optional><attribute name="width"><data type="htmlNonNegativeInteger"/></attribute></optional>
+      <optional><attribute name="height"><data type="htmlNonNegativeInteger"/></attribute></optional>
       <!-- #33: object.attrs completion (embed.rnc). -->
       <optional><attribute name="usemap"><data type="string"/></attribute></optional>
-      <optional><attribute name="name"><data type="string"/></attribute></optional>
+      <optional><attribute name="name"><data type="htmlNavigableName"/></attribute></optional>
       <optional><attribute name="form"><data type="string"/></attribute></optional>
       <ref name="flowContent"/>
     </element>
@@ -3569,7 +3612,8 @@
            (structural.rnc: flow content, globals only). EPUB 3 only -
            XHTML 1.1 predates both, so not in the EPUB 2 pool. -->
       <element name="dialog"><ref name="globalAttrs"/>
-        <optional><attribute name="open"><data type="token"/></attribute></optional>
+        <optional><attribute name="open"><choice><value type="htmlKeyword">open</value><value type="htmlKeyword"></value></choice></attribute></optional>
+        <optional><attribute name="closedby"><choice><value type="htmlKeyword">any</value><value type="htmlKeyword">closerequest</value><value type="htmlKeyword">none</value></choice></attribute></optional>
         <ref name="flowContent"/>
       </element>
       <element name="search"><ref name="globalAttrs"/><ref name="flowContent"/></element>

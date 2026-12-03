@@ -18,7 +18,7 @@ use crate::report::{Report, Severity};
 use crate::rng::datatype::html_float;
 use crate::xmlext::{NodeExt, attr_no_ns_node};
 
-type Node<'a, 'i> = roxmltree::Node<'a, 'i>;
+pub(crate) type Node<'a, 'i> = roxmltree::Node<'a, 'i>;
 
 pub(crate) fn check(doc: &roxmltree::Document, path: &str, report: &mut Report) {
     let mut form_names = HashSet::new();
@@ -204,13 +204,19 @@ fn attributes_for(ty: &str) -> Option<&'static [&'static str]> {
     })
 }
 
-struct Check<'r> {
-    path: &'r str,
-    report: &'r mut Report,
+pub(crate) struct Check<'r> {
+    pub(crate) path: &'r str,
+    pub(crate) report: &'r mut Report,
 }
 
 impl Check<'_> {
-    fn error(&mut self, node: Node, text: impl Into<String>, rule: &'static str, params: &[&str]) {
+    pub(crate) fn error(
+        &mut self,
+        node: Node,
+        text: impl Into<String>,
+        rule: &'static str,
+        params: &[&str],
+    ) {
         self.report.push_node(
             RSC_005,
             Severity::Error,
@@ -223,7 +229,7 @@ impl Check<'_> {
     }
 
     /// An attribute that must not be there, or whose value is wrong.
-    fn attr_error(
+    pub(crate) fn attr_error(
         &mut self,
         node: Node,
         attr: &str,
@@ -246,7 +252,7 @@ impl Check<'_> {
         );
     }
 
-    fn bad_value(&mut self, node: Node, attr: &str, must: &str, rule: &'static str) {
+    pub(crate) fn bad_value(&mut self, node: Node, attr: &str, must: &str, rule: &'static str) {
         let value = node.attr_no_ns(attr).unwrap_or_default();
         self.attr_error(
             node,
@@ -609,18 +615,18 @@ fn is_above(ty: &str, a: &str, b: &str) -> bool {
 type Moment = [u64; 4];
 
 /// `n` ASCII digits.
-fn digits(s: &str, n: usize) -> Option<u64> {
+pub(crate) fn digits(s: &str, n: usize) -> Option<u64> {
     (s.len() == n && s.bytes().all(|b| b.is_ascii_digit())).then(|| s.parse().ok())?
 }
 
 /// "Four or more ASCII digits, representing year, where year > 0".
-fn year(s: &str) -> Option<u64> {
+pub(crate) fn year(s: &str) -> Option<u64> {
     (s.len() >= 4 && s.bytes().all(|b| b.is_ascii_digit()))
         .then(|| html_non_negative_integer(s))?
         .filter(|y| *y > 0)
 }
 
-fn month(s: &str) -> Option<Moment> {
+pub(crate) fn month(s: &str) -> Option<Moment> {
     let (y, m) = s.split_once('-')?;
     Some([
         year(y)?,
@@ -630,7 +636,7 @@ fn month(s: &str) -> Option<Moment> {
     ])
 }
 
-fn date(s: &str) -> Option<Moment> {
+pub(crate) fn date(s: &str) -> Option<Moment> {
     let (ym, d) = s.rsplit_once('-')?;
     let [y, m, ..] = month(ym)?;
     let leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
@@ -645,7 +651,7 @@ fn date(s: &str) -> Option<Moment> {
 
 /// The last week of a year is 53 when the year begins on a Thursday, or on a
 /// Wednesday and is a leap year; 52 otherwise.
-fn week(s: &str) -> Option<Moment> {
+pub(crate) fn week(s: &str) -> Option<Moment> {
     let (y, w) = s.split_once("-W")?;
     let y = year(y)?;
     // The weekday on which 31 December falls, Sunday being 0. A year has 53
@@ -661,7 +667,7 @@ fn week(s: &str) -> Option<Moment> {
     Some([y, digits(w, 2).filter(|w| (1..=weeks).contains(w))?, 0, 0])
 }
 
-fn time(s: &str) -> Option<u64> {
+pub(crate) fn time(s: &str) -> Option<u64> {
     let (h, rest) = s.split_once(':')?;
     let (m, sec) = match rest.split_once(':') {
         Some((m, sec)) => (m, Some(sec)),
@@ -690,7 +696,7 @@ fn time(s: &str) -> Option<u64> {
     Some((h * 60 + m) * 60_000 + ms)
 }
 
-fn date_time(s: &str) -> Option<Moment> {
+pub(crate) fn date_time(s: &str) -> Option<Moment> {
     let (d, t) = s.split_once(['T', ' '])?;
     let [y, m, d, _] = date(d)?;
     Some([y, m, d, time(t)?])

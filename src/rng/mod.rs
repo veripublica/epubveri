@@ -1762,6 +1762,69 @@ mod tests {
         }
     }
 
+    /// Each pair is one attribute with a value HTML allows and one it does not.
+    #[test]
+    fn epub3_attribute_values_follow_html() {
+        let g = xhtml_grammar();
+        let ok = |b: &str| {
+            let d = format!(
+                "<html {XHTML_NS_DECLS}><head><title>t</title></head><body>{b}</body></html>"
+            );
+            validate_node_report(&g, roxmltree::Document::parse(&d).unwrap().root_element())
+                .is_empty()
+        };
+        for (shape, good, bad) in [
+            ("<p hidden=\"@\">t</p>", "HIDDEN", "true"),
+            ("<p inert=\"@\">t</p>", "", "true"),
+            ("<p translate=\"@\">t</p>", "", "x"),
+            ("<p tabindex=\"@\">t</p>", "-1", "+1"),
+            ("<p accesskey=\"@\">t</p>", "a \u{e9}", "ab"),
+            ("<p headingoffset=\"@\">t</p>", "8", "9"),
+            ("<p><a target=\"@\">t</a></p>", "_BLANK", "_new"),
+            (
+                "<p><a type=\"@\">t</a></p>",
+                "text/html; charset=utf-8",
+                "html",
+            ),
+            ("<ol type=\"@\"><li>t</li></ol>", "I", "II"),
+            ("<ol><li value=\"@\">t</li></ol>", "3", "x"),
+            (
+                "<details name=\"@\"><summary>t</summary></details>",
+                "a",
+                "",
+            ),
+            (
+                "<table><tr><td colspan=\"@\">t</td></tr></table>",
+                "1000",
+                "1001",
+            ),
+            (
+                "<table><tr><td rowspan=\"@\">t</td></tr></table>",
+                "0",
+                "65535",
+            ),
+            ("<table><tr><th scope=\"@\">t</th></tr></table>", "Row", ""),
+            ("<map name=\"@\"></map>", "a", "a b"),
+            (
+                "<p><script src=\"a\" defer=\"@\"></script></p>",
+                "defer",
+                "true",
+            ),
+            ("<audio src=\"a\" controls=\"@\"></audio>", "", "true"),
+            ("<video src=\"a\" loading=\"@\"></video>", "lazy", "x"),
+            (
+                "<iframe src=\"a\" sandbox=\"@\"></iframe>",
+                "allow-forms ALLOW-SCRIPTS",
+                "x",
+            ),
+            ("<template shadowrootmode=\"@\"></template>", "open", "x"),
+            ("<p><slot name=\"a\" hidden=\"@\">t</slot></p>", "", "x"),
+        ] {
+            assert!(ok(&shape.replace('@', good)), "{shape} {good:?}");
+            assert!(!ok(&shape.replace('@', bad)), "{shape} {bad:?}");
+        }
+    }
+
     /// #66, first slice: the nine HTML5-only global attributes that XHTML 1.1
     /// does not have. Chosen by measurement, not by reading — each of the 213
     /// attributes our shared global set grants was put on its own `<p>` in one
@@ -1796,18 +1859,18 @@ mod tests {
             .is_empty()
         };
 
-        for a in [
-            "about",
-            "accesskey",
-            "autocapitalize",
-            "autofocus",
-            "content",
-            "contenteditable",
-            "datatype",
-            "draggable",
-            "enterkeyhint",
+        for (a, v) in [
+            ("about", "x"),
+            ("accesskey", "x"),
+            ("autocapitalize", "off"),
+            ("autofocus", ""),
+            ("content", "x"),
+            ("contenteditable", "true"),
+            ("datatype", "x"),
+            ("draggable", "true"),
+            ("enterkeyhint", "go"),
         ] {
-            let el = format!(r#"<p {a}="x">t</p>"#);
+            let el = format!(r#"<p {a}="{v}">t</p>"#);
             assert!(!ok(&two, &el), "EPUB 2 rejects {a} as a global");
             assert!(ok(&three, &el), "EPUB 3 accepts {a}");
         }

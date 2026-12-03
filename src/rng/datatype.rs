@@ -74,6 +74,24 @@ pub enum Datatype {
     HtmlNonEmptyUrl,
     /// A `command` keyword of the author's own: "a string that starts with "--"".
     HtmlCustomCommand,
+    /// An optional `-` and digits.
+    HtmlInteger,
+    /// `colspan` and `span`: 1 to 1000.
+    HtmlSpan,
+    /// `rowspan`: 0 to 65534.
+    HtmlRowSpan,
+    /// 0 to 8.
+    HtmlHeadingOffset,
+    /// Tokens of one code point each, none twice.
+    HtmlAccessKey,
+    /// At least one character and no ASCII white space.
+    HtmlMapName,
+    /// A [`Datatype::HtmlTarget`] that is not a keyword.
+    HtmlNavigableName,
+    /// `any`, or a size such as `16x16`.
+    HtmlIconSize,
+    /// MIME Sniffing's "valid MIME type string": parameters are allowed.
+    HtmlMimeType,
     /// An EPUB 3 `dir` attribute: HTML § 2.3.3 makes an enumerated
     /// attribute's value "an ASCII case-insensitive match for one of the
     /// conforming keywords for that attribute, with no leading or trailing
@@ -157,6 +175,15 @@ impl Datatype {
             "htmlTarget" => HtmlTarget,
             "htmlNonEmptyUrl" => HtmlNonEmptyUrl,
             "htmlCustomCommand" => HtmlCustomCommand,
+            "htmlInteger" => HtmlInteger,
+            "htmlSpan" => HtmlSpan,
+            "htmlRowSpan" => HtmlRowSpan,
+            "htmlHeadingOffset" => HtmlHeadingOffset,
+            "htmlAccessKey" => HtmlAccessKey,
+            "htmlMapName" => HtmlMapName,
+            "htmlNavigableName" => HtmlNavigableName,
+            "htmlIconSize" => HtmlIconSize,
+            "htmlMimeType" => HtmlMimeType,
             "htmlScriptCharset" => HtmlScriptCharset,
             "htmlDir" => HtmlDir,
             "rdfaPrefix" => RdfaPrefix,
@@ -216,6 +243,15 @@ impl Datatype {
                 }
                 Datatype::HtmlNonEmptyUrl => "a valid URL, not empty",
                 Datatype::HtmlCustomCommand => "a name that begins with \"--\"",
+                Datatype::HtmlInteger => "a whole number, with no \"+\" and no spaces",
+                Datatype::HtmlSpan => "a whole number from 1 to 1000, in digits only",
+                Datatype::HtmlRowSpan => "a whole number from 0 to 65534, in digits only",
+                Datatype::HtmlHeadingOffset => "a whole number from 0 to 8",
+                Datatype::HtmlAccessKey => "single characters separated by spaces, none of them twice",
+                Datatype::HtmlMapName => "a name, not empty and with no white space",
+                Datatype::HtmlNavigableName => "a name, not empty, that does not begin with \"_\"",
+                Datatype::HtmlIconSize => "\"any\", or a width and height such as \"16x16\"",
+                Datatype::HtmlMimeType => "a media type, such as \"image/png\"",
                 Datatype::HtmlPositiveInteger => "a whole number, 1 or more, in digits only",
                 Datatype::PositiveInteger => "a whole number, 1 or more",
                 Datatype::Decimal | Datatype::Float => "a number",
@@ -305,6 +341,34 @@ impl Datatype {
                 !s.trim_matches('\u{c}').is_empty() && Self::is_any_uri(&s)
             }
             Datatype::HtmlCustomCommand => raw.starts_with("--"),
+            Datatype::HtmlInteger => {
+                let digits = raw.strip_prefix('-').unwrap_or(raw);
+                !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+            }
+            Datatype::HtmlSpan => html_digits(raw).is_some_and(|n| (1..=1000).contains(&n)),
+            Datatype::HtmlRowSpan => html_digits(raw).is_some_and(|n| n <= 65534),
+            Datatype::HtmlHeadingOffset => html_digits(raw).is_some_and(|n| n <= 8),
+            Datatype::HtmlAccessKey => {
+                let mut seen = std::collections::HashSet::new();
+                raw.split_ascii_whitespace()
+                    .all(|t| t.chars().count() == 1 && seen.insert(t))
+            }
+            Datatype::HtmlMapName => {
+                !raw.is_empty() && !raw.contains(|c: char| c.is_ascii_whitespace())
+            }
+            Datatype::HtmlNavigableName => {
+                !raw.starts_with('_') && Datatype::HtmlTarget.allows(raw)
+            }
+            Datatype::HtmlIconSize => {
+                let side = |s: &str| {
+                    !s.is_empty() && !s.starts_with('0') && s.bytes().all(|b| b.is_ascii_digit())
+                };
+                raw.eq_ignore_ascii_case("any")
+                    || raw
+                        .split_once(['x', 'X'])
+                        .is_some_and(|(w, h)| side(w) && side(h))
+            }
+            Datatype::HtmlMimeType => is_mime_type(raw),
             Datatype::HtmlPositiveInteger => {
                 raw.bytes().all(|b| b.is_ascii_digit()) && raw.bytes().any(|b| b != b'0')
             }
@@ -600,6 +664,46 @@ mod tests {
     /// HTML § 2.3.3: an ASCII case-insensitive match, with no leading or
     /// trailing whitespace (epub-test-books, `html-dir-uppercase`).
     #[test]
+    fn a_media_type_may_have_parameters() {
+        for ok in [
+            "text/html",
+            "image/svg+xml",
+            "video/mp4; codecs=\"avc1.42E01E, mp4a.40.2\"",
+            "text/html;charset=utf-8 ; a=\"\\\"\"",
+            "text/html;",
+        ] {
+            assert!(super::is_mime_type(ok), "{ok}");
+        }
+        for bad in [
+            "",
+            "text",
+            "text/",
+            "/html",
+            "text/html a",
+            " text/html",
+            "a/b;c",
+            "a/b;c=",
+            "a/b;c=\"d",
+        ] {
+            assert!(!super::is_mime_type(bad), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn icon_sizes() {
+        assert!(
+            ["any", "16x16", "16X32"]
+                .iter()
+                .all(|v| super::Datatype::HtmlIconSize.allows(v))
+        );
+        assert!(
+            !["", "16", "016x16", "16x", "x"]
+                .iter()
+                .any(|v| super::Datatype::HtmlIconSize.allows(v))
+        );
+    }
+
+    #[test]
     fn html_dir_is_an_enumerated_attribute() {
         for ok in ["ltr", "rtl", "auto", "RTL", "Ltr", "AUTO"] {
             assert!(D::HtmlDir.allows(ok), "{ok}");
@@ -804,6 +908,63 @@ mod tests {
         assert!(D::Token.equal("  a   b ", "a b"));
         assert!(!D::String.equal("a b", "a  b"));
     }
+}
+
+/// Digits only. A number too long for `u64` is above every limit asked about.
+fn html_digits(s: &str) -> Option<u64> {
+    (!s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())).then(|| s.parse().unwrap_or(u64::MAX))
+}
+
+/// RFC 9110's `media-type`: `type "/" subtype *( OWS ";" OWS [ parameter ] )`.
+pub(crate) fn is_mime_type(s: &str) -> bool {
+    let token = |s: &str| {
+        !s.is_empty()
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
+    };
+    let ows = [' ', '\t'];
+    let (essence, mut rest) = s.split_at(s.find([';', ' ', '\t']).unwrap_or(s.len()));
+    if !essence
+        .split_once('/')
+        .is_some_and(|(t, sub)| token(t) && token(sub))
+    {
+        return false;
+    }
+    while !rest.is_empty() {
+        let Some(r) = rest.trim_start_matches(ows).strip_prefix(';') else {
+            return false;
+        };
+        let after = r.trim_start_matches(ows);
+        // A parameter may be left out, but then the white space after the
+        // semicolon must lead to another one or to the end.
+        if after.is_empty() || after.starts_with(';') {
+            rest = after;
+            continue;
+        }
+        let Some((name, value)) = after.split_once('=') else {
+            return false;
+        };
+        if !token(name) {
+            return false;
+        }
+        if let Some(quoted) = value.strip_prefix('"') {
+            let mut escaped = false;
+            let end = quoted.find(|c: char| {
+                let end = c == '"' && !escaped;
+                escaped = c == '\\' && !escaped;
+                end
+            });
+            let Some(end) = end else { return false };
+            rest = &quoted[end + 1..];
+        } else {
+            let end = value.find([';', ' ', '\t']).unwrap_or(value.len());
+            if !token(&value[..end]) {
+                return false;
+            }
+            rest = &value[end..];
+        }
+    }
+    true
 }
 
 /// `[a-zA-Z0-9!#$&+\-\^_]+/[a-zA-Z0-9!#$&+\-\^_]+.*`, matched whole. XSD's
