@@ -6,9 +6,9 @@
 //! Read from the HTML Standard on 2026-12-03. What epubcheck 5.4.0 does not
 //! check, or rejects although HTML allows it, is listed in `AGENTS.md`.
 //!
-//! Not checked: a `rel` without `href`, which RDFa allows, and a `rel` keyword on
-//! an element its section does not name, as only a non-normative table forbids
-//! that. `integrity` is any text.
+//! Not checked: what `rel` holds. HTML forbids a repeated keyword and `copyright`,
+//! but RDFa, which EPUB 3.3 § 6.1.3.2 allows, takes any term there, and neither
+//! says which of them wins. `integrity` is any text.
 
 use std::collections::HashSet;
 
@@ -62,9 +62,6 @@ pub(crate) fn check(doc: &roxmltree::Document, path: &str, report: &mut Report) 
                 "media queries separated by commas, such as \"print, (min-width: 30em)\"",
                 "htm.media.query",
             );
-        }
-        if matches!(name, "a" | "area" | "form" | "link") {
-            c.rel(n);
         }
         if n.has_attr_no_ns("itemprop") {
             let needs = match name {
@@ -227,7 +224,6 @@ impl Check<'_> {
         }
         let in_head = n.ancestors().any(|a| is_html(&a, "head"));
         if !in_head
-            && !n.ancestors().any(|a| is_html(&a, "template"))
             && !n.has_attr_no_ns("itemprop")
             && !n.has_attr_no_ns("property")
             && n.has_attr_no_ns("content")
@@ -308,9 +304,16 @@ impl Check<'_> {
         }
         let shape = n.attr_no_ns("shape").unwrap_or("rect").to_ascii_lowercase();
         let coords = n.attr_no_ns("coords");
-        let numbers: Option<Vec<f64>> = coords.and_then(|v| v.split(',').map(html_float).collect());
-        // "Integers" in the prose, "a valid list of floating-point numbers" in
-        // the definition: the wider of the two.
+        // "A valid list of floating-point numbers", and for each shape a number of
+        // "integers" (4.8.13): both are musts, so integers.
+        let numbers: Option<Vec<f64>> = coords.and_then(|v| {
+            v.split(',')
+                .map(|n| {
+                    let digits = n.strip_prefix('-').unwrap_or(n);
+                    html_float(n).filter(|_| digits.bytes().all(|b| b.is_ascii_digit()))
+                })
+                .collect()
+        });
         let (ok, must) = match shape.as_str() {
             "default" => {
                 if coords.is_some() {
@@ -320,15 +323,15 @@ impl Check<'_> {
             }
             "circle" => (
                 numbers.is_some_and(|v| v.len() == 3 && v[2] >= 0.0),
-                "three numbers separated by commas: the center's x and y, and the radius",
+                "three whole numbers separated by commas: the center's x and y, and the radius",
             ),
             "poly" => (
                 numbers.is_some_and(|v| v.len() >= 6 && v.len() % 2 == 0),
-                "three or more pairs of numbers, all separated by commas",
+                "three or more pairs of whole numbers, all separated by commas",
             ),
             "rect" => (
                 numbers.is_some_and(|v| v.len() == 4 && v[0] < v[2] && v[1] < v[3]),
-                "four numbers separated by commas: left, top, right and bottom, with left below right and top below bottom",
+                "four whole numbers separated by commas: left, top, right and bottom, with left below right and top below bottom",
             ),
             _ => return,
         };
@@ -471,9 +474,7 @@ impl Check<'_> {
         // element, unless every keyword is body-ok."
         if !n.has_attr_no_ns("itemprop")
             && !n.has_attr_no_ns("property")
-            && !n
-                .ancestors()
-                .any(|a| is_html(&a, "head") || is_html(&a, "template"))
+            && !n.ancestors().any(|a| is_html(&a, "head"))
             && let Some(k) = rel.xml_tokens().find(|t| !BODY_OK.contains(t))
         {
             self.error(
@@ -528,26 +529,6 @@ impl Check<'_> {
             self.unique_tokens(n, "sizes");
         }
         self.unique_tokens(n, "blocking");
-    }
-
-    /// "A keyword must not be specified more than once per rel attribute", and
-    /// the synonyms "must not be used in documents" (4.6.8).
-    fn rel(&mut self, n: Node) {
-        self.unique_tokens(n, "rel");
-        let value = n.attr_no_ns("rel").unwrap_or_default().to_ascii_lowercase();
-        for (old, new) in [("copyright", "license"), ("previous", "prev")] {
-            if value.xml_tokens().any(|t| t == old) {
-                self.attr_error(
-                    n,
-                    "rel",
-                    format!(
-                        "attribute \"rel\" must not name \"{old}\"; HTML's keyword is \"{new}\""
-                    ),
-                    "htm.rel.synonym",
-                    &[old, new],
-                );
-            }
-        }
     }
 
     /// A `srcset` and its `sizes` (4.8.4.2). `auto` says whether `sizes` may be
@@ -657,12 +638,11 @@ fn allows_auto_sizes(img: Node) -> bool {
     lower("loading") == "lazy" && (sizes == "auto" || sizes.starts_with("auto,"))
 }
 
-/// "The nearest ancestor autofocus scoping root element" (6.6.7). What is in a
-/// `template` is not in the document.
+/// "The nearest ancestor autofocus scoping root element" (6.6.7).
 fn autofocus_scope<'a, 'i>(n: Node<'a, 'i>) -> Node<'a, 'i> {
     n.ancestors()
         .filter(|a| a.is_element())
-        .find(|a| is_html(a, "dialog") || is_html(a, "template") || a.has_attr_no_ns("popover"))
+        .find(|a| is_html(a, "dialog") || a.has_attr_no_ns("popover"))
         .unwrap_or_else(|| n.document().root_element())
 }
 
@@ -889,7 +869,7 @@ mod tests {
         for ok in [
             r#"<time>14:30</time><time datetime="2026">last <b>year</b></time>"#,
             r#"<ins datetime="2026-01-31"/><del datetime="2026-01-31T10:00Z"/>"#,
-            r#"<area coords="0,0,5,5.5"/><area shape="DEFAULT" href="a" alt=""/>"#,
+            r#"<area coords="0,0,5,5"/><area shape="DEFAULT" href="a" alt=""/>"#,
             r#"<area shape="circle" coords="-1,2,0"/><area shape="poly" coords="0,0,1,1,2,2"/>"#,
             r#"<video><track kind="captions"/><track srclang="en"/><track srclang="tr"/></video>"#,
             r#"<video><track kind="captions" default=""/><track kind="chapters" default=""/></video>"#,
@@ -900,13 +880,13 @@ mod tests {
             r#"<head><link rel="alternate stylesheet" disabled="" integrity="a" blocking="render"/></head>"#,
             r#"<head><link rel="icon" href="a"/><meta name="theme-color" media="print" content="a"/></head>"#,
             r#"<link rel="Stylesheet" href="a"/><link itemprop="a" href="b"/>"#,
-            r#"<meta property="a" content="b"/><template><meta content="a"/></template>"#,
+            r#"<meta property="a" content="b"/>"#,
             r#"<br aria-hidden="true"/><a href="b" itemprop="a"/>"#,
             r#"<link rel="preload" as="image" imagesrcset="a 1w" imagesizes="1px"/>"#,
             r#"<img alt="" srcset="a 1w, b 2w" sizes="50vw"/><img alt="" srcset="a, b 2x"/>"#,
             r#"<picture><source srcset="a 1w"/><img alt="" loading="lazy" sizes="auto" srcset="b 1w"/></picture>"#,
             r#"<p autofocus=""/><dialog><p autofocus=""/></dialog><p popover=""><b autofocus=""/></p>"#,
-            r#"<button is="a-b"/><iframe allow="fullscreen"/><style media="print"/><a href="a" rel="next NOFOLLOW"/>"#,
+            r#"<button is="a-b"/><iframe allow="fullscreen"/><style media="print"/>"#,
             r#"<iframe sandbox="allow-scripts allow-popups"/><img controls="" alt="a"/>"#,
             r#"<details name="a" open=""/><details name="a"/><details open=""/><details open=""/>"#,
         ] {
@@ -926,6 +906,11 @@ mod tests {
             ),
             (r#"<br aria-label="a"/>"#, not_for),
             (r#"<a itemprop="a"/>"#, not_for),
+            (r#"<area coords="0,0,5.5,5"/>"#, "htm.area.coords"),
+            (
+                r#"<area shape="circle" coords="5,5,2.5"/>"#,
+                "htm.area.coords",
+            ),
             (r#"<img alt="" srcset="a 5q"/>"#, "htm.srcset.syntax"),
             (
                 r#"<img alt="" srcset="a 1w"/>"#,
@@ -954,11 +939,6 @@ mod tests {
             (r#"<button is="a"/>"#, "htm.is.custom_element_name"),
             (r#"<iframe allow="a, b"/>"#, "htm.iframe.allow"),
             (r#"<style media="screen,"/>"#, "htm.media.query"),
-            (
-                r#"<a href="a" rel="next Next"/>"#,
-                "htm.attribute.repeated_keyword",
-            ),
-            (r#"<a href="a" rel="copyright"/>"#, "htm.rel.synonym"),
             (
                 r#"<time datetime="January"/>"#,
                 "opf.content_document.invalid_html5_datetime",

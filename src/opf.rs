@@ -9663,7 +9663,7 @@ fn check_text(
                     for blame in crate::rng::validate_node_report(&xhtml_grammar, pd.root_element())
                     {
                         let node = blame.node();
-                        if node.range().start >= cut {
+                        if node.range().start >= cut || crate::htm::in_template(node) {
                             continue;
                         }
                         if let crate::rng::Blame::Element(
@@ -9691,6 +9691,17 @@ fn check_text(
         // One document can carry a schema finding per element; positions
         // in it come from an index over `t` (see `LocationIndex`).
         let _positions = crate::report::LocationIndex::scope(&t);
+        // What HTML's own rules are asked of. EPUB's are asked of `d`: they are
+        // not HTML's to waive.
+        let markup_text = crate::htm::without_template_contents(&t, is_epub3);
+        let markup_doc = markup_text.as_deref().and_then(|m| parse_xml(m).ok());
+        let _markup_positions = markup_text
+            .as_deref()
+            .map(crate::report::LocationIndex::scope);
+        let (mt, md) = match (&markup_text, &markup_doc) {
+            (Some(text), Some(doc)) => (text, doc),
+            _ => (&t, &d),
+        };
 
         // **A viewport meta in a document that is not in the spine.**
         // `check_reflowable_viewport` runs in the spine-itemref loop above,
@@ -9713,7 +9724,7 @@ fn check_text(
         if is_epub3 && !fixed_layout_docs.contains_key(&nfc(&path)) {
             crate::layout::check_reflowable_viewport(&d, &path, report);
         }
-        crate::htm::check_dom(&d, &path, is_epub3, report);
+        crate::htm::check_dom(&d, md, &path, is_epub3, report);
         if !is_epub3 {
             crate::htm::check_dom_epub2(&d, &path, report);
         }
@@ -9802,7 +9813,7 @@ fn check_text(
                 .unwrap_or_default();
         check_prefix_placement(&d, &path, report);
         if is_epub3 {
-            check_microdata(&d, &path, report);
+            check_microdata(md, &path, report);
         }
         for n in d.descendants().filter(|n| n.is_element()) {
             if let Some(v) = n.attribute(("http://www.idpf.org/2007/ops", "type")) {
@@ -9951,7 +9962,7 @@ fn check_text(
         // is 91 legacy HTML documents deep.
         if schema_validated {
             let rule = "opf.content_document.schema_violation";
-            for blame in crate::rng::validate_node_report(&xhtml_grammar, d.root_element()) {
+            for blame in crate::rng::validate_node_report(&xhtml_grammar, md.root_element()) {
                 if content_blame_suppressed(&blame, is_epub3, report, &path) {
                     continue;
                 }
@@ -9960,7 +9971,7 @@ fn check_text(
             // EPUB 3 content-model nesting constraints (Schematron), reported as
             // RSC-005 at the offending element, matching epubcheck.
             if let Some(sch) = &xhtml_sch {
-                for f in crate::schematron::run(sch, &d, "opf.content_document") {
+                for f in crate::schematron::run(sch, md, "opf.content_document") {
                     report.push_full(
                         f.id.unwrap_or(RSC_005),
                         f.severity.unwrap_or(Severity::Error),
@@ -9973,19 +9984,19 @@ fn check_text(
                 }
                 // IDREF/IDREFS resolution (hand-coded; needs per-token iteration
                 // the Schematron's XPath 1.0 core can't do). EPUB 3 only.
-                crate::htm::check_idref_resolution(&d, &path, report);
-                crate::htm::check_role_placement(&d, &path, report);
-                crate::htm::check_meta_attributes(&d, &path, report);
-                crate::htm::check_ruby_bases(&d, &path, report);
-                crate::forms::check(&d, &path, report);
-                crate::attrs::check(&d, &path, report);
+                crate::htm::check_idref_resolution(md, &path, report);
+                crate::htm::check_role_placement(md, &path, report);
+                crate::htm::check_meta_attributes(md, &path, report);
+                crate::htm::check_ruby_bases(md, &path, report);
+                crate::forms::check(md, &path, report);
+                crate::attrs::check(md, &path, report);
             }
         }
 
         // --- SVG content models: foreignObject (flow content, reused via
         // wrap+reparse), title (namespace-only), generic vocabulary
         // (RSC-025/usage) ---
-        for svg_root in d.descendants().filter(|n| {
+        let is_outer_svg = |n: &roxmltree::Node| {
             n.is_element()
                 && n.tag_name().name() == "svg"
                 && n.tag_name().namespace() == Some(crate::svg::SVG_NS)
@@ -9993,7 +10004,18 @@ fn check_text(
                     a.tag_name().name() == "svg"
                         && a.tag_name().namespace() == Some(crate::svg::SVG_NS)
                 })
-        }) {
+        };
+        // Inside a `template`, what EPUB asks of an `svg` and nothing else.
+        if markup_doc.is_some() {
+            for svg_root in d
+                .descendants()
+                .filter(|n| is_outer_svg(n) && crate::htm::in_template(*n))
+            {
+                crate::svg::check_epub_attributes(svg_root, &path, report);
+                crate::svg::check_remote_references(svg_root, &path, is_epub3, report);
+            }
+        }
+        for svg_root in md.descendants().filter(is_outer_svg) {
             // RSC-025 is EPUB 3 only. epubcheck attaches the full SVG 1.1
             // grammar as `SVG_30_INFORMATIVE_NVDL` - the one validator it
             // registers with `isNormative=false`, which is what turns its
@@ -10076,11 +10098,11 @@ fn check_text(
         // EPUB 2's SVG 1.1 `title` takes text alone and leaves elements in
         // other namespaces alone (measured on 5.4.0, inline).
         let in_rejected = if is_epub3 {
-            crate::svg::inside_rejected_title_sections(d.root_element())
+            crate::svg::inside_rejected_title_sections(md.root_element())
         } else {
             Default::default()
         };
-        for fo in d.descendants().filter(|n| {
+        for fo in md.descendants().filter(|n| {
             n.is_element()
                 && n.tag_name().name() == "foreignObject"
                 && n.tag_name().namespace() == Some(crate::svg::SVG_NS)
@@ -10088,15 +10110,15 @@ fn check_text(
         }) {
             crate::svg::check_foreign_object(
                 fo,
-                &t,
-                d.root_element(),
+                mt,
+                md.root_element(),
                 &path,
                 is_epub3,
                 true,
                 report,
             );
         }
-        for svg_title in d.descendants().filter(|n| {
+        for svg_title in md.descendants().filter(|n| {
             n.is_element()
                 && n.tag_name().name() == "title"
                 && n.tag_name().namespace() == Some(crate::svg::SVG_NS)
@@ -10108,7 +10130,7 @@ fn check_text(
 
         // --- MathML content model: Presentation-only at the top level,
         // annotation-xml encoding/name/content validation ---
-        for math_el in d.descendants().filter(|n| {
+        for math_el in md.descendants().filter(|n| {
             n.is_element()
                 && n.tag_name().name() == "math"
                 && n.tag_name().namespace() == Some(crate::mathml::MATHML_NS)
@@ -10151,7 +10173,7 @@ fn check_text(
         // element.
         if is_epub3 {
             // title.non-empty — context `h:title`.
-            for title in d.descendants().filter(|n| is_xhtml(*n, "title")) {
+            for title in md.descendants().filter(|n| is_xhtml(*n, "title")) {
                 // `Node::text()` returns content for comment nodes too, not
                 // just text nodes - filter to real text first, or a title
                 // containing only a comment (e.g. `<title><!--x--></title>`)
@@ -10177,7 +10199,7 @@ fn check_text(
             // epubcheck's assertion message begins with "WARNING:", and its
             // error handler maps that prefix to RSC-017 rather than RSC-005,
             // which is why a warning is right here.
-            for head in d.descendants().filter(|n| is_xhtml(*n, "head")) {
+            for head in md.descendants().filter(|n| is_xhtml(*n, "head")) {
                 if !head.children().any(|c| is_xhtml(c, "title")) {
                     report.push_node(
                         RSC_017,
@@ -10222,12 +10244,12 @@ fn check_text(
                 }
             };
             let mut counts: HashMap<String, usize> = HashMap::new();
-            for n in d.descendants().filter(|n| n.is_element()) {
+            for n in md.descendants().filter(|n| n.is_element()) {
                 if let Some(id) = n.attr_no_ns("id") {
                     *counts.entry(key(id)).or_insert(0) += 1;
                 }
             }
-            for n in d.descendants().filter(|n| n.is_element()) {
+            for n in md.descendants().filter(|n| n.is_element()) {
                 if let Some(raw) = n.attr_no_ns("id")
                     && let id = key(raw)
                     && counts.get(&id).copied().unwrap_or(0) > 1
@@ -33691,6 +33713,47 @@ mod tests {
     /// **Held by these tests alone.** All 15 role values across the 474-book
     /// shelf are valid names and no book puts `role` on `<html>`, so
     /// `diff-shelf.sh` cannot see either rule.
+    /// HTML 4.12.3: "The template contents have no conformance requirements."
+    /// What follows a `template` keeps its line and column, and what EPUB asks
+    /// of a reference is still asked inside it.
+    #[test]
+    fn markup_inside_a_template_is_not_html_s_business() {
+        let messages = |inner: &str| {
+            let ch1 = format!(
+                "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>t</title></head>\
+                 <body>{inner}</body></html>"
+            );
+            crate::validate_bytes(epub_declaring("3.0", "application/xhtml+xml", &ch1, "")).messages
+        };
+        let bad = "<p id=\"a\"><p>ş</p></p><p id=\"a\" align=\"left\"/><zz/><td colspan=\"0\"/>\
+                   <input type=\"image\"/><title/><template><zz/></template>\
+                   <svg xmlns=\"http://www.w3.org/2000/svg\"><zz/></svg>\
+                   <math xmlns=\"http://www.w3.org/1998/Math/MathML\"><mfrac/></math>";
+        let errors = |m: &[crate::report::Message]| {
+            m.iter()
+                .filter(|m| m.id == crate::ids::RSC_005)
+                .map(|m| (m.rule, m.position))
+                .collect::<Vec<_>>()
+        };
+        assert!(errors(&messages(bad)).len() > 8);
+        assert_eq!(
+            errors(&messages(&format!("<template>{bad}</template>"))),
+            []
+        );
+        let after = |t: &str| {
+            errors(&messages(&format!(
+                "<template>{t}</template><p><p>x</p></p>"
+            )))
+        };
+        assert_eq!(after("<b>ş</b>").len(), 1);
+        assert_eq!(after("<b>ş</b>"), after("<i>s</i>"));
+        assert!(
+            messages("<template><img src=\"gone.png\" alt=\"\"/></template>")
+                .iter()
+                .any(|m| m.id == crate::ids::RSC_007)
+        );
+    }
+
     /// `#134`: an `aria-*` VALUE comes from the space its schema gives it.
     ///
     /// Until this landed every `aria-*` was `<data type="string"/>` here, so

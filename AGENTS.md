@@ -220,18 +220,18 @@ Each line is a place where epubveri follows the specification and epubcheck
   `inputmode` and a dozen more; `abbr` on `th`; `referrerpolicy` on `area`;
   `customelementregistry`; most `sandbox` keywords, and several at once unless in
   one fixed order; `datetime` values such as `4h 18m 3s`, `Z` and years past 9999;
-  fractions in `coords`; and `sizes` on a `link` whose `rel` is `shortcut icon`,
-  `apple-touch-icon` or `ICON`. epubveri also reports RSC-005 for what HTML
-  forbids and epubcheck does not check: dates that do not exist, a `time` whose
+  and `sizes` on a `link` whose `rel` is `shortcut icon`, `apple-touch-icon` or
+  `ICON`. epubveri also reports RSC-005 for what HTML forbids and epubcheck does not check: dates that do not exist, a `time` whose
   text is no date and which has no `datetime`, `colspan` above 1000 and `rowspan`
   above 65534, a `+` before a number, `accesskey` tokens longer than one
   character, `target=""`, the attributes a kind of `script` or `link` does not
   take, a `rect` `area` without `coords`, a subtitles `track` without `srclang`,
   two open `details` of one name, `media` on a `meta` other than `theme-color`, and
   a `link` in the body whose `rel` is not "body-ok" (4.2.4). It reads the syntax of
-  `srcset`, `sizes`, `media`, `allow` and `is`, and reports a second `autofocus` in
-  one scope (6.6.7) and a repeated or outdated `rel` keyword (4.6.8). A `data:` URL
-  with line breaks is therefore an error in `srcset`, which ends a URL at a space.
+  `srcset`, `sizes`, `media`, `allow` and `is`, so a `data:` URL with line breaks is
+  an error in `srcset`, which ends a URL at a space. It reports a second `autofocus`
+  in one scope (6.6.7), and asks nothing of the markup inside a `template`, whose
+  contents "have no conformance requirements" (4.12.3).
 - **EPUB 2 follows OCF 2.0.1 on file names and rootfiles.** § 3.3 does not
   forbid `|`, controls or private use, and lets two names differ only by
   normalization; § 3.5.1 says only one package rootfile SHOULD be included,

@@ -105,20 +105,22 @@ pub const EXPLANATIONS: &[Explanation] = &[
         clauses: &[
             Clause {
                 spec: EPUB33,
-                section: "5.4",
-                url: "https://www.w3.org/TR/epub-33/#sec-package-elem",
-                quote: "The unique-identifier attribute takes an IDREF [xml] that identifies the dc:identifier element that provides the preferred, or primary, identifier.",
+                section: "5.5.3.1.1",
+                url: "https://www.w3.org/TR/epub-33/#sec-opf-dcidentifier",
+                quote: "This dc:identifier element MUST specify an id attribute whose value is referenced from the package element's unique-identifier attribute.",
             },
             Clause {
                 spec: OPF2,
-                section: "2.1",
-                url: "https://idpf.org/epub/20/spec/OPF_2.0.1_draft.htm#Section2.1",
-                quote: "The package element must specify a value for its unique-identifier attribute.",
+                section: "1.4.1.2",
+                url: "https://idpf.org/epub/20/spec/OPF_2.0.1_draft.htm#Section1.4.1.2",
+                quote: "the unique-identifier attribute of the package element is a correct XML IDREF to a Dublin Core identifier element",
             },
         ],
         note: None,
         repair: "Give the right dc:identifier the id that unique-identifier names, or change \
-                 unique-identifier to the id it has.",
+                 unique-identifier to the id it has. If the book has obfuscated fonts, choose the \
+                 identifier they were made with: their key comes from it, and with another one the \
+                 fonts cannot be read.",
     },
     Explanation {
         id: crate::ids::PKG_010,
@@ -159,8 +161,8 @@ pub const EXPLANATIONS: &[Explanation] = &[
             },
         ],
         note: Some(
-            "A colon is refused too. XML 1.0 allows it in a name, but the NCX uses namespaces, and \
-             there an ID has none.",
+            "A colon is refused too. The DTD allows it, as XML 1.0 does. Namespaces in XML 1.0, \
+             section 7, does not: in a document that is namespace-valid, no ID contains a colon.",
         ),
         repair: "Put a letter or a word in front of the id, for example \"id-\", and replace the \
                  characters that are not allowed.",
@@ -172,7 +174,8 @@ pub const EXPLANATIONS: &[Explanation] = &[
         why: "EPUB fixes what a content document may hold. EPUB 3 takes HTML, written as XML. EPUB 2 \
               takes a fixed set of XHTML 1.1 modules, so what HTML added or kept later, such as \
               section, figure, u or the start attribute of ol, is not part of it. A browser shows \
-              such a page anyway. A reading system or a shop need not.",
+              such a page anyway. A reading system or a shop need not. An element the version has can \
+              still be in the wrong place, such as a p inside a p, or lack an attribute it needs.",
         clauses: &[
             Clause {
                 spec: EPUB33,
@@ -184,12 +187,23 @@ pub const EXPLANATIONS: &[Explanation] = &[
                 spec: OPS2,
                 section: "1.4.1.2",
                 url: "https://idpf.org/epub/20/spec/OPS_2.0.1_draft.htm#Section1.4.1.2",
+                quote: "it is a valid XML document according to the NVDL schema interaction provided in Appendix A",
+            },
+            Clause {
+                spec: OPS2,
+                section: "1.4.1.2",
+                url: "https://idpf.org/epub/20/spec/OPS_2.0.1_draft.htm#Section1.4.1.2",
                 quote: "all XHTML elements and attributes not contained in an Inline XML Island are drawn from the XHTML subset identified in this document",
             },
         ],
-        note: Some("The EPUB 2 modules are listed in OPS 2.0.1, section 2.2.1."),
-        repair: "Use an element the version has, or CSS for what is only appearance. If the book was \
-                 written for HTML5, making it an EPUB 3 is often less work.",
+        note: Some(
+            "The EPUB 2 modules are listed in OPS 2.0.1, section 2.2.1; section 2.3 limits some of \
+             them further.",
+        ),
+        repair: "When the version lacks the element or attribute, use one it has, or CSS for what is \
+                 only appearance. When it is in the wrong place, move it or close the element around \
+                 it first. When something is missing, add it. If the book was written for HTML5, \
+                 making it an EPUB 3 is often less work, but it then needs a navigation document.",
     },
     Explanation {
         id: crate::ids::RSC_005,
@@ -210,9 +224,14 @@ pub const EXPLANATIONS: &[Explanation] = &[
                 quote: "A string or number used to uniquely identify the resource.",
             },
         ],
-        note: None,
+        note: Some(
+            "The EPUB 2 sentence is a definition. The rule is drawn from it: an empty element is not \
+             such a string.",
+        ),
         repair: "Remove the empty element if the book has another identifier. If it is the one \
-                 unique-identifier names, give it a value, such as a new UUID.",
+                 unique-identifier names, give it a value, such as a new UUID. If the book has \
+                 obfuscated fonts, it needs the identifier they were made with: their key comes from \
+                 it, and with another one the fonts cannot be read.",
     },
     Explanation {
         id: crate::ids::RSC_007,
@@ -246,11 +265,30 @@ pub const EXPLANATIONS: &[Explanation] = &[
                 url: "https://idpf.org/epub/20/spec/OPF_2.0.1_draft.htm#Section2.3",
                 quote: "The required manifest must provide a list of all the files that are part of the publication",
             },
+            Clause {
+                spec: OPF2,
+                section: "2.4.1.2",
+                url: "https://idpf.org/epub/20/spec/OPF_2.0.1_draft.htm#Section2.4.1.2",
+                quote: "The URI specified by the src of the content element for navMap, pageList, and navList elements must resolve to OPS Content Document fragments.",
+            },
+            Clause {
+                spec: OPF2,
+                section: "2.6",
+                url: "https://idpf.org/epub/20/spec/OPF_2.0.1_draft.htm#Section2.6",
+                quote: "Each reference must have an href attribute referring to an OPS Content Document included in the manifest",
+            },
+            Clause {
+                spec: OPS2,
+                section: "2.3.4",
+                url: "https://idpf.org/epub/20/spec/OPS_2.0.1_draft.htm#Section2.3.4",
+                quote: "The required URI attribute, src, is used to reference the image resource, which must be listed in the Manifest.",
+            },
         ],
         note: Some(
             "The path in the message is the one the reference leads to, counted from the top of the \
-             EPUB file. EPUB 2 has no sentence on references alone: its manifest has to list every \
-             file of the book, and a file that is not there cannot be listed.",
+             EPUB file. EPUB 2 speaks of references in the NCX, in the guide and in img. For the \
+             others, such as links and style sheets, the manifest decides: it has to list every file \
+             of the book, and a file that is not there cannot be listed.",
         ),
         repair: "Compare that path with the files in the book. Correct the reference, put the missing \
                  file back, or remove the reference.",
@@ -271,15 +309,30 @@ pub const EXPLANATIONS: &[Explanation] = &[
         why: "The part of a link after # is the id of an element in the target file. When no element \
               has that id, the link opens the file but not the note, the chapter or the page it was \
               meant for.",
-        clauses: &[Clause {
-            spec: EPUB33,
-            section: "7.3",
-            url: "https://www.w3.org/TR/epub-33/#sec-nav-def-model",
-            quote: "MUST, in the case of the toc nav, landmarks nav and page-list nav, resolve to a top-level content document or fragment therein",
-        }],
+        clauses: &[
+            Clause {
+                spec: EPUB33,
+                section: "7.3",
+                url: "https://www.w3.org/TR/epub-33/#sec-nav-def-model",
+                quote: "MUST, in the case of the toc nav, landmarks nav and page-list nav, resolve to a top-level content document or fragment therein",
+            },
+            Clause {
+                spec: EPUB33,
+                section: "9.3.2.2",
+                url: "https://www.w3.org/TR/epub-33/#sec-media-overlays-fragids",
+                quote: "For XHTML and SVG content documents, the URL-fragment string SHOULD be a reference to a specific element via its ID, or an SVG Fragment Identifier [svg], respectively.",
+            },
+            Clause {
+                spec: OPF2,
+                section: "2.4.1.2",
+                url: "https://idpf.org/epub/20/spec/OPF_2.0.1_draft.htm#Section2.4.1.2",
+                quote: "The URI specified by the src of the content element for navMap, pageList, and navList elements must resolve to OPS Content Document fragments.",
+            },
+        ],
         note: Some(
-            "The specifications say this of the EPUB 3 navigation document. For the other links, and \
-             in EPUB 2, no clause says it in so many words, and the error follows epubcheck.",
+            "The specifications say this of the EPUB 3 navigation document and the EPUB 2 NCX, and \
+             recommend it for media overlays. For the other links no clause says it in so many words, \
+             and the error follows epubcheck.",
         ),
         repair: "Give the target element the id, or change the link to an id that is there. Ids are \
                  case-sensitive.",
@@ -316,10 +369,17 @@ pub const EXPLANATIONS: &[Explanation] = &[
                 url: "https://idpf.org/epub/20/spec/OPF_2.0.1_draft.htm#Section2.3",
                 quote: "href (a URI; if relative, the URI is interpreted as relative to the OPF Package Document file containing the reference)",
             },
+            Clause {
+                spec: OPS2,
+                section: "2.3.1",
+                url: "https://idpf.org/epub/20/spec/OPS_2.0.1_draft.htm#Section2.3.1",
+                quote: "A number of attributes reference resources using URI values (Uniform Resource Identifier, see RFC 2396, http://www.ietf.org/rfc/rfc2396.txt).",
+            },
         ],
         note: None,
-        repair: "Write the character in its percent-encoded form: a space is %20. The file itself keeps \
-                 its name.",
+        repair: "Write a space as %20, and a % that begins no such code as %25. The file itself keeps \
+                 its name. A backslash is usually meant as a slash: images/a.png, not images\\a.png. In \
+                 the name of a web site nothing can be encoded; there the address itself is wrong.",
     },
 ];
 

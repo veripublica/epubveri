@@ -3307,7 +3307,6 @@ mod tests {
             "<audio src=\"a\"><track src=\"b\"/></audio>",
             "<ol><li value=\"3\">a</li></ol>",
             "<embed src=\"a\" allowfullscreen=\"\" quality=\"high\"/>",
-            "<template><tr><td>a</td></tr><caption>b</caption><dt>c</dt><summary>d</summary></template>",
         ] {
             assert!(ok(&g, &xhtml_doc(body)), "{body}");
         }

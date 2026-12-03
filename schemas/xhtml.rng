@@ -174,21 +174,7 @@
   </define>
 
   <!-- HTML5 `<template>` (EPUB 3 only; XHTML 1.1 has no such element and
-       epubcheck rejects it in EPUB 2, measured).
-
-       Content model. epubcheck's `template.inner` is the *union* of nearly
-       every inner model in the schema — metadata, flow, and the inner models
-       of ol/ul/dl/figure/ruby/object/video/audio/table/colgroup/thead/tbody/
-       tfoot/tr/fieldset/select/details — because a template holds a fragment
-       destined for somewhere else, so it may hold whatever that somewhere
-       accepts. Reproduced here as flow content plus the container-only
-       children that exist as defines.
-
-       Deliberately NOT a wildcard: a wildcard would accept a bogus element
-       inside a template, which epubcheck rejects, and #69's `map` lesson is
-       that a permissive shortcut is not local — anything reasoning *over*
-       the grammar (reachability, first-sets, the custom-element position
-       test) inherits it. -->
+       epubcheck rejects it in EPUB 2, measured). -->
   <define name="templateEl">
     <element name="template">
       <!-- No `epub:type`: epubcheck adds it element by element, "on all
@@ -203,36 +189,9 @@
       <optional><attribute name="shadowrootdelegatesfocus"><choice><value type="htmlKeyword">shadowrootdelegatesfocus</value><value type="htmlKeyword"></value></choice></attribute></optional>
       <optional><attribute name="shadowrootserializable"><choice><value type="htmlKeyword">shadowrootserializable</value><value type="htmlKeyword"></value></choice></attribute></optional>
       <optional><attribute name="shadowrootslotassignment"><choice><value type="htmlKeyword">named</value><value type="htmlKeyword">manual</value></choice></attribute></optional>
-      <mixed>
-        <zeroOrMore>
-          <choice>
-            <ref name="flowChoice"/>
-            <ref name="liEl"/>
-            <ref name="trEl"/>
-            <ref name="cellEl"/>
-            <ref name="optionEl"/>
-            <ref name="sourceEl"/>
-            <ref name="pictureSourceEl"/>
-            <ref name="trackEl"/>
-            <ref name="dtEl"/>
-            <ref name="ddEl"/>
-            <ref name="figcaptionEl"/>
-            <ref name="summaryEl"/>
-            <ref name="legendEl"/>
-            <ref name="optgroupEl"/>
-            <ref name="rtEl"/>
-            <ref name="rpEl"/>
-            <ref name="captionEl"/>
-            <ref name="colgroupEl"/>
-            <ref name="colEl"/>
-            <ref name="theadEl"/>
-            <ref name="tbodyEl"/>
-            <ref name="tfootEl"/>
-            <ref name="styleEl"/>
-            <ref name="metaEl"/>
-          </choice>
-        </zeroOrMore>
-      </mixed>
+      <!-- HTML 4.12.3: "The template contents have no conformance requirements."
+           `htm::without_template_contents` empties them first. -->
+      <text/>
     </element>
   </define>
 
@@ -1900,7 +1859,7 @@
   <define name="areaEl-epub2">
     <element name="area">
       <ref name="globalAttrs-epub2"/>
-      <optional><attribute name="tabindex"><data type="integer"/></attribute></optional>
+      <optional><attribute name="tabindex"><data type="string"/></attribute></optional>
       <!-- csismap.rng declares `accesskey` on `area` as well as on `a`. -->
       <optional><attribute name="accesskey"><data type="string"/></attribute></optional>
       <optional><attribute name="shape"><choice><value>rect</value><value>circle</value><value>poly</value><value>default</value></choice></attribute></optional>
@@ -4154,7 +4113,7 @@
            shelf uses `<a accesskey>`, so this came from the schema rather than
            from a measurement; that is the point of reading it. -->
       <optional><attribute name="accesskey"><data type="string"/></attribute></optional>
-      <optional><attribute name="tabindex"><data type="integer"/></attribute></optional>
+      <optional><attribute name="tabindex"><data type="string"/></attribute></optional>
       <optional><attribute name="href"><data type="anyURI"/></attribute></optional>
       <optional><attribute name="type"><data type="string"/></attribute></optional>
       <optional><attribute name="hreflang"><data type="language"/></attribute></optional>
@@ -4172,8 +4131,9 @@
   <define name="objectEl-epub2">
     <element name="object">
       <ref name="globalAttrs-epub2"/>
-      <!-- object.attlist declares tabindex; it is not global in XHTML 1.1. -->
-      <optional><attribute name="tabindex"><data type="integer"/></attribute></optional>
+      <!-- object.attlist declares tabindex; it is not global in XHTML 1.1.
+           Its type there is `Number.datatype`, which the DTD defines as CDATA. -->
+      <optional><attribute name="tabindex"><data type="string"/></attribute></optional>
       <optional><attribute name="data"><data type="anyURI"/></attribute></optional>
       <!-- XHTML 1.1, Object and Client-side Image Map modules. -->
       <optional><attribute name="declare"><value>declare</value></attribute></optional>

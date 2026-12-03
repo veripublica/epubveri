@@ -1227,11 +1227,56 @@ pub(crate) fn check_dom_epub2(d: &roxmltree::Document, path: &str, report: &mut 
 /// DOM/attribute-level checks on an already-parsed content document.
 /// EPUB3-only, same reasoning as `check_raw` above (all confirmed from the
 /// `epub3/06-content-document/content-document-xhtml.feature` section).
-pub(crate) fn check_dom(d: &roxmltree::Document, path: &str, is_epub3: bool, report: &mut Report) {
+/// HTML 4.12.3: "The template contents have no conformance requirements." The
+/// document with each `template` emptied, for the checks that are HTML's alone.
+/// Every character becomes a space, so lines and columns stay. `None` when
+/// there is nothing to empty.
+pub(crate) fn without_template_contents(text: &str, is_epub3: bool) -> Option<String> {
+    if !is_epub3 || !text.contains("template") {
+        return None;
+    }
+    let doc = crate::ocf::parse_xml(text).ok()?;
+    let mut out = String::with_capacity(text.len());
+    let mut done = 0;
+    for t in doc
+        .descendants()
+        .filter(|n| is_html(n, "template") && !in_template(*n))
+    {
+        let (Some(first), Some(last)) = (t.first_child(), t.last_child()) else {
+            continue;
+        };
+        let (start, end) = (first.range().start, last.range().end);
+        // Content that came through an entity is not where it says it is.
+        if start < done || end < start || end > t.range().end {
+            return None;
+        }
+        out.push_str(&text[done..start]);
+        out.extend(
+            text[start..end]
+                .chars()
+                .map(|c| if c == '\n' || c == '\r' { c } else { ' ' }),
+        );
+        done = end;
+    }
+    (done > 0).then(|| out + &text[done..])
+}
+
+pub(crate) fn in_template(n: roxmltree::Node) -> bool {
+    n.ancestors().skip(1).any(|a| is_html(&a, "template"))
+}
+
+/// `markup` is the document [`without_template_contents`], for HTML's own rules.
+pub(crate) fn check_dom(
+    d: &roxmltree::Document,
+    markup: &roxmltree::Document,
+    path: &str,
+    is_epub3: bool,
+    report: &mut Report,
+) {
     // Obsolete/presentational attributes are rejected in both content-model
     // versions (with a version-sensitive set), so this runs before the EPUB
     // 3-only gate below (#107 / #30).
-    check_obsolete_attrs(d, path, is_epub3, report);
+    check_obsolete_attrs(markup, path, is_epub3, report);
     if !is_epub3 {
         return;
     }
@@ -1263,6 +1308,7 @@ pub(crate) fn check_dom(d: &roxmltree::Document, path: &str, is_epub3: bool, rep
             && node
                 .attr_no_ns("type")
                 .is_some_and(|t| t.eq_ignore_ascii_case("image"))
+            && !in_template(node)
         {
             match node.attr_no_ns("alt") {
                 None => report.push_full(
@@ -1854,7 +1900,7 @@ mod tests {
     fn run_dom(xhtml: &str) -> Vec<&'static str> {
         let d = crate::ocf::parse_xml(xhtml).unwrap();
         let mut report = Report::new();
-        check_dom(&d, "content.xhtml", true, &mut report);
+        check_dom(&d, &d, "content.xhtml", true, &mut report);
         report.messages.iter().map(|m| m.id).collect()
     }
 
@@ -1907,7 +1953,7 @@ mod tests {
             );
             let d = roxmltree::Document::parse(&xhtml).unwrap();
             let mut report = Report::default();
-            check_dom(&d, "c.xhtml", true, &mut report);
+            check_dom(&d, &d, "c.xhtml", true, &mut report);
             report.messages.iter().map(|m| m.id).collect()
         };
 
