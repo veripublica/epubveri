@@ -26,6 +26,17 @@ pub(crate) fn check(doc: &roxmltree::Document, path: &str, report: &mut Report) 
         if !is_html(&n, name) {
             continue;
         }
+        c.no_aria(n);
+        if n.has_attr_no_ns("itemprop") {
+            let needs = match name {
+                "a" | "area" => "href",
+                "audio" | "embed" | "iframe" | "video" => "src",
+                _ => "",
+            };
+            if !needs.is_empty() && !n.has_attr_no_ns(needs) {
+                c.not_allowed(n, "itemprop", &format!("a \"{name}\" without \"{needs}\""));
+            }
+        }
         match name {
             "time" => c.time(n),
             "ins" | "del" => {
@@ -59,6 +70,7 @@ pub(crate) fn check(doc: &roxmltree::Document, path: &str, report: &mut Report) 
             "audio" | "video" => c.tracks(n),
             "script" => c.script(n),
             "link" => c.link(n),
+            "meta" => c.meta(n),
             "iframe" => c.sandbox(n),
             "style" => c.unique_tokens(n, "blocking"),
             "img" if n.has_attr_no_ns("controls") => {
@@ -105,6 +117,17 @@ const LINK_ATTRIBUTES: [(&str, &[&str]); 5] = [
     ("integrity", &["stylesheet", "preload", "modulepreload"]),
 ];
 
+/// The link types HTML marks as "body-ok".
+const BODY_OK: [&str; 7] = [
+    "dns-prefetch",
+    "modulepreload",
+    "pingback",
+    "preconnect",
+    "prefetch",
+    "preload",
+    "stylesheet",
+];
+
 const PRELOAD: [&str; 6] = ["fetch", "font", "image", "script", "style", "track"];
 
 impl Check<'_> {
@@ -117,6 +140,51 @@ impl Check<'_> {
             "htm.attribute.not_for_element",
             &[n.tag_name().name(), attr],
         );
+    }
+
+    /// ARIA in HTML gives these elements no `aria-*` attributes, and a line
+    /// break `aria-hidden` alone. Their roles are `htm::check_role_placement`'s.
+    fn no_aria(&mut self, n: Node) {
+        let name = n.tag_name().name();
+        let hidden = matches!(name, "br" | "wbr");
+        if !hidden && !matches!(name, "link" | "meta") {
+            return;
+        }
+        for a in n.attributes() {
+            if a.namespace().is_none()
+                && a.name().starts_with("aria-")
+                && !(hidden && a.name() == "aria-hidden")
+            {
+                self.not_allowed(n, a.name(), &format!("a \"{name}\""));
+            }
+        }
+    }
+
+    fn meta(&mut self, n: Node) {
+        if n.has_attr_no_ns("media")
+            && !n
+                .attr_no_ns("name")
+                .is_some_and(|v| v.eq_ignore_ascii_case("theme-color"))
+        {
+            self.not_allowed(n, "media", "a \"meta\" whose name is not \"theme-color\"");
+        }
+        let in_head = n.ancestors().any(|a| is_html(&a, "head"));
+        if !in_head
+            && !n.ancestors().any(|a| is_html(&a, "template"))
+            && !n.has_attr_no_ns("itemprop")
+            && !n.has_attr_no_ns("property")
+            && n.has_attr_no_ns("content")
+            && !["name", "http-equiv", "charset"]
+                .iter()
+                .any(|a| n.has_attr_no_ns(a))
+        {
+            self.error(
+                n,
+                "a \"meta\" in the body must have an \"itemprop\" or \"property\" attribute",
+                "htm.meta.in_body",
+                &[],
+            );
+        }
     }
 
     /// For an attribute that holds a set of unique keywords in any letter case.
@@ -342,6 +410,22 @@ impl Check<'_> {
     fn link(&mut self, n: Node) {
         let rel = n.attr_no_ns("rel").unwrap_or_default().to_ascii_lowercase();
         let has = |keywords: &[&str]| rel.xml_tokens().any(|t| keywords.contains(&t));
+        // "If the rel attribute is used, the element is restricted to the head
+        // element, unless every keyword is body-ok."
+        if !n.has_attr_no_ns("itemprop")
+            && !n.has_attr_no_ns("property")
+            && !n
+                .ancestors()
+                .any(|a| is_html(&a, "head") || is_html(&a, "template"))
+            && let Some(k) = rel.xml_tokens().find(|t| !BODY_OK.contains(t))
+        {
+            self.error(
+                n,
+                format!("a \"link\" with rel=\"{k}\" must be in the \"head\""),
+                "htm.link.in_body",
+                &[k],
+            );
+        }
         for (attr, keywords) in LINK_ATTRIBUTES {
             if n.has_attr_no_ns(attr) && !has(keywords) {
                 let list: Vec<_> = keywords.iter().map(|k| format!("\"{k}\"")).collect();
@@ -653,7 +737,11 @@ mod tests {
             r#"<script src="a" type="text/javascript" defer="" async="" blocking="render"/>"#,
             r#"<script type="application/json"/><script type="importmap"/>"#,
             r#"<link rel="Preload" as="font"/><link rel="modulepreload" as="worker"/>"#,
-            r#"<link rel="alternate stylesheet" disabled="" integrity="a" blocking="render"/>"#,
+            r#"<head><link rel="alternate stylesheet" disabled="" integrity="a" blocking="render"/></head>"#,
+            r#"<head><link rel="icon" href="a"/><meta name="theme-color" media="print" content="a"/></head>"#,
+            r#"<link rel="Stylesheet" href="a"/><link itemprop="a" href="b"/>"#,
+            r#"<meta property="a" content="b"/><template><meta content="a"/></template>"#,
+            r#"<br aria-hidden="true"/><a href="b" itemprop="a"/>"#,
             r#"<link rel="preload" as="image" imagesrcset="a" imagesizes="1px"/>"#,
             r#"<iframe sandbox="allow-scripts allow-popups"/><img controls="" alt="a"/>"#,
             r#"<details name="a" open=""/><details name="a"/><details open=""/><details open=""/>"#,
@@ -662,6 +750,18 @@ mod tests {
         }
         let not_for = "htm.attribute.not_for_element";
         for (bad, rule) in [
+            (r#"<link rel="icon" href="a"/>"#, "htm.link.in_body"),
+            (
+                r#"<link rel="alternate stylesheet" href="a"/>"#,
+                "htm.link.in_body",
+            ),
+            (r#"<meta content="a"/>"#, "htm.meta.in_body"),
+            (
+                r#"<head><meta name="author" media="print" content="a"/></head>"#,
+                not_for,
+            ),
+            (r#"<br aria-label="a"/>"#, not_for),
+            (r#"<a itemprop="a"/>"#, not_for),
             (
                 r#"<time datetime="January"/>"#,
                 "opf.content_document.invalid_html5_datetime",
@@ -711,7 +811,7 @@ mod tests {
                 "htm.attribute.repeated_keyword",
             ),
             (r#"<link rel="stylesheet" as="style"/>"#, not_for),
-            (r#"<link rel="icon" disabled=""/>"#, not_for),
+            (r#"<head><link rel="icon" disabled=""/></head>"#, not_for),
             (
                 r#"<link rel="preload" as="font" imagesrcset="a"/>"#,
                 not_for,

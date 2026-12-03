@@ -83,6 +83,35 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
     `defer` on a script without `src` (`htm.attribute.not_for_element`);
   - `coords` that do not fit the `shape`, a subtitles `track` without `srclang`,
     `rel="preload"` without `as`.
+- **More valid markup was reported as RSC-005.** These now pass:
+  - EPUB 3: any attribute of its own on `embed`, as HTML allows; headings in
+    `summary` and `legend`; a `time` inside a `time` that has `datetime`; table
+    parts, `dt`, `dd`, `summary`, `legend` and `meta` in a `template`; `media` on a
+    `theme-color` `meta`;
+  - EPUB 2: `classid`, `codebase`, `codetype`, `archive`, `declare`, `standby`,
+    `name` and `usemap` on `object`.
+- **EPUB 3: elements must come in the order and number HTML gives.** These passed
+  before and are RSC-005, as in epubcheck:
+  - a `dl` whose `dt`s have no `dd`, or the reverse;
+  - a `figcaption` that is neither first nor last, a `summary` or `legend` that is
+    not first, a `details` with no `summary`, a `picture` with no `img`;
+  - `source` or `track` after other content in `audio` and `video`;
+  - a `form` or `fieldset` inside `p`, a heading or other phrasing content;
+  - `value` on an `li` in `ul` or `menu`, `usemap` on `object`, `src` on a `source`
+    in `picture`, and `srcset`, `sizes`, `width` and `height` on one in `audio` or
+    `video`;
+  - `aria-*` on `link` and `meta`, and on `br` and `wbr` except `aria-hidden`;
+  - a `meta` in the body with neither `itemprop` nor `property`
+    (`htm.meta.in_body`).
+- **EPUB 3: a `link` in the body whose `rel` HTML keeps to the head**, such as
+  `rel="icon"`, is RSC-005 (`htm.link.in_body`; HTML 4.2.4). epubcheck 5.4.0 does
+  not check it.
+- **EPUB 2: more of XHTML 1.1's attribute lists**, all RSC-005, as in epubcheck:
+  - `area` must have `alt` and `map` must have `id`; `map` has no `name`;
+  - `usemap` and `download` on `a`, `shape` and `coords` on `img`, the language
+    attributes and `dir` on `br`, and all but five attributes on `param` are not
+    allowed;
+  - the values of `shape`, `valuetype`, `ismap`, `rel`, `rev` and `hreflang`.
 - **RSC-006, RSC-008, RSC-013, RSC-020, RSC-032 and RSC-033 on a `url()` in a
   style sheet now give a line and column.** They gave only the file.
 

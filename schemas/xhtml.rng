@@ -86,17 +86,7 @@
              type/media/blocking. `media` was added to the EPUB 2 copy below
              in 0.8.3 and this copy was missed - the same one-directional fix
              that left `link` shared. -->
-        <element name="style"><ref name="globalAttrsCore"/>
-          <!-- HTML § 16.1 (obsolete but conforming): "If the attribute is
-               present, its value must be an ASCII case-insensitive match for
-               "text/css"." Same as epubcheck's epub-xhtml-integration.rnc
-               (measured against 5.4.0: `TEXT/CSS` passes, a parameter or
-               padding is RSC-005). -->
-          <optional><attribute name="type"><data type="htmlStyleType"/></attribute></optional>
-          <optional><attribute name="media"><data type="string"/></attribute></optional>
-          <optional><attribute name="blocking"><list><zeroOrMore><choice><value type="htmlKeyword">render</value></choice></zeroOrMore></list></attribute></optional>
-          <text/>
-        </element>
+        <ref name="styleEl"/>
         <element name="base">
           <ref name="globalAttrsCore"/>
           <optional><attribute name="href"><data type="anyURI"/></attribute></optional>
@@ -151,6 +141,19 @@
       </choice>
     </zeroOrMore>
   </define>
+  <define name="styleEl">
+    <element name="style"><ref name="globalAttrsCore"/>
+          <!-- HTML § 16.1 (obsolete but conforming): "If the attribute is
+               present, its value must be an ASCII case-insensitive match for
+               "text/css"." Same as epubcheck's epub-xhtml-integration.rnc
+               (measured against 5.4.0: `TEXT/CSS` passes, a parameter or
+               padding is RSC-005). -->
+          <optional><attribute name="type"><data type="htmlStyleType"/></attribute></optional>
+          <optional><attribute name="media"><data type="string"/></attribute></optional>
+          <optional><attribute name="blocking"><list><zeroOrMore><choice><value type="htmlKeyword">render</value></choice></zeroOrMore></list></attribute></optional>
+          <text/>
+        </element>
+  </define>
 
   <define name="scriptEl">
     <element name="script"><ref name="globalAttrsCore"/>
@@ -185,13 +188,7 @@
        inside a template, which epubcheck rejects, and #69's `map` lesson is
        that a permissive shortcut is not local — anything reasoning *over*
        the grammar (reachability, first-sets, the custom-element position
-       test) inherits it.
-
-       Known gap, left because it is exotic and a wildcard costs more: a
-       `dt`/`dd`/`caption`/`colgroup`/`figcaption`/`summary`/`rt`/`rp`/
-       `optgroup`/`param`/`track` placed *directly* under `<template>` is
-       still rejected. Those are defined inline inside their parents here
-       rather than as named patterns. Close it if a real book turns up. -->
+       test) inherits it. -->
   <define name="templateEl">
     <element name="template">
       <!-- No `epub:type`: epubcheck adds it element by element, "on all
@@ -215,6 +212,24 @@
             <ref name="cellEl"/>
             <ref name="optionEl"/>
             <ref name="sourceEl"/>
+            <ref name="pictureSourceEl"/>
+            <ref name="trackEl"/>
+            <ref name="dtEl"/>
+            <ref name="ddEl"/>
+            <ref name="figcaptionEl"/>
+            <ref name="summaryEl"/>
+            <ref name="legendEl"/>
+            <ref name="optgroupEl"/>
+            <ref name="rtEl"/>
+            <ref name="rpEl"/>
+            <ref name="captionEl"/>
+            <ref name="colgroupEl"/>
+            <ref name="colEl"/>
+            <ref name="theadEl"/>
+            <ref name="tbodyEl"/>
+            <ref name="tfootEl"/>
+            <ref name="styleEl"/>
+            <ref name="metaEl"/>
           </choice>
         </zeroOrMore>
       </mixed>
@@ -287,6 +302,7 @@
            missed by every prior slice's recon. The value is `utf-8` in the
            XML serialization and nothing else - epubcheck's unrestricted
            alternative is `HTMLonly`, i.e. `notAllowed` here. -->
+      <optional><attribute name="media"><data type="string"/></attribute></optional>
       <optional><attribute name="charset"><data type="metaCharset"/></attribute></optional>
       <choice>
         <group>
@@ -295,6 +311,14 @@
         </group>
         <optional><attribute name="content"><data type="string"/></attribute></optional>
       </choice>
+    </element>
+  </define>
+  <!-- In the body, HTML lets `itemprop` alone carry a `meta`; RDFa adds
+       `property`. `attrs.rs` asks for one of them. -->
+  <define name="bodyMetaEl">
+    <element name="meta">
+      <ref name="globalAttrsCoreNoContent"/>
+      <attribute name="content"><data type="string"/></attribute>
     </element>
   </define>
   <!-- EPUB 3 (HTML5) <link>. The attribute list is epubcheck's own
@@ -370,10 +394,10 @@
       <ref name="globalAttrsCore-epub2"/>
       <optional><attribute name="charset"><data type="string"/></attribute></optional>
       <optional><attribute name="href"><data type="anyURI"/></attribute></optional>
-      <optional><attribute name="hreflang"><data type="string"/></attribute></optional>
+      <optional><attribute name="hreflang"><data type="language"/></attribute></optional>
       <optional><attribute name="type"><data type="string"/></attribute></optional>
       <optional><attribute name="rel"><data type="string"/></attribute></optional>
-      <optional><attribute name="rev"><data type="string"/></attribute></optional>
+      <optional><attribute name="rev"><list><oneOrMore><data type="NMTOKEN"/></oneOrMore></list></attribute></optional>
       <optional><attribute name="media"><data type="string"/></attribute></optional>
     </element>
   </define>
@@ -1283,12 +1307,6 @@
     <mixed><zeroOrMore><ref name="phrasingChoice"/></zeroOrMore></mixed>
   </define>
 
-  <!-- same as phrasingContent, but excludes <time> — used as <time>'s own
-       content model so <time> cannot nest inside another <time>. -->
-  <define name="phrasingContentNoTime">
-    <mixed><zeroOrMore><ref name="phrasingChoiceNoTime"/></zeroOrMore></mixed>
-  </define>
-
   <define name="phrasingChoice">
     <choice>
       <ref name="timeEl"/>
@@ -1385,13 +1403,12 @@
       <ref name="svgEl"/>
       <ref name="mathEl"/>
       <ref name="mapEl"/>
-      <ref name="metaEl"/>
+      <ref name="bodyMetaEl"/>
       <ref name="linkEl"/>
       <ref name="scriptEl"/>
       <!-- No `noscript`: epubcheck's EPUB 3 grammar has none, and reports it
            as not allowed in head and body alike (compared with 5.4.0,
            2026-09-25). EPUB 2's XHTML 1.1 keeps it, below. -->
-      <ref name="formEl"/>
       <ref name="labelEl"/>
       <ref name="buttonEl"/>
       <ref name="selectEl"/>
@@ -1399,16 +1416,6 @@
       <ref name="datalistEl"/>
       <ref name="outputEl"/>
       <ref name="inputEl"/>
-      <element name="fieldset"><ref name="globalAttrs"/>
-        <optional><attribute name="disabled"><choice><value type="htmlKeyword">disabled</value><value type="htmlKeyword"></value></choice></attribute></optional>
-        <optional><attribute name="form"><data type="string"/></attribute></optional>
-        <!-- #33: common-form.attrs (web-forms2.rnc). -->
-        <optional><attribute name="name"><data type="htmlFormControlName"/></attribute></optional>
-        <interleave>
-          <optional><element name="legend"><ref name="globalAttrs"/><ref name="phrasingContent"/></element></optional>
-          <ref name="flowContent"/>
-        </interleave>
-      </element>
       <element name="progress"><ref name="globalAttrs"/>
         <optional><attribute name="value"><data type="htmlFloat"/></attribute></optional>
         <optional><attribute name="max"><data type="htmlFloat"/></attribute></optional>
@@ -1520,7 +1527,7 @@
       <optional><attribute name="label"><data type="string"/></attribute></optional>
       <!-- #33: optgroup.attrs completion (web-forms.rnc). -->
       <optional><attribute name="disabled"><choice><value type="htmlKeyword">disabled</value><value type="htmlKeyword"></value></choice></attribute></optional>
-      <optional><element name="legend"><ref name="globalAttrs"/><ref name="phrasingContent"/></element></optional>
+      <optional><ref name="legendEl"/></optional>
       <zeroOrMore>
         <choice>
           <ref name="optionEl"/>
@@ -1701,15 +1708,14 @@
        element EPUB 2 has. A permissiveness gap in one place became a
        correctness bug somewhere else entirely.
 
-       XHTML 1.1 (csismap.rng) is `(Block.class | area)+`. Deliberately NOT
-       taken from it here: `map.attlist` is `CommonIdRequired.attrib` and
-       `area` requires `alt`. Both are real XHTML 1.1 constraints and both are
-       *restrictive* changes with their own false-positive risk, so they are
-       left for a change that is about `map` rather than about #69. -->
+       XHTML 1.1 (csismap.rng) is `(Block.class | area)+`, with `id` required
+       and no `name`; `area` requires `alt`. -->
   <define name="mapEl-epub2">
     <element name="map">
-      <ref name="globalAttrs-epub2"/>
-      <optional><attribute name="name"><data type="string"/></attribute></optional>
+      <attribute name="id"><data type="ID"/></attribute>
+      <optional><attribute name="lang"><data type="language"/></attribute></optional>
+      <optional><attribute name="xml:lang"><data type="language"/></attribute></optional>
+      <ref name="globalAttrsRest-epub2"/>
       <oneOrMore>
         <choice>
           <ref name="areaEl-epub2"/>
@@ -1723,7 +1729,7 @@
     <element name="time">
       <ref name="globalAttrs"/>
       <optional><attribute name="datetime"><data type="string"/></attribute></optional>
-      <ref name="phrasingContentNoTime"/>
+      <ref name="phrasingContent"/>
     </element>
   </define>
 
@@ -1840,8 +1846,6 @@
            `img` above. -->
       <optional><attribute name="longdesc"><data type="anyURI"/></attribute></optional>
       <optional><attribute name="name"><data type="string"/></attribute></optional>
-      <optional><attribute name="shape"><data type="token"/></attribute></optional>
-      <optional><attribute name="coords"><data type="string"/></attribute></optional>
     </element>
   </define>
 
@@ -1890,7 +1894,7 @@
          totals (7 vs 79) gave it away. -->
     <attribute name="alt"><data type="string"/></attribute>
     <optional><attribute name="usemap"><data type="string"/></attribute></optional>
-    <optional><attribute name="ismap"><data type="token"/></attribute></optional>
+    <optional><attribute name="ismap"><value>ismap</value></attribute></optional>
   </define>
 
   <define name="areaEl-epub2">
@@ -1899,10 +1903,10 @@
       <optional><attribute name="tabindex"><data type="integer"/></attribute></optional>
       <!-- csismap.rng declares `accesskey` on `area` as well as on `a`. -->
       <optional><attribute name="accesskey"><data type="string"/></attribute></optional>
-      <optional><attribute name="shape"><data type="token"/></attribute></optional>
+      <optional><attribute name="shape"><choice><value>rect</value><value>circle</value><value>poly</value><value>default</value></choice></attribute></optional>
       <optional><attribute name="coords"><data type="string"/></attribute></optional>
       <optional><attribute name="href"><data type="anyURI"/></attribute></optional>
-      <optional><attribute name="alt"><data type="string"/></attribute></optional>
+      <attribute name="alt"><data type="string"/></attribute>
       <optional><attribute name="nohref"><value>nohref</value></attribute></optional>
       <optional><attribute name="target"><data type="token"/></attribute></optional>
     </element>
@@ -1910,10 +1914,10 @@
 
   <define name="paramEl-epub2">
     <element name="param">
-      <ref name="globalAttrs-epub2"/>
-      <optional><attribute name="name"><data type="string"/></attribute></optional>
+      <optional><attribute name="id"><data type="ID"/></attribute></optional>
+      <attribute name="name"><data type="string"/></attribute>
       <optional><attribute name="value"><data type="string"/></attribute></optional>
-      <optional><attribute name="valuetype"><data type="token"/></attribute></optional>
+      <optional><attribute name="valuetype"><choice><value>data</value><value>ref</value><value>object</value></choice></attribute></optional>
       <optional><attribute name="type"><data type="string"/></attribute></optional>
     </element>
   </define>
@@ -1975,6 +1979,11 @@
       <ref name="flowContent"/>
     </element>
   </define>
+<define name="unorderedLiEl">
+    <element name="li"><ref name="globalAttrs"/>
+      <ref name="flowContent"/>
+    </element>
+  </define>
 
   <define name="olEl">
     <element name="ol">
@@ -1999,36 +2008,57 @@
          OPS 2.0.1 does not include, and epubcheck rejects it there. Both
          halves checked against epubcheck 5.3.0. -->
     <choice>
-      <element name="ul"><ref name="globalAttrs"/><zeroOrMore><choice><ref name="liEl"/><ref name="scriptSupportingEl"/></choice></zeroOrMore></element>
-      <element name="menu"><ref name="globalAttrs"/><zeroOrMore><choice><ref name="liEl"/><ref name="scriptSupportingEl"/></choice></zeroOrMore></element>
+      <element name="ul"><ref name="globalAttrs"/><zeroOrMore><choice><ref name="unorderedLiEl"/><ref name="scriptSupportingEl"/></choice></zeroOrMore></element>
+      <element name="menu"><ref name="globalAttrs"/><zeroOrMore><choice><ref name="unorderedLiEl"/><ref name="scriptSupportingEl"/></choice></zeroOrMore></element>
     </choice>
   </define>
 
   <define name="dlEl">
+    <!-- HTML § 4.4.9: either groups of `dt`s followed by `dd`s, or `div`s that
+         hold one such group each; script-supporting elements anywhere. -->
     <element name="dl">
       <ref name="globalAttrs"/>
       <interleave>
-        <zeroOrMore>
-          <element name="dt"><ref name="globalAttrs"/><ref name="flowContent"/></element>
-        </zeroOrMore>
-        <zeroOrMore>
-          <element name="dd"><ref name="globalAttrs"/><ref name="flowContent"/></element>
-        </zeroOrMore>
+        <choice>
+          <zeroOrMore><ref name="dlGroup"/></zeroOrMore>
+          <oneOrMore>
+            <element name="div">
+              <ref name="globalAttrs"/>
+              <interleave>
+                <ref name="dlGroup"/>
+                <zeroOrMore><ref name="scriptSupportingEl"/></zeroOrMore>
+              </interleave>
+            </element>
+          </oneOrMore>
+        </choice>
         <zeroOrMore><ref name="scriptSupportingEl"/></zeroOrMore>
       </interleave>
     </element>
   </define>
 
+  <define name="dlGroup">
+    <oneOrMore><ref name="dtEl"/></oneOrMore>
+    <oneOrMore><ref name="ddEl"/></oneOrMore>
+  </define>
+  <define name="dtEl">
+    <element name="dt"><ref name="globalAttrs"/><ref name="flowContent"/></element>
+  </define>
+  <define name="ddEl">
+    <element name="dd"><ref name="globalAttrs"/><ref name="flowContent"/></element>
+  </define>
+
   <define name="figureEl">
+    <!-- HTML § 4.4.12: the caption is the first or the last thing in it. -->
     <element name="figure">
       <ref name="globalAttrs"/>
-      <interleave>
-        <optional>
-          <element name="figcaption"><ref name="globalAttrs"/><ref name="flowContent"/></element>
-        </optional>
-        <ref name="flowContent"/>
-      </interleave>
+      <choice>
+        <group><ref name="figcaptionEl"/><ref name="flowContent"/></group>
+        <group><ref name="flowContent"/><optional><ref name="figcaptionEl"/></optional></group>
+      </choice>
     </element>
+  </define>
+  <define name="figcaptionEl">
+    <element name="figcaption"><ref name="globalAttrs"/><ref name="flowContent"/></element>
   </define>
 
   <define name="detailsEl">
@@ -2036,13 +2066,28 @@
       <ref name="globalAttrs"/>
       <optional><attribute name="open"><choice><value type="htmlKeyword">open</value><value type="htmlKeyword"></value></choice></attribute></optional>
       <optional><attribute name="name"><data type="nonEmptyString"/></attribute></optional>
-      <interleave>
-        <optional>
-          <element name="summary"><ref name="globalAttrs"/><ref name="phrasingContent"/></element>
-        </optional>
-        <ref name="flowContent"/>
-      </interleave>
+      <ref name="summaryEl"/>
+      <ref name="flowContent"/>
     </element>
+  </define>
+  <define name="summaryEl">
+    <element name="summary"><ref name="globalAttrs"/><ref name="phrasingOrHeadings"/></element>
+  </define>
+  <!-- "Phrasing content, optionally intermixed with heading content": `summary`
+       and `legend`. `hgroup` is heading content too. -->
+  <define name="phrasingOrHeadings">
+    <mixed>
+      <zeroOrMore>
+        <choice>
+          <ref name="phrasingChoice"/>
+          <ref name="headingEl"/>
+          <ref name="hgroupEl"/>
+        </choice>
+      </zeroOrMore>
+    </mixed>
+  </define>
+  <define name="legendEl">
+    <element name="legend"><ref name="globalAttrs"/><ref name="phrasingOrHeadings"/></element>
   </define>
 
   <define name="navEl">
@@ -2058,6 +2103,18 @@
       <element name="h5"><ref name="globalAttrs"/><ref name="phrasingContent"/></element>
       <element name="h6"><ref name="globalAttrs"/><ref name="phrasingContent"/></element>
     </choice>
+  </define>
+  <define name="hgroupEl">
+      <element name="hgroup">
+        <ref name="globalAttrs"/>
+        <interleave>
+          <ref name="headingEl"/>
+          <zeroOrMore>
+            <element name="p"><ref name="globalAttrs"/><ref name="phrasingContent"/></element>
+          </zeroOrMore>
+          <zeroOrMore><ref name="scriptSupportingEl"/></zeroOrMore>
+        </interleave>
+      </element>
   </define>
 
   <define name="cellEl">
@@ -2107,42 +2164,60 @@
            The EPUB 2 model below is ordered too, and differently: XHTML 1.1
            wants tfoot *before* tbody. Same enumeration, opposite answer. -->
       <optional>
-        <element name="caption"><ref name="globalAttrs"/><ref name="flowContent"/></element>
+        <ref name="captionEl"/>
       </optional>
       <zeroOrMore><ref name="scriptSupportingEl"/></zeroOrMore>
       <zeroOrMore>
-        <element name="colgroup">
+        <ref name="colgroupEl"/>
+      </zeroOrMore>
+      <zeroOrMore><ref name="scriptSupportingEl"/></zeroOrMore>
+      <optional>
+        <ref name="theadEl"/>
+      </optional>
+      <zeroOrMore><ref name="scriptSupportingEl"/></zeroOrMore>
+      <choice>
+        <zeroOrMore>
+          <ref name="tbodyEl"/>
+        </zeroOrMore>
+        <oneOrMore><ref name="trEl"/></oneOrMore>
+      </choice>
+      <zeroOrMore><ref name="scriptSupportingEl"/></zeroOrMore>
+      <optional>
+        <ref name="tfootEl"/>
+      </optional>
+    </element>
+  </define>
+  <define name="captionEl">
+    <element name="caption"><ref name="globalAttrs"/><ref name="flowContent"/></element>
+  </define>
+  <define name="theadEl">
+    <element name="thead"><ref name="globalAttrs"/><zeroOrMore><choice><ref name="trEl"/><ref name="scriptSupportingEl"/></choice></zeroOrMore></element>
+  </define>
+  <define name="tbodyEl">
+    <element name="tbody"><ref name="globalAttrs"/><zeroOrMore><choice><ref name="trEl"/><ref name="scriptSupportingEl"/></choice></zeroOrMore></element>
+  </define>
+  <define name="tfootEl">
+    <element name="tfoot"><ref name="globalAttrs"/><zeroOrMore><choice><ref name="trEl"/><ref name="scriptSupportingEl"/></choice></zeroOrMore></element>
+  </define>
+  <define name="colEl">
+    <element name="col">
+                <ref name="globalAttrs"/>
+                <optional><attribute name="span"><data type="htmlSpan"/></attribute></optional>
+              </element>
+  </define>
+  <define name="colgroupEl">
+    <element name="colgroup">
           <ref name="globalAttrs"/>
           <optional><attribute name="span"><data type="htmlSpan"/></attribute></optional>
           <!-- `col.elem* & script-supporting*` - interleaved, so a script may
                sit before, between or after the columns. -->
           <interleave>
             <zeroOrMore>
-              <element name="col">
-                <ref name="globalAttrs"/>
-                <optional><attribute name="span"><data type="htmlSpan"/></attribute></optional>
-              </element>
+              <ref name="colEl"/>
             </zeroOrMore>
             <zeroOrMore><ref name="scriptSupportingEl"/></zeroOrMore>
           </interleave>
         </element>
-      </zeroOrMore>
-      <zeroOrMore><ref name="scriptSupportingEl"/></zeroOrMore>
-      <optional>
-        <element name="thead"><ref name="globalAttrs"/><zeroOrMore><choice><ref name="trEl"/><ref name="scriptSupportingEl"/></choice></zeroOrMore></element>
-      </optional>
-      <zeroOrMore><ref name="scriptSupportingEl"/></zeroOrMore>
-      <choice>
-        <zeroOrMore>
-          <element name="tbody"><ref name="globalAttrs"/><zeroOrMore><choice><ref name="trEl"/><ref name="scriptSupportingEl"/></choice></zeroOrMore></element>
-        </zeroOrMore>
-        <oneOrMore><ref name="trEl"/></oneOrMore>
-      </choice>
-      <zeroOrMore><ref name="scriptSupportingEl"/></zeroOrMore>
-      <optional>
-        <element name="tfoot"><ref name="globalAttrs"/><zeroOrMore><choice><ref name="trEl"/><ref name="scriptSupportingEl"/></choice></zeroOrMore></element>
-      </optional>
-    </element>
   </define>
 
   <!-- ============ embedded content ============ -->
@@ -2151,6 +2226,15 @@
     <element name="source">
       <ref name="globalAttrs"/>
       <optional><attribute name="src"><data type="anyURI"/></attribute></optional>
+      <optional><attribute name="type"><data type="htmlMimeType"/></attribute></optional>
+      <optional><attribute name="media"><data type="string"/></attribute></optional>
+      <!-- #33: source.picture.attrs (media.rnc) - <picture><source> also
+           carries width/height. -->
+    </element>
+  </define>
+<define name="pictureSourceEl">
+    <element name="source">
+      <ref name="globalAttrs"/>
       <optional><attribute name="type"><data type="htmlMimeType"/></attribute></optional>
       <optional><attribute name="srcset"><data type="string"/></attribute></optional>
       <optional><attribute name="sizes"><data type="string"/></attribute></optional>
@@ -2198,18 +2282,12 @@
            phrasing level it is more permissive, which is a false negative in
            the direction this grammar already chose ("PERMISSIVE on nesting
            order", see the header). -->
-      <interleave>
-        <!-- A `src` or `source` children, never both: epubcheck's
-             `media.source` is `media.attrs.src | source.elem*` (media.rnc),
-             so `<video src><source/></video>` draws "element source not
-             allowed here" there (compared with 5.4.0, 2026-09-25). -->
-        <choice>
-          <attribute name="src"><data type="anyURI"/></attribute>
-          <zeroOrMore><ref name="sourceEl"/></zeroOrMore>
-        </choice>
-        <zeroOrMore><ref name="trackEl"/></zeroOrMore>
-        <ref name="flowContent"/>
-      </interleave>
+      <choice>
+        <attribute name="src"><data type="anyURI"/></attribute>
+        <zeroOrMore><ref name="sourceEl"/></zeroOrMore>
+      </choice>
+      <zeroOrMore><ref name="trackEl"/></zeroOrMore>
+      <ref name="flowContent"/>
     </element>
   </define>
 
@@ -2242,18 +2320,12 @@
            phrasing level it is more permissive, which is a false negative in
            the direction this grammar already chose ("PERMISSIVE on nesting
            order", see the header). -->
-      <interleave>
-        <!-- A `src` or `source` children, never both: epubcheck's
-             `media.source` is `media.attrs.src | source.elem*` (media.rnc),
-             so `<video src><source/></video>` draws "element source not
-             allowed here" there (compared with 5.4.0, 2026-09-25). -->
-        <choice>
-          <attribute name="src"><data type="anyURI"/></attribute>
-          <zeroOrMore><ref name="sourceEl"/></zeroOrMore>
-        </choice>
-        <zeroOrMore><ref name="trackEl"/></zeroOrMore>
-        <ref name="flowContent"/>
-      </interleave>
+      <choice>
+        <attribute name="src"><data type="anyURI"/></attribute>
+        <zeroOrMore><ref name="sourceEl"/></zeroOrMore>
+      </choice>
+      <zeroOrMore><ref name="trackEl"/></zeroOrMore>
+      <ref name="flowContent"/>
     </element>
   </define>
 
@@ -2261,10 +2333,12 @@
     <element name="picture">
       <ref name="globalAttrs"/>
       <interleave>
-        <zeroOrMore><ref name="sourceEl"/></zeroOrMore>
+        <group>
+          <zeroOrMore><ref name="pictureSourceEl"/></zeroOrMore>
+          <ref name="imgEl"/>
+        </group>
         <zeroOrMore><ref name="scriptSupportingEl"/></zeroOrMore>
       </interleave>
-      <optional><ref name="imgEl"/></optional>
     </element>
   </define>
 
@@ -2323,6 +2397,62 @@
       <optional><attribute name="type"><data type="htmlMimeType"/></attribute></optional>
       <optional><attribute name="width"><data type="htmlNonNegativeInteger"/></attribute></optional>
       <optional><attribute name="height"><data type="htmlNonNegativeInteger"/></attribute></optional>
+      <!-- HTML § 4.8.6: "Any namespace-less attribute other than name, align,
+           hspace, and vspace may be specified on the embed element". The
+           global ones keep their types, so the names they use are left out. -->
+      <zeroOrMore>
+        <attribute>
+          <nsName ns=""><except>
+            <name>about</name> <name>accesskey</name> <name>align</name> <name>aria-activedescendant</name> <name>aria-atomic</name>
+            <name>aria-autocomplete</name> <name>aria-braillelabel</name> <name>aria-brailleroledescription</name> <name>aria-busy</name> <name>aria-checked</name>
+            <name>aria-colcount</name> <name>aria-colindex</name> <name>aria-colspan</name> <name>aria-controls</name> <name>aria-current</name>
+            <name>aria-describedby</name> <name>aria-description</name> <name>aria-details</name> <name>aria-disabled</name> <name>aria-errormessage</name>
+            <name>aria-expanded</name> <name>aria-flowto</name> <name>aria-haspopup</name> <name>aria-hidden</name> <name>aria-invalid</name>
+            <name>aria-keyshortcuts</name> <name>aria-label</name> <name>aria-labelledby</name> <name>aria-level</name> <name>aria-live</name>
+            <name>aria-modal</name> <name>aria-multiline</name> <name>aria-multiselectable</name> <name>aria-orientation</name> <name>aria-owns</name>
+            <name>aria-placeholder</name> <name>aria-posinset</name> <name>aria-pressed</name> <name>aria-readonly</name> <name>aria-relevant</name>
+            <name>aria-required</name> <name>aria-roledescription</name> <name>aria-rowcount</name> <name>aria-rowindex</name> <name>aria-rowspan</name>
+            <name>aria-selected</name> <name>aria-setsize</name> <name>aria-sort</name> <name>aria-valuemax</name> <name>aria-valuemin</name>
+            <name>aria-valuenow</name> <name>aria-valuetext</name> <name>autocapitalize</name> <name>autocorrect</name> <name>autofocus</name>
+            <name>class</name> <name>content</name> <name>contenteditable</name> <name>customelementregistry</name> <name>datatype</name>
+            <name>dir</name> <name>draggable</name> <name>enterkeyhint</name> <name>headingoffset</name> <name>headingreset</name>
+            <name>height</name> <name>hidden</name> <name>hspace</name> <name>id</name> <name>inert</name>
+            <name>inlist</name> <name>inputmode</name> <name>is</name> <name>itemid</name> <name>itemprop</name>
+            <name>itemref</name> <name>itemscope</name> <name>itemtype</name> <name>its-allowed-characters</name> <name>its-annotators-ref</name>
+            <name>its-domain-mapping</name> <name>its-line-break-type</name> <name>its-loc-note</name> <name>its-loc-note-ref</name> <name>its-loc-note-type</name>
+            <name>its-loc-quality-issue-comment</name> <name>its-loc-quality-issue-enabled</name> <name>its-loc-quality-issue-profile-ref</name> <name>its-loc-quality-issue-severity</name> <name>its-loc-quality-issue-type</name>
+            <name>its-loc-quality-issues-ref</name> <name>its-loc-quality-rating-profile-ref</name> <name>its-loc-quality-rating-score</name> <name>its-loc-quality-rating-score-threshold</name> <name>its-loc-quality-rating-vote</name>
+            <name>its-loc-quality-rating-vote-threshold</name> <name>its-locale-filter-list</name> <name>its-locale-filter-type</name> <name>its-mt-confidence</name> <name>its-org</name>
+            <name>its-org-ref</name> <name>its-person</name> <name>its-person-ref</name> <name>its-prov-ref</name> <name>its-provenance-records-ref</name>
+            <name>its-rev-org</name> <name>its-rev-org-ref</name> <name>its-rev-person</name> <name>its-rev-person-ref</name> <name>its-rev-tool</name>
+            <name>its-rev-tool-ref</name> <name>its-storage-encoding</name> <name>its-storage-size</name> <name>its-ta-class-ref</name> <name>its-ta-confidence</name>
+            <name>its-ta-ident</name> <name>its-ta-ident-ref</name> <name>its-ta-source</name> <name>its-term</name> <name>its-term-confidence</name>
+            <name>its-term-info-ref</name> <name>its-tool</name> <name>its-tool-ref</name> <name>its-within-text</name> <name>lang</name>
+            <name>name</name> <name>nonce</name> <name>onauxclick</name> <name>onbeforeinput</name> <name>onbeforematch</name>
+            <name>onbeforetoggle</name> <name>onblur</name> <name>oncancel</name> <name>oncanplay</name> <name>oncanplaythrough</name>
+            <name>onchange</name> <name>onclick</name> <name>onclose</name> <name>oncommand</name> <name>oncontextlost</name>
+            <name>oncontextmenu</name> <name>oncontextrestored</name> <name>oncopy</name> <name>oncuechange</name> <name>oncut</name>
+            <name>ondblclick</name> <name>ondrag</name> <name>ondragend</name> <name>ondragenter</name> <name>ondragleave</name>
+            <name>ondragover</name> <name>ondragstart</name> <name>ondrop</name> <name>ondurationchange</name> <name>onemptied</name>
+            <name>onended</name> <name>onerror</name> <name>onfocus</name> <name>onformdata</name> <name>ongotpointercapture</name>
+            <name>oninput</name> <name>oninvalid</name> <name>onkeydown</name> <name>onkeypress</name> <name>onkeyup</name>
+            <name>onload</name> <name>onloadeddata</name> <name>onloadedmetadata</name> <name>onloadstart</name> <name>onlostpointercapture</name>
+            <name>onmousedown</name> <name>onmouseenter</name> <name>onmouseleave</name> <name>onmousemove</name> <name>onmouseout</name>
+            <name>onmouseover</name> <name>onmouseup</name> <name>onpaste</name> <name>onpause</name> <name>onplay</name>
+            <name>onplaying</name> <name>onpointercancel</name> <name>onpointerdown</name> <name>onpointerenter</name> <name>onpointerleave</name>
+            <name>onpointermove</name> <name>onpointerout</name> <name>onpointerover</name> <name>onpointerrawupdate</name> <name>onpointerup</name>
+            <name>onprogress</name> <name>onratechange</name> <name>onreset</name> <name>onresize</name> <name>onscroll</name>
+            <name>onscrollend</name> <name>onsecuritypolicyviolation</name> <name>onseeked</name> <name>onseeking</name> <name>onselect</name>
+            <name>onslotchange</name> <name>onstalled</name> <name>onsubmit</name> <name>onsuspend</name> <name>ontimeupdate</name>
+            <name>ontoggle</name> <name>ontouchcancel</name> <name>ontouchend</name> <name>ontouchmove</name> <name>ontouchstart</name>
+            <name>onvolumechange</name> <name>onwaiting</name> <name>onwheel</name> <name>popover</name> <name>prefix</name>
+            <name>property</name> <name>rel</name> <name>resource</name> <name>rev</name> <name>role</name>
+            <name>slot</name> <name>spellcheck</name> <name>src</name> <name>style</name> <name>tabindex</name>
+            <name>title</name> <name>translate</name> <name>type</name> <name>typeof</name> <name>vocab</name>
+            <name>vspace</name> <name>width</name> <name>writingsuggestions</name>
+          </except></nsName>
+        </attribute>
+      </zeroOrMore>
     </element>
   </define>
 
@@ -2343,7 +2473,6 @@
       <optional><attribute name="width"><data type="htmlNonNegativeInteger"/></attribute></optional>
       <optional><attribute name="height"><data type="htmlNonNegativeInteger"/></attribute></optional>
       <!-- #33: object.attrs completion (embed.rnc). -->
-      <optional><attribute name="usemap"><data type="string"/></attribute></optional>
       <optional><attribute name="name"><data type="htmlNavigableName"/></attribute></optional>
       <optional><attribute name="form"><data type="string"/></attribute></optional>
       <ref name="flowContent"/>
@@ -3587,6 +3716,15 @@
 
   <define name="blockChoice">
     <choice>
+      <ref name="formEl"/>
+      <element name="fieldset"><ref name="globalAttrs"/>
+        <optional><attribute name="disabled"><choice><value type="htmlKeyword">disabled</value><value type="htmlKeyword"></value></choice></attribute></optional>
+        <optional><attribute name="form"><data type="string"/></attribute></optional>
+        <!-- #33: common-form.attrs (web-forms2.rnc). -->
+        <optional><attribute name="name"><data type="htmlFormControlName"/></attribute></optional>
+        <optional><ref name="legendEl"/></optional>
+        <ref name="flowContent"/>
+      </element>
       <ref name="aEl-flow"/>
       <element name="p"><ref name="globalAttrs"/><ref name="phrasingContent"/></element>
       <element name="div"><ref name="globalAttrs"/><ref name="flowContent"/></element>
@@ -3640,16 +3778,7 @@
            so an EPUB 3 `<hgroup><script epub:type=…>` was rejected and a
            `charset` accepted. It is `scriptSupportingEl` now, which also
            brings `<template>`. -->
-      <element name="hgroup">
-        <ref name="globalAttrs"/>
-        <interleave>
-          <ref name="headingEl"/>
-          <zeroOrMore>
-            <element name="p"><ref name="globalAttrs"/><ref name="phrasingContent"/></element>
-          </zeroOrMore>
-          <zeroOrMore><ref name="scriptSupportingEl"/></zeroOrMore>
-        </interleave>
-      </element>
+      <ref name="hgroupEl"/>
       <ref name="tableEl"/>
       <ref name="epubSwitchEl"/>
       <ref name="epubTriggerEl"/>
@@ -3898,7 +4027,13 @@
         <optional><attribute name="cite"><data type="anyURI"/></attribute></optional>
         <ref name="epub2Inline"/></element>
       <element name="bdo"><ref name="bdoAttrs-epub2"/><ref name="epub2Inline"/></element>
-      <element name="br"><ref name="globalAttrs-epub2"/></element>
+      <!-- `Core.attrib` only: no lang and no dir. -->
+      <element name="br">
+        <optional><attribute name="id"><data type="ID"/></attribute></optional>
+        <optional><attribute name="class"><data type="string"/></attribute></optional>
+        <optional><attribute name="style"><data type="string"/></attribute></optional>
+        <optional><attribute name="title"><data type="string"/></attribute></optional>
+      </element>
       <ref name="imgEl-epub2"/>
       <ref name="iframeEl-epub2"/>
       <ref name="objectEl-epub2"/>
@@ -4022,16 +4157,14 @@
       <optional><attribute name="tabindex"><data type="integer"/></attribute></optional>
       <optional><attribute name="href"><data type="anyURI"/></attribute></optional>
       <optional><attribute name="type"><data type="string"/></attribute></optional>
-      <optional><attribute name="download"><data type="string"/></attribute></optional>
-      <optional><attribute name="hreflang"><data type="token"/></attribute></optional>
+      <optional><attribute name="hreflang"><data type="language"/></attribute></optional>
       <optional><attribute name="name"><data type="string"/></attribute></optional>
       <optional><attribute name="target"><data type="string"/></attribute></optional>
       <optional><attribute name="charset"><data type="string"/></attribute></optional>
-      <optional><attribute name="rel"><data type="string"/></attribute></optional>
-      <optional><attribute name="rev"><data type="string"/></attribute></optional>
-      <optional><attribute name="shape"><data type="token"/></attribute></optional>
+      <optional><attribute name="rel"><list><oneOrMore><data type="NMTOKEN"/></oneOrMore></list></attribute></optional>
+      <optional><attribute name="rev"><list><oneOrMore><data type="NMTOKEN"/></oneOrMore></list></attribute></optional>
+      <optional><attribute name="shape"><choice><value>rect</value><value>circle</value><value>poly</value><value>default</value></choice></attribute></optional>
       <optional><attribute name="coords"><data type="string"/></attribute></optional>
-      <optional><attribute name="usemap"><data type="string"/></attribute></optional>
       <ref name="epub2Inline"/>
     </element>
   </define>
@@ -4042,6 +4175,15 @@
       <!-- object.attlist declares tabindex; it is not global in XHTML 1.1. -->
       <optional><attribute name="tabindex"><data type="integer"/></attribute></optional>
       <optional><attribute name="data"><data type="anyURI"/></attribute></optional>
+      <!-- XHTML 1.1, Object and Client-side Image Map modules. -->
+      <optional><attribute name="declare"><value>declare</value></attribute></optional>
+      <optional><attribute name="classid"><data type="anyURI"/></attribute></optional>
+      <optional><attribute name="codebase"><data type="anyURI"/></attribute></optional>
+      <optional><attribute name="codetype"><data type="string"/></attribute></optional>
+      <optional><attribute name="archive"><data type="string"/></attribute></optional>
+      <optional><attribute name="standby"><data type="string"/></attribute></optional>
+      <optional><attribute name="name"><data type="string"/></attribute></optional>
+      <optional><attribute name="usemap"><data type="anyURI"/></attribute></optional>
       <optional><attribute name="type"><data type="string"/></attribute></optional>
       <!-- XHTML 1.1 `Length` (pixels or percentage), text in schema/20 (#43). -->
       <optional><attribute name="width"><data type="string"/></attribute></optional>

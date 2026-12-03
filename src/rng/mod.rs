@@ -361,7 +361,7 @@ mod tests {
             (
                 "area in map",
                 format!(
-                    "<p><map name=\"m\"><ops:switch>{case}<ops:default><area alt=\"a\" href=\"#x\"/></ops:default></ops:switch></map></p>"
+                    "<p><map id=\"m\"><ops:switch>{case}<ops:default><area alt=\"a\" href=\"#x\"/></ops:default></ops:switch></map></p>"
                 ),
             ),
             (
@@ -561,7 +561,7 @@ mod tests {
         assert_eq!(ol, vec!["li", "script", "template"]);
         let mut dl = expected_for("<dl><zz>a</zz></dl>");
         dl.sort();
-        assert_eq!(dl, vec!["dd", "dt", "script", "template"]);
+        assert_eq!(dl, vec!["div", "dt", "script", "template"]);
         let mut tbl = expected_for("<table><zz>a</zz></table>");
         tbl.sort();
         assert_eq!(
@@ -2786,7 +2786,7 @@ mod tests {
     #[test]
     fn epub2_map_does_not_admit_the_epub3_vocabulary() {
         let two = xhtml_grammar_epub2();
-        let body = "<p><map name=\"m\"><section>x</section></map></p>";
+        let body = "<p><map id=\"m\"><section>x</section></map></p>";
         assert!(
             fail_locals(
                 &two,
@@ -3283,9 +3283,93 @@ mod tests {
     }
 
     #[test]
-    fn xhtml_grammar_rejects_time_nested_in_time() {
-        let xml = xhtml_doc("<p><time>outer<time>inner</time></time></p>");
-        assert!(!ok(&xhtml_grammar(), &xml));
+    fn time_with_datetime_takes_phrasing_content() {
+        // Without `datetime` a `time` holds text only: `attrs.rs` says that.
+        let xml = xhtml_doc("<p><time datetime=\"2026\">a<time>2025</time></time></p>");
+        assert!(ok(&xhtml_grammar(), &xml));
+    }
+
+    /// Content models read from HTML, each with a neighbour that breaks it.
+    #[test]
+    fn html_content_models() {
+        let g = xhtml_grammar();
+        for body in [
+            "<dl><dt>a</dt><dd>b</dd><dt>c</dt><dt>d</dt><dd>e</dd></dl>",
+            "<dl><div><dt>a</dt><dd>b</dd></div><script></script></dl>",
+            "<dl></dl>",
+            "<figure><figcaption>a</figcaption><p>b</p></figure>",
+            "<figure><p>b</p><figcaption>a</figcaption></figure>",
+            "<figure>a</figure>",
+            "<details><summary>a <h2>b</h2></summary><p>c</p></details>",
+            "<fieldset><legend><h2>a</h2></legend><p>b</p></fieldset>",
+            "<picture><source srcset=\"a\"/><script></script><img src=\"a\" alt=\"\"/></picture>",
+            "<video><source src=\"a\"/><track src=\"b\"/><p>c</p></video>",
+            "<audio src=\"a\"><track src=\"b\"/></audio>",
+            "<ol><li value=\"3\">a</li></ol>",
+            "<embed src=\"a\" allowfullscreen=\"\" quality=\"high\"/>",
+            "<template><tr><td>a</td></tr><caption>b</caption><dt>c</dt><summary>d</summary></template>",
+        ] {
+            assert!(ok(&g, &xhtml_doc(body)), "{body}");
+        }
+        for body in [
+            "<dl><dt>a</dt></dl>",
+            "<dl><dd>a</dd></dl>",
+            "<dl><div><dt>a</dt></div></dl>",
+            "<dl><div><dt>a</dt><dd>b</dd></div><dt>a</dt><dd>b</dd></dl>",
+            "<figure><p>a</p><figcaption>b</figcaption><p>c</p></figure>",
+            "<details><p>a</p></details>",
+            "<details><p>a</p><summary>b</summary></details>",
+            "<fieldset><p>a</p><legend>b</legend></fieldset>",
+            "<picture></picture>",
+            "<picture><source src=\"a\"/><img src=\"a\" alt=\"\"/></picture>",
+            "<video><track src=\"b\"/><source src=\"a\"/></video>",
+            "<audio><p>a</p><source src=\"a\"/></audio>",
+            "<audio><source src=\"a\" width=\"1\"/></audio>",
+            "<ul><li value=\"3\">a</li></ul>",
+            "<p><form>a</form></p>",
+            "<h1><fieldset>a</fieldset></h1>",
+            "<object data=\"a\" usemap=\"#b\"></object>",
+            "<embed src=\"a\" align=\"left\"/>",
+        ] {
+            assert!(!ok(&g, &xhtml_doc(body)), "{body}");
+        }
+    }
+
+    /// XHTML 1.1 attribute lists, each with a neighbour that breaks one.
+    #[test]
+    fn xhtml11_attribute_lists_epub2() {
+        let g = xhtml_grammar_epub2();
+        let doc = |b: &str| {
+            format!(
+                "<html {XHTML_NS_DECLS}><head><title>t</title></head><body><p>{b}</p></body></html>"
+            )
+        };
+        for body in [
+            "<object classid=\"a\" codebase=\"b\" codetype=\"c\" archive=\"d\" declare=\"declare\" standby=\"e\" name=\"f\" usemap=\"#g\"/>",
+            "<object><param id=\"a\" name=\"b\" value=\"c\" valuetype=\"ref\"/></object>",
+            "<map id=\"m\"><area alt=\"a\" shape=\"rect\"/></map>",
+            "<a href=\"a\" rel=\"next help\" hreflang=\"en\" shape=\"poly\">x</a>",
+            "<br class=\"a\" title=\"b\"/>",
+        ] {
+            assert!(ok(&g, &doc(body)), "{body}");
+        }
+        for body in [
+            "<object declare=\"true\"/>",
+            "<object><param name=\"b\" valuetype=\"x\"/></object>",
+            "<object><param name=\"b\" class=\"x\"/></object>",
+            "<map><area alt=\"a\"/></map>",
+            "<map id=\"m\" name=\"m\"><area alt=\"a\"/></map>",
+            "<map id=\"m\"><area/></map>",
+            "<a href=\"a\" usemap=\"#b\">x</a>",
+            "<a href=\"a\" download=\"b\">x</a>",
+            "<a href=\"a\" shape=\"oval\">x</a>",
+            "<a href=\"a\" hreflang=\"not a language\">x</a>",
+            "<img src=\"a\" alt=\"\" shape=\"rect\"/>",
+            "<img src=\"a\" alt=\"\" ismap=\"true\"/>",
+            "<br xml:lang=\"en\"/>",
+        ] {
+            assert!(!ok(&g, &doc(body)), "{body}");
+        }
     }
 
     #[test]
@@ -3560,10 +3644,10 @@ mod tests {
     }
 
     #[test]
-    fn xhtml_grammar_epub2_accepts_a_download_and_hreflang_not_ping() {
+    fn xhtml_grammar_epub2_accepts_a_hreflang() {
         let xml = format!(
             "<html {XHTML_NS_DECLS}><head><title>t</title></head>\
-             <body><p><a href=\"x\" download=\"f\" hreflang=\"en\">link</a></p></body></html>"
+             <body><p><a href=\"x\" hreflang=\"en\">link</a></p></body></html>"
         );
         assert!(ok(&xhtml_grammar_epub2(), &xml));
     }
@@ -3614,7 +3698,7 @@ mod tests {
             "<source src=\"a.mp3\" type=\"audio/mpeg\"/></audio>",
             "<video preload=\"auto\" muted=\"muted\" crossorigin=\"anonymous\" ",
             "playsinline=\"playsinline\">",
-            "<source src=\"a.mp4\" width=\"640\" height=\"480\"/></video>"
+            "<source src=\"a.mp4\"/></video>"
         ));
         assert!(ok(&xhtml_grammar(), &xml));
     }
@@ -3622,7 +3706,7 @@ mod tests {
     #[test]
     fn xhtml_grammar_accepts_object_attribute_completion() {
         let xml = xhtml_doc(concat!(
-            "<object data=\"x.svg\" type=\"image/svg+xml\" usemap=\"#m\" ",
+            "<object data=\"x.svg\" type=\"image/svg+xml\" ",
             "name=\"o\" form=\"f\"></object>"
         ));
         assert!(ok(&xhtml_grammar(), &xml));

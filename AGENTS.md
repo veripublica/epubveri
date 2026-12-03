@@ -227,7 +227,8 @@ Each line is a place where epubveri follows the specification and epubcheck
   above 65534, a `+` before a number, `accesskey` tokens longer than one
   character, `target=""`, the attributes a kind of `script` or `link` does not
   take, a `rect` `area` without `coords`, a subtitles `track` without `srclang`,
-  and two open `details` of one name.
+  two open `details` of one name, `media` on a `meta` other than `theme-color`, and
+  a `link` in the body whose `rel` is not "body-ok" (4.2.4).
 - **EPUB 2 follows OCF 2.0.1 on file names and rootfiles.** § 3.3 does not
   forbid `|`, controls or private use, and lets two names differ only by
   normalization; § 3.5.1 says only one package rootfile SHOULD be included,
