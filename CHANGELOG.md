@@ -138,6 +138,13 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 
 ### Added
 
+- **SPEC-009 (error): the text of an EPUB 2 file is not in Unicode Normalization
+  Form C.** A letter such as `ü` is then written as `u` and a separate mark. OPS
+  2.0.1 § 1.3.6 and OPF 2.0.1 § 1.3.4: "it is required that Unicode Normalization
+  Form C (NFC) be used". It is asked of XHTML, SVG and the package document, and
+  reported once per file, at the first place. Character references and comments are
+  not read, and EPUB 3 has no such rule. epubcheck 5.4.0 does not check it, so a book
+  that passes there can fail here. The repair is to convert the file's text to NFC.
 - **`epubveri --explain RSC-007`** says why a rule exists, quotes the clause it
   comes from with a link, and says what usually repairs it. It takes a message
   id or a `rule` key and reads no book. Ten rules are explained so far, under

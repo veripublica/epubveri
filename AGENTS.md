@@ -162,6 +162,11 @@ Each line is a place where epubveri follows the specification and epubcheck
   document: EPUB 3.3 § 4.2.6.3.2.1, OCF 2.0.1 § 3.5.2. epubcheck 5.4.0 does
   not check the list. `SPEC-*` is epubveri's family for a specification rule
   epubcheck has no id for; it is an ordinary finding, not an advisory.
+- **SPEC-009 (error): the text of an EPUB 2 file is not in Unicode Normalization
+  Form C.** OPS 2.0.1 § 1.3.6 and OPF 2.0.1 § 1.3.4: "it is required that Unicode
+  Normalization Form C (NFC) be used". The text and attribute values of XHTML, SVG
+  and the package document are read as written, so `e&#x301;` passes; comments, CSS
+  and the NCX are not read. One finding per file. epubcheck 5.4.0 has no check.
 - **EPUB 3: a CSS parse error is CSS-008 at usage.** EPUB 3.3 `sec-css-req`
   asks for no `direction`, no `unicode-bidi` and UTF-8 or UTF-16, and nothing
   about parsing, so a sheet CSS Syntax recovers from passes. A nested style

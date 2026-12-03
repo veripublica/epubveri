@@ -41,6 +41,7 @@ pub mod layout;
 pub mod mathml;
 pub mod navdoc;
 pub mod ncx;
+mod nfc;
 pub mod ocf;
 pub mod opf;
 pub mod previews;

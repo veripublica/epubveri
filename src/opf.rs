@@ -6061,6 +6061,9 @@ fn check_text(
             for blame in crate::rng::validate_node_report(&grammar, pkg) {
                 push_blame(report, opf_path, rule, &blame);
             }
+            if is_epub2 {
+                crate::nfc::check(&text, opf_path, "opf.package.not_nfc", report);
+            }
         }
     }
 
@@ -9724,6 +9727,13 @@ fn check_text(
         if is_epub3 && !fixed_layout_docs.contains_key(&nfc(&path)) {
             crate::layout::check_reflowable_viewport(&d, &path, report);
         }
+        // `text/html` is no OPS document, so OPS does not speak of its text.
+        if is_epub2
+            && !is_oeb12
+            && content_doc_types.get(path.as_str()).copied() != Some("text/html")
+        {
+            crate::nfc::check(&t, &path, "opf.content_document.not_nfc", report);
+        }
         crate::htm::check_dom(&d, md, &path, is_epub3, report);
         if !is_epub3 {
             crate::htm::check_dom_epub2(&d, &path, report);
@@ -13355,6 +13365,9 @@ fn check_text(
         };
         let Ok(d) = parse_xml(&text) else { continue };
         let findings_start = report.messages.len();
+        if is_epub2 && !is_oeb12 && prefix_cut.is_none() {
+            crate::nfc::check(&text, doc_path, "svg.not_nfc", report);
+        }
         let dir = parent_dir(doc_path);
         // **The root must be an SVG `svg` element** (RSC-005). EPUB 3.3
         // § 6.2.2 asks an SVG content document to be an SVG document, and
@@ -23692,6 +23705,53 @@ mod tests {
         assert_eq!(count("2.0", SPEC_003, &ncx(r#" fallback="ch1""#), toc), 1);
         assert_eq!(count("2.0", SPEC_003, &ncx(""), toc), 0);
         assert_eq!(count("3.0", SPEC_003, &ncx(r#" fallback="ch1""#), toc), 0);
+    }
+
+    /// SPEC-009 in the package, an XHTML document and an SVG, EPUB 2 only. The
+    /// position is the file's own, although `&nbsp;` has the DTD's entities
+    /// declared in the text that is parsed.
+    #[test]
+    fn epub2_text_that_is_not_in_nfc() {
+        let found = |version: &str, title: &str, type_: &str, body: &str| {
+            let opf = format!(
+                "<?xml version=\"1.0\"?><package xmlns=\"http://www.idpf.org/2007/opf\" version=\"{version}\" unique-identifier=\"id\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:identifier id=\"id\">urn:uuid:12345678-1234-1234-1234-123456789abc</dc:identifier><dc:title>{title}</dc:title><dc:language>en</dc:language></metadata><manifest><item id=\"ch1\" href=\"ch1.xhtml\" media-type=\"{type_}\"/></manifest><spine><itemref idref=\"ch1\"/></spine></package>"
+            );
+            crate::validate_bytes(epub_with_opf(Some(&opf), body))
+                .messages
+                .iter()
+                .filter(|m| m.id == crate::ids::SPEC_009)
+                .map(|m| {
+                    (
+                        m.rule.unwrap(),
+                        m.position.unwrap().column,
+                        m.params.clone(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let xhtml = |p: &str| {
+            format!(
+                "<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.1//EN\" \"http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd\"><html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>t</title></head><body><p>&nbsp;{p}</p></body></html>"
+            )
+        };
+        const X: &str = "application/xhtml+xml";
+        let bad = xhtml("u\u{308} e\u{301}");
+        let column = bad[..bad.find("u\u{308}").unwrap()].chars().count() as u32 + 1;
+        let params = vec!["u\u{308}".to_string(), "\u{fc}".to_string()];
+        assert_eq!(
+            found("2.0", "T", X, &bad),
+            [("opf.content_document.not_nfc", column, params)]
+        );
+        assert!(found("3.0", "e\u{301}", X, &bad).is_empty());
+        assert!(found("2.0", "T", "text/html", &bad).is_empty());
+        assert!(found("2.0", "\u{e9}", X, &xhtml("\u{fc} e&#x301;")).is_empty());
+        let package = found("2.0", "e\u{301}", X, &xhtml("x"));
+        assert_eq!(package.len(), 1);
+        assert_eq!(package[0].0, "opf.package.not_nfc");
+        let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"><title>e\u{301}</title></svg>";
+        let svg = found("2.0", "T", "image/svg+xml", svg);
+        assert_eq!(svg.len(), 1);
+        assert_eq!(svg[0].0, "svg.not_nfc");
     }
 
     /// ADV-010 says nothing loads a file, which is untrue of the fallback of

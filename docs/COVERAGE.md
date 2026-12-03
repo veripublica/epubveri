@@ -33,7 +33,7 @@ A per-message-ID transparency matrix: for every epubcheck message ID, does epubv
 | OBS | 1 | 0 | 0 | 0 | 1 | 1/1 | first-pass |
 | **All** | **213** | **3** | **2** | **105** | **218** | **216/218** | |
 
-**epubveri implements 216 of 218 live epubcheck checks (~99%)** — 213 fully, 3 partially — plus 29 checks of its own (`ADV-*` and viewport/data-* extras). 105 epubcheck IDs are suppressed or non-checks and don't count.
+**epubveri implements 216 of 218 live epubcheck checks (~99%)** — 213 fully, 3 partially — plus 30 checks of its own (`ADV-*` and viewport/data-* extras). 105 epubcheck IDs are suppressed or non-checks and don't count.
 
 ## Per-ID detail
 
@@ -466,3 +466,4 @@ A per-message-ID transparency matrix: for every epubcheck message ID, does epubv
 | SPEC-006 | EPUB 3.3 §4.2.2: the manifest lists the mimetype file (error) | — | Y |
 | SPEC-007 | ZIP APPNOTE §4.3.9.1 via EPUB 3.3 §4.3.2: bit 3 set, no data descriptor (error) | — | Y |
 | SPEC-008 | ZIP APPNOTE §4.3.2 via EPUB 3.3 §4.3.2: a central directory header points at no local header (error) | — | Y |
+| SPEC-009 | OPS 2.0.1 §1.3.6, OPF 2.0.1 §1.3.4: EPUB 2 text is not in NFC (error) | — | Y |
