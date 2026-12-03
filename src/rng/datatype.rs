@@ -53,6 +53,27 @@ pub enum Datatype {
     /// alone, so neither XSD's `+2` nor its surrounding white space. Named by
     /// us, for `select`'s `size`.
     HtmlPositiveInteger,
+    /// HTML's "valid non-negative integer".
+    HtmlNonNegativeInteger,
+    /// HTML's "valid floating-point number": `-1.5`, `.5`, `1e3`, but not XSD's
+    /// `+1`, `1.` or `INF`.
+    HtmlFloat,
+    /// An [`Datatype::HtmlFloat`] above zero.
+    HtmlPositiveFloat,
+    /// A keyword of an HTML enumerated or boolean attribute, for `<value>`: "an
+    /// ASCII case-insensitive match … with no leading or trailing whitespace".
+    HtmlKeyword,
+    /// One or more characters of any kind (epubcheck's `datatype.string.nonempty`).
+    NonEmptyString,
+    /// The `name` of a form control: "must not be the empty string or isindex".
+    HtmlFormControlName,
+    /// HTML's "valid navigable target name or keyword".
+    HtmlTarget,
+    /// HTML's "valid non-empty URL potentially surrounded by spaces", to the
+    /// depth [`Datatype::AnyUri`] goes.
+    HtmlNonEmptyUrl,
+    /// A `command` keyword of the author's own: "a string that starts with "--"".
+    HtmlCustomCommand,
     /// An EPUB 3 `dir` attribute: HTML § 2.3.3 makes an enumerated
     /// attribute's value "an ASCII case-insensitive match for one of the
     /// conforming keywords for that attribute, with no leading or trailing
@@ -127,6 +148,15 @@ impl Datatype {
             "epub2StyleType" => Epub2StyleType,
             "htmlStyleType" => HtmlStyleType,
             "htmlPositiveInteger" => HtmlPositiveInteger,
+            "htmlNonNegativeInteger" => HtmlNonNegativeInteger,
+            "htmlFloat" => HtmlFloat,
+            "htmlPositiveFloat" => HtmlPositiveFloat,
+            "htmlKeyword" => HtmlKeyword,
+            "nonEmptyString" => NonEmptyString,
+            "htmlFormControlName" => HtmlFormControlName,
+            "htmlTarget" => HtmlTarget,
+            "htmlNonEmptyUrl" => HtmlNonEmptyUrl,
+            "htmlCustomCommand" => HtmlCustomCommand,
             "htmlScriptCharset" => HtmlScriptCharset,
             "htmlDir" => HtmlDir,
             "rdfaPrefix" => RdfaPrefix,
@@ -176,6 +206,16 @@ impl Datatype {
                 Datatype::Boolean => "\"true\", \"false\", \"1\" or \"0\"",
                 Datatype::Integer => "a whole number",
                 Datatype::NonNegativeInteger => "a whole number, 0 or more",
+                Datatype::HtmlNonNegativeInteger => "a whole number, 0 or more, in digits only",
+                Datatype::HtmlFloat => "a number",
+                Datatype::HtmlPositiveFloat => "a number above 0",
+                Datatype::NonEmptyString => "at least one character",
+                Datatype::HtmlFormControlName => "a name, not empty and not \"isindex\"",
+                Datatype::HtmlTarget => {
+                    "a name that does not begin with \"_\", or \"_blank\", \"_self\", \"_parent\" or \"_top\""
+                }
+                Datatype::HtmlNonEmptyUrl => "a valid URL, not empty",
+                Datatype::HtmlCustomCommand => "a name that begins with \"--\"",
                 Datatype::HtmlPositiveInteger => "a whole number, 1 or more, in digits only",
                 Datatype::PositiveInteger => "a whole number, 1 or more",
                 Datatype::Decimal | Datatype::Float => "a number",
@@ -244,6 +284,27 @@ impl Datatype {
                     || essence.eq_ignore_ascii_case("text/x-oeb1-css")
             }
             Datatype::HtmlStyleType => raw.eq_ignore_ascii_case("text/css"),
+            Datatype::HtmlNonNegativeInteger => {
+                !raw.is_empty() && raw.bytes().all(|b| b.is_ascii_digit())
+            }
+            Datatype::HtmlFloat => html_float(raw).is_some(),
+            Datatype::HtmlPositiveFloat => html_float(raw).is_some_and(|n| n > 0.0),
+            // Only its `equal` carries meaning; no `<data>` uses it.
+            Datatype::HtmlKeyword => true,
+            Datatype::NonEmptyString => !raw.is_empty(),
+            Datatype::HtmlFormControlName => !raw.is_empty() && raw != "isindex",
+            Datatype::HtmlTarget => {
+                ["_blank", "_self", "_parent", "_top"]
+                    .iter()
+                    .any(|k| raw.eq_ignore_ascii_case(k))
+                    || (!raw.is_empty()
+                        && !raw.starts_with('_')
+                        && !(raw.contains(['\t', '\n', '\r']) && raw.contains('<')))
+            }
+            Datatype::HtmlNonEmptyUrl => {
+                !s.trim_matches('\u{c}').is_empty() && Self::is_any_uri(&s)
+            }
+            Datatype::HtmlCustomCommand => raw.starts_with("--"),
             Datatype::HtmlPositiveInteger => {
                 raw.bytes().all(|b| b.is_ascii_digit()) && raw.bytes().any(|b| b != b'0')
             }
@@ -393,6 +454,7 @@ impl Datatype {
                     _ => self.normalize(a) == self.normalize(b),
                 }
             }
+            Datatype::HtmlKeyword => a.eq_ignore_ascii_case(b),
             Datatype::Boolean => bool_val(&self.normalize(a)) == bool_val(&self.normalize(b)),
             _ => self.normalize(a) == self.normalize(b),
         }
@@ -453,6 +515,22 @@ fn is_decimal(s: &str) -> bool {
 /// `xsd:float`'s lexical space: `INF`, `-INF`, `NaN`, or a decimal mantissa
 /// with an optional `e`/`E` exponent whose own digits are a plain integer.
 /// The mantissa rule is `is_decimal`'s, so `.5` and `5.` stay legal.
+/// The number an HTML "valid floating-point number" represents, or `None`.
+pub(crate) fn html_float(s: &str) -> Option<f64> {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let unsigned = s.strip_prefix('-').unwrap_or(s);
+    let (mantissa, exponent) = match unsigned.split_once(['e', 'E']) {
+        Some((m, e)) => (m, Some(e)),
+        None => (unsigned, None),
+    };
+    let mantissa_ok = match mantissa.split_once('.') {
+        Some((whole, fraction)) => (whole.is_empty() || digits(whole)) && digits(fraction),
+        None => digits(mantissa),
+    };
+    let exponent_ok = exponent.is_none_or(|e| digits(e.strip_prefix(['+', '-']).unwrap_or(e)));
+    (mantissa_ok && exponent_ok).then(|| s.parse().ok())?
+}
+
 fn is_float(s: &str) -> bool {
     if matches!(s, "INF" | "+INF" | "-INF" | "NaN") {
         return true;
@@ -575,6 +653,22 @@ mod tests {
         assert!(!D::NonNegativeInteger.allows("-1"));
         assert!(D::PositiveInteger.allows("1"));
         assert!(!D::PositiveInteger.allows("0"));
+        for ok in ["0", "-1.5", ".5", "1e3", "1E-3", "-.5e+2"] {
+            assert!(D::HtmlFloat.allows(ok), "{ok}");
+        }
+        for bad in [
+            "", "-", "+1", "1.", " 1", "1e", "INF", "NaN", "1e1.5", "0x1",
+        ] {
+            assert!(!D::HtmlFloat.allows(bad), "{bad:?}");
+        }
+        assert!(D::HtmlPositiveFloat.allows("0.1") && !D::HtmlPositiveFloat.allows("0"));
+        for ok in ["_BLANK", "a", "a<b", "a b"] {
+            assert!(D::HtmlTarget.allows(ok), "{ok}");
+        }
+        for bad in ["", "_foo", "a<\tb"] {
+            assert!(!D::HtmlTarget.allows(bad), "{bad:?}");
+        }
+        assert!(D::HtmlKeyword.equal("get", "GET") && !D::HtmlKeyword.equal("get", " get"));
         for ok in ["1", "02", "99999999999999999999999999999999999999999999"] {
             assert!(D::HtmlPositiveInteger.allows(ok), "{ok}");
         }

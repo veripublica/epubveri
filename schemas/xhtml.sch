@@ -67,7 +67,7 @@
     </rule>
   </pattern>
   <pattern id="no-interactive-in-a--input-nottype-hidden">
-    <rule context="h:input[not(@type='hidden')]">
+    <rule context="h:input[not(lower-case(@type) = 'hidden')]">
       <report test="ancestor::h:a">interactive content (a "input" element) must not appear inside an "a" element</report>
       <report test="ancestor::h:button">interactive content (a "input" element) must not appear inside a "button" element</report>
     </rule>
@@ -283,7 +283,7 @@
     </rule>
   </pattern>
   <!-- A `select`'s `button` belongs to a drop-down box only, which depends on
-       the `size` value as HTML reads it: `htm::check_selects`. -->
+       the `size` value as HTML reads it: `forms::check_select`. -->
   <!-- `selectedcontent`: "As a descendant of a button element which is a
        child of a select element", and that `button` "may also have one
        descendant selectedcontent element". -->

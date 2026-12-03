@@ -34,6 +34,26 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
     elements (`htm.datalist.mixed_content`).
 
   epubcheck 5.4.0 checks only the first.
+- **EPUB 3: valid form markup was reported as RSC-005.** These are HTML's and now
+  pass:
+  - `name`, `target`, `autocomplete`, `novalidate` and `accept-charset` on `form`;
+  - `command` and `commandfor` on `button`;
+  - `alpha`, `colorspace`, `switch`, `popovertarget` and `popovertargetaction` on
+    `input`;
+  - numbers with an exponent, such as `1e-1`, on `meter` and `progress`.
+- **EPUB 3: form attribute values are checked** (HTML 4.10). Any text passed
+  before; all of these are RSC-005:
+  - a boolean attribute is empty or its own name: `disabled="true"` is not;
+  - keywords, whole numbers, names and targets: `type`, `method`, `wrap`,
+    `maxlength`, `rows` and the like. Keywords match in any letter case;
+  - an attribute that does not apply to the `type` of an `input`, as `checked` on
+    a text field (`htm.input.attribute_not_for_type`);
+  - `value`, `min` and `max` in the form their `type` needs: dates, times,
+    numbers, e-mail addresses, URLs (`htm.input.value_for_type`);
+  - values that contradict each other: `max` below `min`, `minlength` above
+    `maxlength`, a `meter` or `progress` outside its range;
+  - `autocomplete`, `accept`, `popovertarget` and `commandfor`; an `optgroup` with
+    neither `label` nor `legend`; two `form`s with one name.
 - **RSC-006, RSC-008, RSC-013, RSC-020, RSC-032 and RSC-033 on a `url()` in a
   style sheet now give a line and column.** They gave only the file.
 

@@ -1252,8 +1252,8 @@ pub(crate) fn check_dom(d: &roxmltree::Document, path: &str, is_epub3: bool, rep
         // The boundary was probed rather than read, one book per shape:
         // `type="image"` with no `alt` is the missing-attribute message,
         // `alt=""` is the invalid-value one, `alt="a"` is clean, and
-        // `type="text"` is clean whatever else it carries. `src` is not
-        // required.
+        // `type="text"` is clean whatever else it carries. epubcheck does not
+        // require `src`; HTML does, and `forms.rs` reports it.
         //
         // EPUB 3 only by its position in this function, and correctly so:
         // OPS 2.0.1 does not include the Forms module at all, so an EPUB 2
@@ -1262,7 +1262,7 @@ pub(crate) fn check_dom(d: &roxmltree::Document, path: &str, is_epub3: bool, rep
             && node.tag_name().name() == "input"
             && node
                 .attr_no_ns("type")
-                .is_some_and(|t| crate::xmlext::trim_xml_space(t) == "image")
+                .is_some_and(|t| t.eq_ignore_ascii_case("image"))
         {
             match node.attr_no_ns("alt") {
                 None => report.push_full(
@@ -1731,151 +1731,8 @@ pub(crate) fn check_ruby_bases(doc: &roxmltree::Document, path: &str, report: &m
     }
 }
 
-fn is_html(n: &roxmltree::Node, name: &str) -> bool {
+pub(crate) fn is_html(n: &roxmltree::Node, name: &str) -> bool {
     n.is_element() && n.tag_name().name() == name && n.tag_name().namespace() == Some(XHTML_NS)
-}
-
-/// HTML's "rules for parsing non-negative integers": leading white space and a
-/// sign are skipped, and what follows the digits is ignored. A number too long
-/// for `u64` is only ever compared with 1, so it saturates.
-fn html_non_negative_integer(s: &str) -> Option<u64> {
-    let s = s.trim_start_matches(|c: char| c.is_ascii_whitespace());
-    let (negative, s) = match s.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, s.strip_prefix('+').unwrap_or(s)),
-    };
-    let digits = &s[..s.bytes().take_while(u8::is_ascii_digit).count()];
-    if digits.is_empty() {
-        return None;
-    }
-    let n = digits.bytes().fold(0u64, |n, b| {
-        n.saturating_mul(10).saturating_add(u64::from(b - b'0'))
-    });
-    (!negative || n == 0).then_some(n)
-}
-
-/// The first `option` of a `select`'s "list of options", with whether an
-/// `optgroup` stands between the two. Only elements that can hold no option of
-/// this `select` are stepped over, as HTML's algorithm does.
-fn first_option<'a, 'i>(
-    parent: roxmltree::Node<'a, 'i>,
-    in_group: bool,
-) -> Option<(roxmltree::Node<'a, 'i>, bool)> {
-    for n in parent.children().filter(|n| n.is_element()) {
-        if is_html(&n, "option") {
-            return Some((n, in_group));
-        }
-        let group = is_html(&n, "optgroup");
-        if (group && in_group)
-            || ["select", "hr", "datalist", "selectedcontent"]
-                .iter()
-                .any(|name| is_html(&n, name))
-        {
-            continue;
-        }
-        if let Some(found) = first_option(n, in_group || group) {
-            return Some(found);
-        }
-    }
-    None
-}
-
-/// EPUB 3, two rules of HTML's `select` that turn on its display size (the
-/// `size` value as HTML reads it, else 4 with `multiple` and 1 without):
-///
-/// - "Zero or one button elements if the select is a drop-down box". Above 1
-///   it is a list box. `multiple` with a size of 1 may be either, so that is
-///   not reported.
-/// - "If a select element has a required attribute specified, does not have a
-///   multiple attribute specified, and has a display size of 1, then the
-///   select element must have a placeholder label option": the first option,
-///   outside any `optgroup`, with an empty value.
-///
-/// epubcheck 5.4.0 checks neither.
-pub(crate) fn check_selects(doc: &roxmltree::Document, path: &str, report: &mut Report) {
-    for select in doc.descendants().filter(|n| is_html(n, "select")) {
-        let multiple = select.attr_no_ns("multiple").is_some();
-        let display_size = select
-            .attr_no_ns("size")
-            .and_then(html_non_negative_integer)
-            .unwrap_or(if multiple { 4 } else { 1 });
-        if display_size > 1 {
-            for button in select.children().filter(|n| is_html(n, "button")) {
-                report.push_node(
-                    RSC_005,
-                    Severity::Error,
-                    format!(
-                        "a \"select\" that shows more than one row (here {display_size}) must not contain a \"button\""
-                    ),
-                    path.to_string(),
-                    button,
-                    "opf.content_document.select_button_drop_down_only",
-                    Vec::new(),
-                );
-            }
-        }
-        if display_size == 1 && !multiple && select.attr_no_ns("required").is_some() {
-            let placeholder = first_option(select, false).is_some_and(|(option, in_group)| {
-                !in_group
-                    && match option.attr_no_ns("value") {
-                        Some(v) => v.is_empty(),
-                        None => option
-                            .descendants()
-                            .filter(|n| {
-                                n.is_text() && !n.ancestors().any(|a| is_html(&a, "script"))
-                            })
-                            .all(|n| n.text().is_none_or(crate::xmlext::is_xml_blank)),
-                    }
-            });
-            if !placeholder {
-                report.push_node(
-                    RSC_005,
-                    Severity::Error,
-                    "a \"select\" with \"required\" must begin with an \"option\" whose value is empty, outside any \"optgroup\"",
-                    path.to_string(),
-                    select,
-                    "htm.select.required_without_placeholder",
-                    Vec::new(),
-                );
-            }
-        }
-    }
-}
-
-/// EPUB 3: HTML's `datalist` holds "either: phrasing content" or "zero or more
-/// option and script-supporting elements", and the grammar, like epubcheck's,
-/// takes the two mixed. Reported once, at the first child that does not belong
-/// beside an `option`.
-pub(crate) fn check_datalists(doc: &roxmltree::Document, path: &str, report: &mut Report) {
-    for list in doc.descendants().filter(|n| is_html(n, "datalist")) {
-        if !list.children().any(|n| is_html(&n, "option")) {
-            continue;
-        }
-        let stray = list.children().find(|n| {
-            if n.is_element() {
-                !["option", "script", "template"]
-                    .iter()
-                    .any(|name| is_html(n, name))
-            } else {
-                n.is_text() && !n.text().is_none_or(crate::xmlext::is_xml_blank)
-            }
-        });
-        let Some(stray) = stray else { continue };
-        let what = if stray.is_element() {
-            format!("\"{}\"", stray.tag_name().name())
-        } else {
-            "text".to_string()
-        };
-        report.push_node(
-            RSC_005,
-            Severity::Error,
-            format!("a \"datalist\" with \"option\" children must not also contain {what}"),
-            path.to_string(),
-            if stray.is_element() { stray } else { list },
-            "htm.datalist.mixed_content",
-            Vec::new(),
-        );
-    }
 }
 
 /// EPUB 2: the names in a cell's `headers` that are the id of no element in
@@ -2019,6 +1876,29 @@ pub(crate) fn check_idref_resolution(doc: &roxmltree::Document, path: &str, repo
                         "which is not a \"datalist\" element",
                     );
                 }
+            }
+            // @popovertarget -> an element with @popover, @commandfor -> any,
+            // on HTML's buttons.
+            if matches!(local, "button" | "input")
+                && let Some(id) = n.attr_no_ns("popovertarget")
+                && id_owner
+                    .get(id)
+                    .is_none_or(|t| t.attr_no_ns("popover").is_none())
+            {
+                push_idref(
+                    report,
+                    path,
+                    n,
+                    "popovertarget",
+                    id,
+                    "which is not an element with \"popover\"",
+                );
+            }
+            if local == "button"
+                && let Some(id) = n.attr_no_ns("commandfor")
+                && !id_owner.contains_key(id)
+            {
+                push_idref(report, path, n, "commandfor", id, no_such);
             }
             // label/@for -> a labelable element; output/@for -> IDREFS to any.
             if let Some(v) = n.attr_no_ns("for") {
@@ -2402,66 +2282,6 @@ mod tests {
             rules(&doc("-//W3C//DTD HTML 4.01//EN")).contains(&"htm.entity.undeclared"),
             "an unbundled DTD cannot be assumed to declare the entities"
         );
-    }
-
-    #[test]
-    fn a_select_follows_its_display_size_and_a_datalist_is_not_mixed() {
-        let rules = |body: &str| {
-            let text = format!("<p xmlns=\"http://www.w3.org/1999/xhtml\">{body}</p>");
-            let doc = roxmltree::Document::parse(&text).unwrap();
-            let mut r = Report::new();
-            super::check_selects(&doc, "c.xhtml", &mut r);
-            super::check_datalists(&doc, "c.xhtml", &mut r);
-            r.messages.iter().filter_map(|m| m.rule).collect::<Vec<_>>()
-        };
-        let o = "<option value=\"\">a</option><option>b</option>";
-        for ok in [
-            format!("<select><button>x</button>{o}</select>"),
-            format!("<select size=\"1\"><button>x</button>{o}</select>"),
-            // The parser reads 1.5 as 1; the value itself is the grammar's.
-            format!("<select size=\"1.5\"><button>x</button>{o}</select>"),
-            // May be a drop-down box or a list box.
-            format!("<select multiple=\"\" size=\"1\"><button>x</button>{o}</select>"),
-            format!("<select required=\"\">{o}</select>"),
-            format!("<select required=\"\"><div>{o}</div></select>"),
-            "<select required=\"\"><option> </option></select>".into(),
-            "<select required=\"\" size=\"2\"><option>b</option></select>".into(),
-            "<select required=\"\" multiple=\"\"><option>b</option></select>".into(),
-            "<select required=\"\"><button><datalist><option>z</option></datalist></button><option value=\"\">a</option></select>".into(),
-            "<datalist> <option>b</option><!-- c --><script></script></datalist>".into(),
-            "<datalist><label>l <select><option>b</option></select></label></datalist>".into(),
-        ] {
-            assert_eq!(rules(&ok), Vec::<&str>::new(), "{ok}");
-        }
-        let button = "opf.content_document.select_button_drop_down_only";
-        let required = "htm.select.required_without_placeholder";
-        let mixed = "htm.datalist.mixed_content";
-        for (bad, rule) in [
-            (
-                format!("<select size=\"2\"><button>x</button>{o}</select>"),
-                button,
-            ),
-            (
-                format!("<select multiple=\"\"><button>x</button>{o}</select>"),
-                button,
-            ),
-            (
-                "<select required=\"\"><option>b</option></select>".into(),
-                required,
-            ),
-            ("<select required=\"\"></select>".into(), required),
-            (
-                format!("<select required=\"\"><optgroup label=\"g\">{o}</optgroup></select>"),
-                required,
-            ),
-            ("<datalist>text<option>b</option></datalist>".into(), mixed),
-            (
-                "<datalist><label>l</label><option>b</option><i>c</i></datalist>".into(),
-                mixed,
-            ),
-        ] {
-            assert_eq!(rules(&bad), vec![rule], "{bad}");
-        }
     }
 
     #[test]

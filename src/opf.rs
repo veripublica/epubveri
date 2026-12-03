@@ -9977,8 +9977,7 @@ fn check_text(
                 crate::htm::check_role_placement(&d, &path, report);
                 crate::htm::check_meta_attributes(&d, &path, report);
                 crate::htm::check_ruby_bases(&d, &path, report);
-                crate::htm::check_selects(&d, &path, report);
-                crate::htm::check_datalists(&d, &path, report);
+                crate::forms::check(&d, &path, report);
             }
         }
 

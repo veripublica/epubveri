@@ -1364,28 +1364,28 @@
       <ref name="outputEl"/>
       <ref name="inputEl"/>
       <element name="fieldset"><ref name="globalAttrs"/>
-        <optional><attribute name="disabled"><data type="token"/></attribute></optional>
+        <optional><attribute name="disabled"><choice><value type="htmlKeyword">disabled</value><value type="htmlKeyword"></value></choice></attribute></optional>
         <optional><attribute name="form"><data type="string"/></attribute></optional>
         <!-- #33: common-form.attrs (web-forms2.rnc). -->
-        <optional><attribute name="name"><data type="string"/></attribute></optional>
+        <optional><attribute name="name"><data type="htmlFormControlName"/></attribute></optional>
         <interleave>
           <optional><element name="legend"><ref name="globalAttrs"/><ref name="phrasingContent"/></element></optional>
           <ref name="flowContent"/>
         </interleave>
       </element>
       <element name="progress"><ref name="globalAttrs"/>
-        <optional><attribute name="value"><data type="decimal"/></attribute></optional>
-        <optional><attribute name="max"><data type="decimal"/></attribute></optional>
+        <optional><attribute name="value"><data type="htmlFloat"/></attribute></optional>
+        <optional><attribute name="max"><data type="htmlFloat"/></attribute></optional>
         <ref name="phrasingContent"/>
       </element>
       <element name="meter"><ref name="globalAttrs"/>
-        <optional><attribute name="value"><data type="decimal"/></attribute></optional>
-        <optional><attribute name="min"><data type="decimal"/></attribute></optional>
-        <optional><attribute name="max"><data type="decimal"/></attribute></optional>
+        <optional><attribute name="value"><data type="htmlFloat"/></attribute></optional>
+        <optional><attribute name="min"><data type="htmlFloat"/></attribute></optional>
+        <optional><attribute name="max"><data type="htmlFloat"/></attribute></optional>
         <!-- #33: meter.attrs completion (data.rnc). -->
-        <optional><attribute name="low"><data type="decimal"/></attribute></optional>
-        <optional><attribute name="high"><data type="decimal"/></attribute></optional>
-        <optional><attribute name="optimum"><data type="decimal"/></attribute></optional>
+        <optional><attribute name="low"><data type="htmlFloat"/></attribute></optional>
+        <optional><attribute name="high"><data type="htmlFloat"/></attribute></optional>
+        <optional><attribute name="optimum"><data type="htmlFloat"/></attribute></optional>
         <ref name="phrasingContent"/>
       </element>
     </choice>
@@ -1397,9 +1397,14 @@
 
   <define name="formEl">
     <element name="form"><ref name="globalAttrs"/>
-      <optional><attribute name="action"><data type="anyURI"/></attribute></optional>
-      <optional><attribute name="method"><data type="token"/></attribute></optional>
-      <optional><attribute name="enctype"><data type="token"/></attribute></optional>
+      <optional><attribute name="name"><data type="nonEmptyString"/></attribute></optional>
+      <optional><attribute name="target"><data type="htmlTarget"/></attribute></optional>
+      <optional><attribute name="autocomplete"><choice><value type="htmlKeyword">on</value><value type="htmlKeyword">off</value></choice></attribute></optional>
+      <optional><attribute name="novalidate"><choice><value type="htmlKeyword">novalidate</value><value type="htmlKeyword"></value></choice></attribute></optional>
+      <optional><attribute name="accept-charset"><choice><value type="htmlKeyword">utf-8</value></choice></attribute></optional>
+      <optional><attribute name="action"><data type="htmlNonEmptyUrl"/></attribute></optional>
+      <optional><attribute name="method"><choice><value type="htmlKeyword">get</value><value type="htmlKeyword">post</value><value type="htmlKeyword">dialog</value></choice></attribute></optional>
+      <optional><attribute name="enctype"><choice><value type="htmlKeyword">application/x-www-form-urlencoded</value><value type="htmlKeyword">multipart/form-data</value><value type="htmlKeyword">text/plain</value></choice></attribute></optional>
       <ref name="flowContent"/>
     </element>
   </define>
@@ -1415,24 +1420,27 @@
   <!-- #33 (part of the #31 attribute-allowlist epic): forms vocabulary
        completion against epubcheck's mod/html5/web-forms.rnc/web-forms2.rnc
        (button.attrs/button.submit.attrs etc, input.*.attrs per type=
-       variant, select/textarea). Value-permissive (string/token, not the
-       exact per-type-variant HTML5 grammar) - same name-only scope as the
-       rest of #33/#34/#35. `autofocus` already exists globally
-       (globalAttrsCore, #34 slice A) - not repeated per-element here. -->
+       variant, select/textarea). `autofocus` already exists globally
+       (globalAttrsCore, #34 slice A) - not repeated per-element here.
+       Values are HTML's: keywords match in any letter case, where epubcheck
+       5.4.0 takes lower case alone. What depends on an `input`'s `type`, or on
+       two attributes together, is `src/forms.rs`. -->
   <define name="buttonEl">
     <element name="button"><ref name="globalAttrs"/>
-      <optional><attribute name="type"><data type="token"/></attribute></optional>
-      <optional><attribute name="disabled"><data type="token"/></attribute></optional>
+      <optional><attribute name="command"><choice><value type="htmlKeyword">toggle-popover</value><value type="htmlKeyword">show-popover</value><value type="htmlKeyword">hide-popover</value><value type="htmlKeyword">close</value><value type="htmlKeyword">request-close</value><value type="htmlKeyword">show-modal</value><data type="htmlCustomCommand"/></choice></attribute></optional>
+      <optional><attribute name="commandfor"><data type="string"/></attribute></optional>
+      <optional><attribute name="type"><choice><value type="htmlKeyword">submit</value><value type="htmlKeyword">reset</value><value type="htmlKeyword">button</value></choice></attribute></optional>
+      <optional><attribute name="disabled"><choice><value type="htmlKeyword">disabled</value><value type="htmlKeyword"></value></choice></attribute></optional>
       <optional><attribute name="form"><data type="string"/></attribute></optional>
-      <optional><attribute name="name"><data type="string"/></attribute></optional>
+      <optional><attribute name="name"><data type="htmlFormControlName"/></attribute></optional>
       <optional><attribute name="value"><data type="string"/></attribute></optional>
-      <optional><attribute name="formaction"><data type="anyURI"/></attribute></optional>
-      <optional><attribute name="formmethod"><data type="token"/></attribute></optional>
-      <optional><attribute name="formnovalidate"><data type="token"/></attribute></optional>
-      <optional><attribute name="formtarget"><data type="token"/></attribute></optional>
-      <optional><attribute name="formenctype"><data type="token"/></attribute></optional>
+      <optional><attribute name="formaction"><data type="htmlNonEmptyUrl"/></attribute></optional>
+      <optional><attribute name="formmethod"><choice><value type="htmlKeyword">get</value><value type="htmlKeyword">post</value><value type="htmlKeyword">dialog</value></choice></attribute></optional>
+      <optional><attribute name="formnovalidate"><choice><value type="htmlKeyword">formnovalidate</value><value type="htmlKeyword"></value></choice></attribute></optional>
+      <optional><attribute name="formtarget"><data type="htmlTarget"/></attribute></optional>
+      <optional><attribute name="formenctype"><choice><value type="htmlKeyword">application/x-www-form-urlencoded</value><value type="htmlKeyword">multipart/form-data</value><value type="htmlKeyword">text/plain</value></choice></attribute></optional>
       <optional><attribute name="popovertarget"><data type="string"/></attribute></optional>
-      <optional><attribute name="popovertargetaction"><data type="token"/></attribute></optional>
+      <optional><attribute name="popovertargetaction"><choice><value type="htmlKeyword">toggle</value><value type="htmlKeyword">show</value><value type="htmlKeyword">hide</value></choice></attribute></optional>
       <ref name="phrasingContent"/>
     </element>
   </define>
@@ -1452,10 +1460,10 @@
   <define name="optionEl">
     <element name="option"><ref name="globalAttrs"/>
       <optional><attribute name="value"><data type="string"/></attribute></optional>
-      <optional><attribute name="selected"><data type="token"/></attribute></optional>
-      <optional><attribute name="disabled"><data type="token"/></attribute></optional>
+      <optional><attribute name="selected"><choice><value type="htmlKeyword">selected</value><value type="htmlKeyword"></value></choice></attribute></optional>
+      <optional><attribute name="disabled"><choice><value type="htmlKeyword">disabled</value><value type="htmlKeyword"></value></choice></attribute></optional>
       <!-- #33: option.attrs completion (web-forms.rnc). -->
-      <optional><attribute name="label"><data type="string"/></attribute></optional>
+      <optional><attribute name="label"><data type="nonEmptyString"/></attribute></optional>
       <ref name="optionContent"/>
     </element>
   </define>
@@ -1475,7 +1483,7 @@
     <element name="optgroup"><ref name="globalAttrs"/>
       <optional><attribute name="label"><data type="string"/></attribute></optional>
       <!-- #33: optgroup.attrs completion (web-forms.rnc). -->
-      <optional><attribute name="disabled"><data type="token"/></attribute></optional>
+      <optional><attribute name="disabled"><choice><value type="htmlKeyword">disabled</value><value type="htmlKeyword"></value></choice></attribute></optional>
       <optional><element name="legend"><ref name="globalAttrs"/><ref name="phrasingContent"/></element></optional>
       <zeroOrMore>
         <choice>
@@ -1500,11 +1508,11 @@
   </define>
   <define name="selectEl">
     <element name="select"><ref name="globalAttrs"/>
-      <optional><attribute name="multiple"><data type="token"/></attribute></optional>
-      <optional><attribute name="disabled"><data type="token"/></attribute></optional>
+      <optional><attribute name="multiple"><choice><value type="htmlKeyword">multiple</value><value type="htmlKeyword"></value></choice></attribute></optional>
+      <optional><attribute name="disabled"><choice><value type="htmlKeyword">disabled</value><value type="htmlKeyword"></value></choice></attribute></optional>
       <optional><attribute name="form"><data type="string"/></attribute></optional>
-      <optional><attribute name="required"><data type="token"/></attribute></optional>
-      <optional><attribute name="name"><data type="string"/></attribute></optional>
+      <optional><attribute name="required"><choice><value type="htmlKeyword">required</value><value type="htmlKeyword"></value></choice></attribute></optional>
+      <optional><attribute name="name"><data type="htmlFormControlName"/></attribute></optional>
       <optional><attribute name="size"><data type="htmlPositiveInteger"/></attribute></optional>
       <optional><attribute name="autocomplete"><data type="string"/></attribute></optional>
       <optional><ref name="buttonEl"/></optional>
@@ -1526,19 +1534,19 @@
   </define>
   <define name="textareaEl">
     <element name="textarea"><ref name="globalAttrs"/>
-      <optional><attribute name="disabled"><data type="token"/></attribute></optional>
+      <optional><attribute name="disabled"><choice><value type="htmlKeyword">disabled</value><value type="htmlKeyword"></value></choice></attribute></optional>
       <optional><attribute name="form"><data type="string"/></attribute></optional>
-      <optional><attribute name="required"><data type="token"/></attribute></optional>
-      <optional><attribute name="name"><data type="string"/></attribute></optional>
-      <optional><attribute name="rows"><data type="string"/></attribute></optional>
-      <optional><attribute name="cols"><data type="string"/></attribute></optional>
-      <optional><attribute name="wrap"><data type="token"/></attribute></optional>
+      <optional><attribute name="required"><choice><value type="htmlKeyword">required</value><value type="htmlKeyword"></value></choice></attribute></optional>
+      <optional><attribute name="name"><data type="htmlFormControlName"/></attribute></optional>
+      <optional><attribute name="rows"><data type="htmlPositiveInteger"/></attribute></optional>
+      <optional><attribute name="cols"><data type="htmlPositiveInteger"/></attribute></optional>
+      <optional><attribute name="wrap"><choice><value type="htmlKeyword">soft</value><value type="htmlKeyword">hard</value></choice></attribute></optional>
       <optional><attribute name="placeholder"><data type="string"/></attribute></optional>
-      <optional><attribute name="maxlength"><data type="string"/></attribute></optional>
-      <optional><attribute name="minlength"><data type="string"/></attribute></optional>
-      <optional><attribute name="readonly"><data type="token"/></attribute></optional>
+      <optional><attribute name="maxlength"><data type="htmlNonNegativeInteger"/></attribute></optional>
+      <optional><attribute name="minlength"><data type="htmlNonNegativeInteger"/></attribute></optional>
+      <optional><attribute name="readonly"><choice><value type="htmlKeyword">readonly</value><value type="htmlKeyword"></value></choice></attribute></optional>
       <optional><attribute name="autocomplete"><data type="string"/></attribute></optional>
-      <optional><attribute name="dirname"><data type="string"/></attribute></optional>
+      <optional><attribute name="dirname"><data type="nonEmptyString"/></attribute></optional>
       <text/>
     </element>
   </define>
@@ -1547,7 +1555,7 @@
       <!-- `datalist.inner = option.elem* & common.inner.phrasing` (5.4.0, as
            5.3.0). HTML's model is "either phrasing content or option and
            script-supporting elements", not a mix of the two; the mix is
-           `htm::check_datalists`. -->
+           `forms::check_datalist`. -->
       <mixed>
         <zeroOrMore>
           <choice>
@@ -1566,43 +1574,48 @@
       </optional>
       <optional><attribute name="form"><data type="string"/></attribute></optional>
       <!-- #33: common-form.attrs (web-forms2.rnc). -->
-      <optional><attribute name="name"><data type="string"/></attribute></optional>
+      <optional><attribute name="name"><data type="htmlFormControlName"/></attribute></optional>
       <ref name="phrasingContent"/>
     </element>
   </define>
   <define name="inputEl">
     <element name="input"><ref name="globalAttrs"/>
-      <optional><attribute name="type"><data type="token"/></attribute></optional>
-      <optional><attribute name="name"><data type="string"/></attribute></optional>
+      <optional><attribute name="alpha"><choice><value type="htmlKeyword">alpha</value><value type="htmlKeyword"></value></choice></attribute></optional>
+      <optional><attribute name="colorspace"><choice><value type="htmlKeyword">limited-srgb</value><value type="htmlKeyword">display-p3</value></choice></attribute></optional>
+      <optional><attribute name="switch"><choice><value type="htmlKeyword">switch</value><value type="htmlKeyword"></value></choice></attribute></optional>
+      <optional><attribute name="popovertarget"><data type="string"/></attribute></optional>
+      <optional><attribute name="popovertargetaction"><choice><value type="htmlKeyword">toggle</value><value type="htmlKeyword">show</value><value type="htmlKeyword">hide</value></choice></attribute></optional>
+      <optional><attribute name="type"><choice><value type="htmlKeyword">hidden</value><value type="htmlKeyword">text</value><value type="htmlKeyword">search</value><value type="htmlKeyword">tel</value><value type="htmlKeyword">url</value><value type="htmlKeyword">email</value><value type="htmlKeyword">password</value><value type="htmlKeyword">date</value><value type="htmlKeyword">month</value><value type="htmlKeyword">week</value><value type="htmlKeyword">time</value><value type="htmlKeyword">datetime-local</value><value type="htmlKeyword">number</value><value type="htmlKeyword">range</value><value type="htmlKeyword">color</value><value type="htmlKeyword">checkbox</value><value type="htmlKeyword">radio</value><value type="htmlKeyword">file</value><value type="htmlKeyword">submit</value><value type="htmlKeyword">image</value><value type="htmlKeyword">reset</value><value type="htmlKeyword">button</value></choice></attribute></optional>
+      <optional><attribute name="name"><data type="htmlFormControlName"/></attribute></optional>
       <optional><attribute name="value"><data type="string"/></attribute></optional>
       <optional><attribute name="list"><data type="string"/></attribute></optional>
       <optional><attribute name="form"><data type="string"/></attribute></optional>
-      <optional><attribute name="disabled"><data type="token"/></attribute></optional>
+      <optional><attribute name="disabled"><choice><value type="htmlKeyword">disabled</value><value type="htmlKeyword"></value></choice></attribute></optional>
       <optional><attribute name="placeholder"><data type="string"/></attribute></optional>
-      <optional><attribute name="checked"><data type="token"/></attribute></optional>
-      <optional><attribute name="required"><data type="token"/></attribute></optional>
+      <optional><attribute name="checked"><choice><value type="htmlKeyword">checked</value><value type="htmlKeyword"></value></choice></attribute></optional>
+      <optional><attribute name="required"><choice><value type="htmlKeyword">required</value><value type="htmlKeyword"></value></choice></attribute></optional>
       <optional><attribute name="min"><data type="string"/></attribute></optional>
       <optional><attribute name="max"><data type="string"/></attribute></optional>
-      <optional><attribute name="step"><data type="string"/></attribute></optional>
+      <optional><attribute name="step"><choice><value type="htmlKeyword">any</value><data type="htmlPositiveFloat"/></choice></attribute></optional>
       <optional><attribute name="pattern"><data type="string"/></attribute></optional>
-      <optional><attribute name="multiple"><data type="token"/></attribute></optional>
+      <optional><attribute name="multiple"><choice><value type="htmlKeyword">multiple</value><value type="htmlKeyword"></value></choice></attribute></optional>
       <optional><attribute name="accept"><data type="string"/></attribute></optional>
       <optional><attribute name="autocomplete"><data type="string"/></attribute></optional>
-      <optional><attribute name="size"><data type="string"/></attribute></optional>
-      <optional><attribute name="maxlength"><data type="string"/></attribute></optional>
-      <optional><attribute name="minlength"><data type="string"/></attribute></optional>
-      <optional><attribute name="readonly"><data type="token"/></attribute></optional>
+      <optional><attribute name="size"><data type="htmlPositiveInteger"/></attribute></optional>
+      <optional><attribute name="maxlength"><data type="htmlNonNegativeInteger"/></attribute></optional>
+      <optional><attribute name="minlength"><data type="htmlNonNegativeInteger"/></attribute></optional>
+      <optional><attribute name="readonly"><choice><value type="htmlKeyword">readonly</value><value type="htmlKeyword"></value></choice></attribute></optional>
       <optional><attribute name="src"><data type="anyURI"/></attribute></optional>
       <optional><attribute name="alt"><data type="string"/></attribute></optional>
-      <optional><attribute name="dirname"><data type="string"/></attribute></optional>
-      <optional><attribute name="capture"><data type="token"/></attribute></optional>
-      <optional><attribute name="height"><data type="string"/></attribute></optional>
-      <optional><attribute name="width"><data type="string"/></attribute></optional>
-      <optional><attribute name="formaction"><data type="anyURI"/></attribute></optional>
-      <optional><attribute name="formmethod"><data type="token"/></attribute></optional>
-      <optional><attribute name="formnovalidate"><data type="token"/></attribute></optional>
-      <optional><attribute name="formtarget"><data type="token"/></attribute></optional>
-      <optional><attribute name="formenctype"><data type="token"/></attribute></optional>
+      <optional><attribute name="dirname"><data type="nonEmptyString"/></attribute></optional>
+      <optional><attribute name="capture"><choice><value type="htmlKeyword">user</value><value type="htmlKeyword">environment</value></choice></attribute></optional>
+      <optional><attribute name="height"><data type="htmlNonNegativeInteger"/></attribute></optional>
+      <optional><attribute name="width"><data type="htmlNonNegativeInteger"/></attribute></optional>
+      <optional><attribute name="formaction"><data type="htmlNonEmptyUrl"/></attribute></optional>
+      <optional><attribute name="formmethod"><choice><value type="htmlKeyword">get</value><value type="htmlKeyword">post</value><value type="htmlKeyword">dialog</value></choice></attribute></optional>
+      <optional><attribute name="formnovalidate"><choice><value type="htmlKeyword">formnovalidate</value><value type="htmlKeyword"></value></choice></attribute></optional>
+      <optional><attribute name="formtarget"><data type="htmlTarget"/></attribute></optional>
+      <optional><attribute name="formenctype"><choice><value type="htmlKeyword">application/x-www-form-urlencoded</value><value type="htmlKeyword">multipart/form-data</value><value type="htmlKeyword">text/plain</value></choice></attribute></optional>
     </element>
   </define>
 

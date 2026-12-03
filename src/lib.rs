@@ -30,6 +30,7 @@ pub mod envelope;
 pub mod explain;
 pub mod filename;
 pub mod foreign;
+pub(crate) mod forms;
 pub mod htm;
 pub mod ids;
 pub mod image;
