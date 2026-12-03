@@ -8,6 +8,30 @@ epubveri is pre-1.0, so breaking changes land as minor-version bumps
 (`0.x.0`), per [Cargo's SemVer compatibility
 rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **A link with a malformed host or port is RSC-020,** as in epubcheck. These
+  passed as valid, in EPUB 2 and EPUB 3:
+  - a port that is not a number, or is above 65535: `http://example.org:example.org/a`,
+    `http://example.org:99999/`;
+  - nothing between two dots: `http://example..org/`, `http://.example/`;
+  - a port without a host, a malformed IPv6 address, a second `@`, a host over
+    253 bytes, and encoded characters a host may not have, such as `%3A`.
+
+  The host is also checked in `ftp:`, `ws:` and `wss:` URLs.
+  Found by [epub-test-books](https://github.com/veripublica/epub-test-books) and
+  in [#153](https://github.com/veripublica/epubveri/issues/153).
+- **A long host name in another script is no longer RSC-020.** The limit is 63
+  bytes for each part between dots, as DNS holds it. epubveri counted UTF-8 bytes,
+  so a Cyrillic name of 32 letters was reported.
+
+### Changed
+
+- **RSC-020 says what is wrong with an absolute URL,** for example "its port is
+  not a number from 0 to 65535". The rule keys and `params` are the same.
+
 ## [0.54.0] - 2026-12-03
 
 ### Fixed

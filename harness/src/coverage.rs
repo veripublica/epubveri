@@ -305,10 +305,10 @@ const ANN: &[Ann] = &[
          oracle and the function agree on all 82,400 distinct URLs of the 474-book \
          shelf (2026-09-25). It runs at every reference site: manifest, NCX, guide, \
          content documents (relative, absolute and `data:`), SVG and CSS `url()`. \
-         **What stays partial is the host**: `has_syntax_error` matches galimatias \
-         on spaces, `@`, `\\\\`, empty hosts and label length, but not on a \
-         non-numeric port, an unmatched `[`, or a `%` in a host - three shapes the \
-         shelf has never carried. And epubcheck parses the navigation document \
+         **The host and port** are `host.rs`, which follows the URL Standard and \
+         gives epubcheck's answer on 49 of 49 shapes probed in both versions \
+         (2026-12-03). It differs on an encoded control character and on `\u{df}`, \
+         where the URL Standard is followed. And epubcheck parses the navigation document \
          twice, so a bad URL there is counted twice there and once here."),
     ("RSC-010", None,
         "Three of epubcheck's four cells. It runs RSC-010 from two places in \

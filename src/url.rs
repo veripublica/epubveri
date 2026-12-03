@@ -577,132 +577,44 @@ pub(crate) fn is_absolute(href: &str) -> bool {
     scheme(trim_url(href)).is_some()
 }
 
-/// RSC-020: the URL doesn't conform to basic URL syntax. The "must have
-/// `//` after the scheme" rule covers the special schemes, and the "host must
-/// be sane" rules http/https only (the ones measured) - other schemes (`mailto:`, `data:`, `tel:`, `urn:`)
-/// are legitimately non-hierarchical and never have `//` at all, so
-/// applying that rule to them uniformly would be a real false positive
-/// (confirmed via `a-href-valid.xhtml`'s `mailto:` link).
+/// RSC-020: the URL's scheme lacks its `//`, or its host or port is malformed
+/// ([`crate::host`]). Asked of the special schemes only: `mailto:`, `data:`,
+/// `tel:` and `urn:` never have a `//` (`a-href-valid.xhtml` has a `mailto:`
+/// link). A scheme-relative `//host/...` takes the scheme of the container's
+/// URL, so its host is judged as an https URL's.
+///
+/// The URL is trimmed first, as the URL parser does: in `http://example.com `
+/// the space would otherwise be part of the host. Three books of a 2,798-book
+/// library had one, and were wrongly reported.
 pub(crate) fn has_syntax_error(href: &str) -> bool {
-    // **Trim first, because leading and trailing whitespace is stripped by
-    // the URL parser before anything else looks at the URL** — the rule this
-    // module already states for the interior-space check below, applied one
-    // step earlier so the host check cannot see it either.
-    //
-    // Without it a trailing space fell *inside the host* whenever the URL had
-    // no path: `http://example.com ` has no `/`, `?` or `#` to split on, so
-    // the host came out as `example.com ` and the space denylist rejected it,
-    // while `http://example.com/ ` was clean. epubcheck accepts both.
-    // Reported from a 2,798-book Apple Books library run against 5.3.0, where
-    // it was the only finding of ours the reporter could call wrong: three
-    // books, one of them flipped to invalid by it alone.
+    authority_error(href).is_some()
+}
+
+/// [`has_syntax_error`], saying what is wrong.
+fn authority_error(href: &str) -> Option<UnitError> {
     let href = trim_url(href);
-    // A scheme-relative `//host/…` resolves against the container's URL and
-    // takes its scheme, so its host is judged as an https URL's would be:
-    // `//` and `///x.html` (no host) are RSC-020 to epubcheck, and were
-    // silently accepted once `//` stopped being read as a container path.
-    if crate::opf::is_scheme_relative(href) {
-        return has_syntax_error(&format!("https:{href}"));
-    }
-    let Some((scheme, rest)) = href.split_once(':') else {
-        return false;
+    let (special, rest) = if crate::opf::is_scheme_relative(href) {
+        (true, href)
+    } else {
+        let (scheme, rest) = href.split_once(':')?;
+        let special = ["http", "https", "ftp", "ws", "wss"]
+            .iter()
+            .any(|s| scheme.eq_ignore_ascii_case(s));
+        (special, rest)
     };
-    // The other special schemes owe the two slashes too (measured against
-    // 5.4.0, `ftp:/x` and `wss:x` are RSC-020). The host rules below were only
-    // ever measured on http and https, so they stay there.
-    if ["ftp", "ws", "wss"]
-        .iter()
-        .any(|s| scheme.eq_ignore_ascii_case(s))
-    {
-        return !rest.starts_with("//");
+    if !special {
+        return None;
     }
-    if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
-        return false;
-    }
-    if !rest.starts_with("//") {
-        return true;
-    }
-    let after_slashes = &rest[2..];
-    let host = after_slashes
-        .split(['/', '?', '#'])
-        .next()
-        .unwrap_or(after_slashes);
-    let host = host.rsplit_once('@').map_or(host, |(_, h)| h);
-    // Percent-decode *after* stripping userinfo, never before: `%40` decodes
-    // to `@`, and decoding first would let the userinfo strip eat the host
-    // and hide the very error being looked for.
-    //
-    // epubcheck (galimatias, following WHATWG) decodes the host and then
-    // applies the forbidden-domain code points, so `http://a%40b.com` is an
-    // error and `http://ex%C3%BCample.com` - which decodes to a real IDN
-    // label - is not. Ours allowed `%` outright, on the reasoning that
-    // percent-encoded octets are legitimate; they are, but only when what
-    // they decode to is. Measured one URL per shape against 5.3.0: `%40` and
-    // `%20` are RSC-020, `%C3%BC` and a real `user@` are clean.
-    let host = percent_decode_lossy(host);
-    let host = host.as_str();
-    // An empty host for a special scheme: `http://` and `http:///x` both
-    // parse to no authority at all, which epubcheck reports as
-    // "Invalid host: empty host". A real book carries two.
-    if host.is_empty() {
-        return true;
-    }
-    // **A denylist of what epubcheck actually rejects, not an allowlist of
-    // what looks like a hostname.** This used to accept only
-    // alphanumerics plus `. - : [ ] % _` and call everything else a syntax
-    // error, which made us stricter than epubcheck on **seventeen** printable
-    // ASCII characters. Measured one URL per character against 5.3.0, all
-    // seventeen clean there and an error here:
-    //
-    //     , ! $ & ' ( ) * + ; = ~ ^ | { } `
-    //
-    // The comma is the one the corpus names. `url-host-unparseable-warning`
-    // carries `https://w,w.example.com` with the comment "Host contains an
-    // invalid character (see issue #1034)" — epubcheck's own fixture records
-    // that it *should* flag this and does not, and w3c/epubcheck#1034 is
-    // still open. Reporting it anyway is a restrictive divergence, which to
-    // anyone diffing the two tools is indistinguishable from a false
-    // positive; the project's rule sends those behind `--advisory`, and with
-    // a shelf population of zero there is nothing to send.
-    //
-    // What epubcheck *does* reject, same measurement: `\`, and — after the
-    // percent-decode above — `@` and a space (`%40`, `%20`). Those three are
-    // the whole list here.
-    //
-    // Known gaps, left as gaps deliberately (false negatives, which harm
-    // nobody who has them): a non-numeric port after `:`, and an unmatched
-    // `[`/`]`, both of which epubcheck reports. Closing them means modelling
-    // galimatias's port and IPv6 parsing, which is the inference this module
-    // already refuses to make: galimatias is not vendored, so its exact
-    // strictness can only be measured, not read.
-    if host.chars().any(|c| matches!(c, '\\' | '@' | ' ')) {
-        return true;
-    }
-    // RFC 1035 §2.3.4: a domain label is at most 63 octets. Measured at the
-    // boundary against epubcheck 5.3.0, one book each - 64 characters in a
-    // label is RSC-020 there and 63 is not.
-    //
-    // Added where the port and IPv6 gaps above are deliberately left open,
-    // and the difference is the reason: this is a closed rule with a number
-    // in it, readable from the RFC without modelling anything galimatias
-    // does. `host` is percent-decoded and userinfo-stripped by this point,
-    // and `len()` counts octets, which is what the RFC bounds.
-    if host.split('.').any(|label| label.len() > 63) {
-        return true;
-    }
-    // A space anywhere in an absolute URL, not only in the host. The comment
-    // above used to scope this to the host on the reasoning that the WHATWG
-    // parser normalizes a space in the path; it does, but epubcheck parses
-    // every URL a second time through galimatias with a strict handler that
-    // turns those recoverable warnings into errors - so a space in the path
-    // is an error there, and one real book carries twenty of them
-    // ("http://www.ted.com/talks/richard_branson_s_life_at_30_000 _feet.html").
-    // Measured against 5.3.0 one URL per book.
-    // *Interior* space only: leading and trailing whitespace is stripped by
-    // the URL parser and is valid, which the corpus says outright - the
-    // fixture is called `content-model-a-with-leading-trailing-spaces-valid`
-    // and it caught this the moment the rule was written without the trim.
-    trim_url(href).contains(' ')
+    let Some(after) = rest.strip_prefix("//") else {
+        return Some(UnitError::Slashes);
+    };
+    let authority = after.split(['/', '?', '#']).next().unwrap_or(after);
+    crate::host::authority_error(authority)
+        // A space anywhere in an absolute URL, not only in the host. One real
+        // book carries twenty, all in paths. *Interior* space only: a space at
+        // either end is stripped by the URL parser and is valid, as the
+        // corpus's `content-model-a-with-leading-trailing-spaces-valid` says.
+        .or_else(|| href.contains(' ').then_some(UnitError::Space))
 }
 
 /// Percent-decode a host for validation. Invalid escapes (`%zz`, a trailing
@@ -710,7 +622,7 @@ pub(crate) fn has_syntax_error(href: &str) -> bool {
 /// what the URL parser would see, and a byte sequence that is not valid UTF-8
 /// after decoding is replaced rather than discarded, so nothing silently
 /// disappears from the string being checked.
-fn percent_decode_lossy(host: &str) -> String {
+pub(crate) fn percent_decode_lossy(host: &str) -> String {
     if !host.contains('%') {
         return host.to_string();
     }
@@ -802,9 +714,8 @@ pub(crate) fn is_insecure_remote(href: &str) -> bool {
 /// wrapping), so a space is never an error in one. Non-ASCII letters are
 /// legal: `çağ.xhtml` is clean.
 ///
-/// **The host is skipped on purpose.** `^`, `|`, `{` and friends are legal in
-/// a host there, which is the measured half of [`has_syntax_error`]; that
-/// function owns the authority and this one owns the rest.
+/// The host and port have rules of their own ([`crate::host`]) and are asked
+/// last: `^`, `|`, `{` and friends are legal in a host there.
 pub(crate) fn unit_error(href: &str) -> Option<UnitError> {
     let t = href.trim_matches([' ', '\t', '\n', '\r', '\x0c']);
     let is_data = scheme(t).is_some_and(|s| s.eq_ignore_ascii_case("data"));
@@ -861,10 +772,12 @@ pub(crate) fn unit_error(href: &str) -> Option<UnitError> {
             return bad;
         }
     }
-    (is_absolute(t) && has_syntax_error(t)).then_some(UnitError::Authority)
+    (is_absolute(t) || crate::opf::is_scheme_relative(t))
+        .then(|| authority_error(t))
+        .flatten()
 }
 
-fn is_noncharacter(c: char) -> bool {
+pub(crate) fn is_noncharacter(c: char) -> bool {
     let n = c as u32;
     (0xFDD0..=0xFDEF).contains(&n) || (n & 0xFFFE) == 0xFFFE
 }
@@ -879,9 +792,16 @@ pub(crate) enum UnitError {
     Control(char),
     /// A character galimatias does not allow in a URL.
     Illegal(char),
-    /// A special scheme without its two slashes, or a host the strict parse
-    /// rejects ([`has_syntax_error`]).
-    Authority,
+    /// A special scheme without its two slashes.
+    Slashes,
+    /// A character the host may not have, or a malformed IPv6 address.
+    Host,
+    /// No host, or nothing between two of its dots.
+    EmptyLabel,
+    /// A label over 63 bytes or a host over 253, as DNS holds them.
+    LongHost,
+    /// Not a number, or above 65535.
+    Port,
 }
 
 impl UnitError {
@@ -889,7 +809,13 @@ impl UnitError {
     pub(crate) fn describe(self) -> String {
         match self {
             UnitError::Space => "it contains an unencoded space".to_string(),
-            UnitError::Authority => "its scheme or host is malformed".to_string(),
+            UnitError::Slashes => "its scheme is not followed by \"//\"".to_string(),
+            UnitError::Host => "its host is malformed".to_string(),
+            UnitError::EmptyLabel => "its host, or a part of it between dots, is empty".to_string(),
+            UnitError::LongHost => {
+                "its host, or a part of it between dots, is too long".to_string()
+            }
+            UnitError::Port => "its port is not a number from 0 to 65535".to_string(),
             UnitError::Backslash => "it contains a backslash".to_string(),
             UnitError::BadPercent => {
                 "a \"%\" is not followed by two hexadecimal digits".to_string()
@@ -943,7 +869,7 @@ mod tests {
             "wss:x",
             " https:/x",
         ] {
-            assert_eq!(unit_error(bad), Some(UnitError::Authority), "{bad}");
+            assert_eq!(unit_error(bad), Some(UnitError::Slashes), "{bad}");
         }
         for fine in [
             "https://x.org/",
@@ -1032,8 +958,8 @@ mod tests {
         // Scoped to the host: the same escape in the path is ordinary.
         assert!(!has_syntax_error("http://example.com/a%40b"));
         assert!(!has_syntax_error("http://example.com/x"));
-        // A malformed escape is left alone rather than guessed at.
-        assert!(!has_syntax_error("http://exa%zzmple.com/x"));
+        // A malformed escape leaves a `%`, which a domain may not have.
+        assert!(has_syntax_error("http://exa%zzmple.com/x"));
     }
 
     /// The trailing-space case the host check used to swallow: with no path
@@ -1193,6 +1119,25 @@ mod tests {
                 assert_eq!(unit_error(&url).is_some(), expected, "{url:?}");
             }
         }
+    }
+
+    /// The host is asked of every special scheme and of `//host`, and of no
+    /// other scheme (`foo://example..org` passes in epubcheck too).
+    #[test]
+    fn the_host_is_judged_in_every_special_scheme() {
+        for scheme in ["http:", "HTTPS:", "ftp:", "ws:", "wss:", ""] {
+            for (rest, what) in [
+                ("//example.org:80/a", None),
+                ("//example..org/a", Some(UnitError::EmptyLabel)),
+                ("//example.org:x", Some(UnitError::Port)),
+                ("//example.org:99999?q", Some(UnitError::Port)),
+                ("///x", Some(UnitError::EmptyLabel)),
+            ] {
+                let url = format!("{scheme}{rest}");
+                assert_eq!(unit_error(&url), what, "{url}");
+            }
+        }
+        assert_eq!(unit_error("foo://example..org:x/a"), None);
     }
 
     #[test]

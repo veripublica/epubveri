@@ -33,6 +33,7 @@ pub mod explain;
 pub mod filename;
 pub mod foreign;
 pub(crate) mod forms;
+mod host;
 pub mod htm;
 pub mod ids;
 pub mod image;

@@ -736,20 +736,11 @@ pub(crate) fn is_external(href: &str) -> bool {
         || crate::url::scheme(href).is_some()
 }
 
-/// Whether epubcheck's strict parse rejects `v`: the host rules of
-/// [`crate::url::has_syntax_error`] for an absolute URL, and
-/// [`crate::url::unit_error`] everywhere else in it.
-fn is_malformed_url(v: &str) -> bool {
-    crate::url::unit_error(v).is_some()
-        || ((crate::url::is_absolute(v) || is_scheme_relative(v))
-            && crate::url::has_syntax_error(v))
-}
-
 /// RSC-020's message for a reference [`crate::url::unit_error`] rejects. The
 /// space case keeps the wording it has always had, since it is by far the
 /// commonest on real books and a report should not move without a reason;
 /// every other case says what is wrong.
-fn relative_url_message(v: &str, err: crate::url::UnitError) -> String {
+fn malformed_url_message(v: &str, err: crate::url::UnitError) -> String {
     match err {
         crate::url::UnitError::Space => format!("URL '{v}' is not conforming"),
         other => format!("URL '{v}' is not conforming: {}", other.describe()),
@@ -10994,12 +10985,11 @@ fn check_text(
                     continue;
                 };
                 if crate::url::is_absolute(href) || is_scheme_relative(href) {
-                    if crate::url::has_syntax_error(href) || crate::url::unit_error(href).is_some()
-                    {
+                    if let Some(err) = crate::url::unit_error(href) {
                         report.push_node(
                             RSC_020,
                             Severity::Error,
-                            format!("URL '{href}' is not conforming"),
+                            malformed_url_message(href, err),
                             path.clone(),
                             a,
                             "opf.content_document.malformed_absolute_url",
@@ -11829,7 +11819,7 @@ fn check_text(
                         report.push_node(
                             RSC_020,
                             Severity::Error,
-                            relative_url_message(v, err),
+                            malformed_url_message(v, err),
                             path.clone(),
                             node,
                             "opf.content_document.malformed_relative_url",
@@ -12194,11 +12184,13 @@ fn check_text(
                         // walk's (with `has_syntax_error`); everything else -
                         // `img src`, `area href`, `object data` - is asked
                         // here, where it used to be skipped unasked.
-                        if !(tag == "a" && attr == "href") && is_malformed_url(v) {
+                        if !(tag == "a" && attr == "href")
+                            && let Some(err) = crate::url::unit_error(v)
+                        {
                             report.push_node(
                                 RSC_020,
                                 Severity::Error,
-                                format!("URL '{v}' is not conforming"),
+                                malformed_url_message(v, err),
                                 path.clone(),
                                 node,
                                 "opf.content_document.malformed_absolute_url",
@@ -12298,7 +12290,7 @@ fn check_text(
                         report.push_node(
                             RSC_020,
                             Severity::Error,
-                            relative_url_message(v, err),
+                            malformed_url_message(v, err),
                             path.clone(),
                             node,
                             "opf.content_document.malformed_relative_url",
@@ -14044,21 +14036,15 @@ fn check_text(
                 report.push_full(
                     RSC_020,
                     Severity::Error,
-                    relative_url_message(&u, err),
+                    malformed_url_message(&u, err),
                     path.clone(),
                     at(),
-                    "css.url.malformed_relative_url",
-                    vec![u.clone()],
-                );
-            } else if is_malformed_url(&u) {
-                // An absolute `url()` whose host epubcheck rejects.
-                report.push_full(
-                    RSC_020,
-                    Severity::Error,
-                    format!("URL '{u}' is not conforming"),
-                    path.clone(),
-                    at(),
-                    "css.url.malformed_absolute_url",
+                    // `//host/...` is the one form that has the first key.
+                    if is_scheme_relative(&u) {
+                        "css.url.malformed_absolute_url"
+                    } else {
+                        "css.url.malformed_relative_url"
+                    },
                     vec![u.clone()],
                 );
             }

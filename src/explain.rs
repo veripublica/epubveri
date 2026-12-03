@@ -355,7 +355,8 @@ pub const EXPLANATIONS: &[Explanation] = &[
         title: "An address is not written as a URL",
         why: "Some characters may not stand as they are in a URL. The usual one is the space, which is \
               written %20. Many programs repair such an address without a word, and not all in the \
-              same way.",
+              same way. The name of a web site has rules of its own: there is something between every \
+              two dots, and a port after it is a number up to 65535.",
         clauses: &[
             Clause {
                 spec: EPUB33,

@@ -218,9 +218,8 @@ a theoretical one.
 - **`ncx.rs`** — the EPUB 2 NCX (legacy table-of-contents) format.
 - **`layout.rs`** — fixed-layout-specific checks: the `<meta
   name="viewport">` mini-grammar and the SVG `viewBox` requirement.
-- **`url.rs`** — a small hand-written absolute-URL syntax validator
-  (scheme/host/character-set rules), scoped to exactly what the real
-  test corpus exercises rather than a full URL-spec implementation.
+- **`url.rs`** — a small hand-written URL syntax validator (schemes and
+  characters). **`host.rs`** has the rules for the host and port.
 - **`css.rs`** — CSS checks, built on the sibling `styloria` crate:
   its parser, its decoder (a stylesheet's bytes become text in CSS
   Syntax 3's order: byte order mark, `@charset`, then UTF-8), its

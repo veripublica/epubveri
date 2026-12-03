@@ -167,6 +167,10 @@ Each line is a place where epubveri follows the specification and epubcheck
   Normalization Form C (NFC) be used". The text and attribute values of XHTML, SVG
   and the package document are read as written, so `e&#x301;` passes; comments, CSS
   and the NCX are not read. One finding per file. epubcheck 5.4.0 has no check.
+- **RSC-020 on a host with an encoded control character** (`http://a%01b.org/`).
+  URL Standard § 3.1 forbids it in a domain; epubcheck 5.4.0 reports only a null,
+  a tab and a line break. The length of a label with `ß` is counted with the `ß`
+  (§ 3.3, "Transitional_Processing set to false"); epubcheck counts `ss`.
 - **EPUB 3: a CSS parse error is CSS-008 at usage.** EPUB 3.3 `sec-css-req`
   asks for no `direction`, no `unicode-bidi` and UTF-8 or UTF-16, and nothing
   about parsing, so a sheet CSS Syntax recovers from passes. A nested style
@@ -303,8 +307,10 @@ Each line is a place where epubveri follows the specification and epubcheck
   content, will never be implemented. That is the one gap in
   `docs/COVERAGE.md`.
 - **It adds no OEBPS 1.2 support** beyond what exists.
-- **It does not reproduce host parsing in RSC-020,** which depends on epubcheck's
-  URL library, galimatias.
+- **It does not check every rule for a host in RSC-020.** A label with a
+  character other than letters, digits and hyphens (`a_b.example.com`) and a
+  host such as `1.2.3.999` pass, as in epubcheck. The URL Standard allows
+  neither.
 - **It reads no network and no other file.** Any such access is a security
   defect (`SECURITY.md`).
 - **It has no EPUB 3.x version gate.** Every EPUB 3 book declares
