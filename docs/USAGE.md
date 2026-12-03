@@ -240,6 +240,19 @@ Reading a line from left to right:
 
 The last line is the summary and verdict: **VALID** or **INVALID**.
 
+### Why is this an error?
+
+Every line has a code, such as `RSC-007`. For the most common ones you can ask
+why the rule exists and what usually repairs it:
+
+```sh
+epubveri --explain RSC-007
+```
+
+It quotes the sentence of the EPUB specification the rule comes from and gives
+its link. Ten rules are explained so far. For the others it says which ones
+there are.
+
 ### How serious is it? The five levels
 
 epubveri uses the same five levels epubcheck does. Two of them decide the

@@ -27,6 +27,7 @@ pub mod dict;
 pub mod edupub;
 pub mod encoding;
 pub mod envelope;
+pub mod explain;
 pub mod filename;
 pub mod foreign;
 pub mod htm;

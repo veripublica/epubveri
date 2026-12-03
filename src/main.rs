@@ -104,12 +104,18 @@ OPTIONS:
                                      bold.
                            Off by default; neither ever affects the verdict or
                            the exit code.
+        --explain <RULE>   Say why a rule exists, which clause it comes from and
+                           what usually repairs it, then exit 0. RULE is a
+                           message id (RSC-007) or a rule key from --format
+                           json. Stands alone: no -i, no other option. The
+                           most common rules are explained so far.
     -V, --version          Print epubveri <version> to stdout and exit 0.
     -h, --help             Print this help to stdout and exit 0.
 
 EXAMPLES:
     epubveri -i book.epub               # validate one book
     epubveri -i a.epub -i b.epub        # validate several; the exit code aggregates
+    epubveri --explain RSC-007          # why is this an error?
     epubveri --format json -i book.epub # emit the machine envelope on stdout
 
 EXIT CODES:
@@ -150,6 +156,8 @@ enum Cli {
     Help,
     /// `-V`/`--version` was requested.
     Version,
+    /// `--explain`: print these and stop.
+    Explain(Vec<&'static epubveri::explain::Explanation>),
     /// The invocation was malformed; the string is the short problem message
     /// (without the `error:` prefix or the `--help` pointer main adds).
     Usage(String),
@@ -169,6 +177,7 @@ fn parse(args: &[String]) -> Cli {
     let mut profile: Option<String> = None;
     let mut epub_version: Option<String> = None;
     let mut sort: Option<String> = None;
+    let mut explain: Option<String> = None;
     let mut advisory = false;
     let mut usage = false;
     let mut help = false;
@@ -206,7 +215,7 @@ fn parse(args: &[String]) -> Cli {
                 "version" => version = true,
                 "advisory" => advisory = true,
                 "usage" => usage = true,
-                "input" | "format" | "profile" | "epub-version" | "sort" => {
+                "input" | "format" | "profile" | "epub-version" | "sort" | "explain" => {
                     let value = match attached {
                         Some(v) => v,
                         None => {
@@ -224,6 +233,7 @@ fn parse(args: &[String]) -> Cli {
                         "input" => inputs.push(value),
                         "format" => set_single!(format, "--format", value),
                         "sort" => set_single!(sort, "--sort", value),
+                        "explain" => set_single!(explain, "--explain", value),
                         "profile" => set_single!(profile, "--profile", value),
                         "epub-version" => match normalize_epub_version(&value) {
                             Some(v) => set_single!(epub_version, "--epub-version", v),
@@ -322,6 +332,34 @@ fn parse(args: &[String]) -> Cli {
         );
     }
 
+    let mut explanations = Vec::new();
+    if let Some(rule) = &explain {
+        explanations = epubveri::explain::explain(rule);
+        if explanations.is_empty() {
+            let mut ids: Vec<&str> = epubveri::explain::EXPLANATIONS
+                .iter()
+                .map(|e| e.id)
+                .collect();
+            ids.dedup();
+            fail!(
+                "no explanation for '{rule}'; explained so far: {}",
+                ids.join(", ")
+            );
+        }
+        // It reads no book, so an option that shapes a report has nothing to
+        // act on. Saying so beats ignoring it.
+        if !inputs.is_empty()
+            || format.is_some()
+            || profile.is_some()
+            || epub_version.is_some()
+            || sort.is_some()
+            || advisory
+            || usage
+        {
+            fail!("--explain stands alone; remove the other options");
+        }
+    }
+
     // Precedence: help short-circuits even a malformed line; a usage error
     // outranks a version request; version outranks a run; a run needs an input.
     if help {
@@ -332,6 +370,9 @@ fn parse(args: &[String]) -> Cli {
     }
     if version {
         return Cli::Version;
+    }
+    if explain.is_some() {
+        return Cli::Explain(explanations);
     }
     if inputs.is_empty() {
         return Cli::Usage("missing required -i".to_string());
@@ -356,6 +397,18 @@ fn main() -> ExitCode {
         }
         Cli::Version => {
             println!("epubveri {}", epubveri::VERSION);
+            ExitCode::SUCCESS
+        }
+        Cli::Explain(list) => {
+            for (i, e) in list.iter().enumerate() {
+                if i > 0 {
+                    println!("{}\n", "-".repeat(78));
+                }
+                print!("{e}");
+                if i + 1 < list.len() {
+                    println!();
+                }
+            }
             ExitCode::SUCCESS
         }
         Cli::Usage(msg) => {
@@ -645,6 +698,24 @@ mod tests {
     /// that changed, so the fixture below is deliberately **not** in file-name
     /// order: `b.xhtml` precedes `a.xhtml`, and a comparator that re-derived
     /// the order would put them the other way round.
+    #[test]
+    fn explain_stands_alone_and_refuses_what_it_does_not_know() {
+        let p = |a: &[&str]| parse(&a.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert!(matches!(p(&["--explain", "RSC-007"]), Cli::Explain(v) if v.len() == 1));
+        assert!(matches!(p(&["--explain=rsc-005"]), Cli::Explain(v) if v.len() > 1));
+        for bad in [
+            &["--explain"][..],
+            &["--explain", "XYZ-1"],
+            &["--explain", "RSC-007", "-i", "a.epub"],
+            &["--explain", "RSC-007", "--format", "json"],
+            &["--explain", "RSC-007", "--explain", "RSC-012"],
+        ] {
+            assert!(matches!(p(bad), Cli::Usage(_)), "{bad:?}");
+        }
+        assert_eq!(p(&["--explain", "RSC-007", "-h"]), Cli::Help);
+        assert_eq!(p(&["--explain", "RSC-007", "-V"]), Cli::Version);
+    }
+
     #[test]
     fn severity_sort_groups_by_rank_and_keeps_document_order_inside_each_group() {
         use epubveri::report::{Position, Report, Severity};

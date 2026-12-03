@@ -21,6 +21,15 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 - **RSC-006, RSC-008, RSC-013, RSC-020, RSC-032 and RSC-033 on a `url()` in a
   style sheet now give a line and column.** They gave only the file.
 
+### Added
+
+- **`epubveri --explain RSC-007`** says why a rule exists, quotes the clause it
+  comes from with a link, and says what usually repairs it. It takes a message
+  id or a `rule` key and reads no book. Ten rules are explained so far, under
+  NCX-001, OPF-014, OPF-030, PKG-010, RSC-005 (three), RSC-007, RSC-012 and
+  RSC-020. Where no clause states a rule, the text says so. In the library it
+  is `epubveri::explain::explain`.
+
 ### Changed
 
 - **Messages say more.** Only the `message` text changes: ids, severities,

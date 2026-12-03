@@ -292,6 +292,7 @@ Positional paths are not accepted.
 | `--sort severity\|document` | Order of the human report only; `severity` is the default. Machine formats are always in document order. |
 | `-u`, `--usage` | Include usage-severity findings. Decides what every format contains, and the JSON `summary` describes the output. |
 | `--advisory` | Also emit `ADV-*`. They print with or without `-u`. |
+| `--explain <RULE>` | Say why a rule exists, with its clause and the usual repair. RULE is a message id or a `rule` key. Reads no book and takes no other option; an id with no explanation yet is exit 2. |
 | `-V`, `--version` | Print the version and exit 0. |
 | `-h`, `--help` | Print help and exit 0. |
 
