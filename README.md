@@ -14,7 +14,7 @@ Then point it at a book:
 
 ```
 $ epubveri -i book.epub
-ERROR RSC-007: reference to a resource missing from the publication: 'cover.jpg' [OEBPS/ch1.xhtml:6:4]
+ERROR RSC-007: 'cover.jpg' points to 'OEBPS/cover.jpg', which is not in the publication [OEBPS/ch1.xhtml:6:4]
 — 1 error(s), 0 warning(s): INVALID
 ```
 

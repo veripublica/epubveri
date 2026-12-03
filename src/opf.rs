@@ -233,6 +233,17 @@ fn parent_dir(path: &str) -> String {
     }
 }
 
+/// RSC-007's message: what was written and the container path it names, which
+/// is where the reader has to look. `what` introduces the reference ("guide
+/// reference ") or is empty. The path is left out when it adds nothing.
+pub(crate) fn missing_target(what: &str, href: &str, resolved: &str) -> String {
+    if resolved.is_empty() || resolved == href {
+        format!("{what}'{href}' is not in the publication")
+    } else {
+        format!("{what}'{href}' points to '{resolved}', which is not in the publication")
+    }
+}
+
 /// The container path a reference from the document at `doc_path` names.
 /// Like [`resolve`], except that a reference with an empty path and a query
 /// (`?x`, `?x#top`) is the document itself, as a fragment-only one is;
@@ -1248,7 +1259,8 @@ fn content_blame_suppressed(
     // negative, found while verifying the 2026-08-16 shelf
     // additions.
     if is_epub3
-        && let crate::rng::Blame::Attribute(_, a, crate::rng::AttributeFault::NotAllowed) = &blame
+        && let crate::rng::Blame::Attribute(_, a, crate::rng::AttributeFault::NotAllowed(_)) =
+            &blame
         && a.namespace().is_none()
         && crate::htm::is_data_attribute_name(a.name())
     {
@@ -4000,7 +4012,7 @@ fn check_guide_references(
                     report.push_node(
                         RSC_007,
                         Severity::Error,
-                        format!("guide reference '{href}' does not resolve to a real resource"),
+                        missing_target("guide reference ", href, &resolved),
                         opf_path,
                         r,
                         "opf.guide.reference_missing_resource",
@@ -4073,7 +4085,8 @@ fn check_guide_references(
                         RSC_032,
                         Severity::Error,
                         format!(
-                            "guide reference '{href}' targets a foreign resource with no fallback"
+                            "guide reference '{href}' {}",
+                            crate::foreign::no_fallback(mt)
                         ),
                         opf_path,
                         Position::of(r),
@@ -4319,7 +4332,7 @@ fn check_ncx_content_fragments(
             report.push_node(
                 RSC_007,
                 Severity::Error,
-                format!("NCX content src '{src}' does not resolve to a real resource"),
+                missing_target("NCX content src ", src, &resolved),
                 ncx_path,
                 n,
                 "opf.ncx.content_src_missing_resource",
@@ -8229,7 +8242,7 @@ fn check_text(
             report.push_node_attr(
                 RSC_007W,
                 Severity::Warning,
-                format!("link references a missing resource '{href}'"),
+                missing_target("link href ", href, &resolved_nfc),
                 opf_path,
                 link,
                 href_attr,
@@ -9572,7 +9585,7 @@ fn check_text(
                         ),
                         ResourceRef::Missing => (
                             RSC_007,
-                            format!("reference to a resource missing from the publication: '{v}'"),
+                            missing_target("", v, &resolved),
                             "opf.content_document.reference_missing_resource",
                         ),
                     };
@@ -9953,6 +9966,7 @@ fn check_text(
                 crate::htm::check_idref_resolution(&d, &path, report);
                 crate::htm::check_role_placement(&d, &path, report);
                 crate::htm::check_meta_attributes(&d, &path, report);
+                crate::htm::check_ruby_bases(&d, &path, report);
             }
         }
 
@@ -11358,9 +11372,7 @@ fn check_text(
                         ResourceRef::Missing => report.push_node_attr(
                             RSC_007,
                             Severity::Error,
-                            format!(
-                                "reference to a resource missing from the publication: '{url}'"
-                            ),
+                            missing_target("srcset candidate ", url, &resolved),
                             path.clone(),
                             n,
                             srcset_attr,
@@ -11828,9 +11840,7 @@ fn check_text(
                             report.push_node(
                                 RSC_007,
                                 Severity::Error,
-                                format!(
-                                    "reference to a resource missing from the publication: '{v}'"
-                                ),
+                                missing_target("", v, &key),
                                 path.clone(),
                                 node,
                                 "opf.content_document.reference_missing_resource",
@@ -12332,9 +12342,7 @@ fn check_text(
                             report.push_node(
                                 RSC_007,
                                 Severity::Error,
-                                format!(
-                                    "reference to a resource missing from the publication: '{v}'"
-                                ),
+                                missing_target("", v, &resolved),
                                 path.clone(),
                                 node,
                                 "opf.content_document.reference_missing_resource",
@@ -13981,7 +13989,13 @@ fn check_text(
                 .map(|s| s.node)
                 .collect();
         let mut css_has_remote = false;
-        for crate::css::CssUrl { url: u, nested } in crate::css::stylesheet_urls(&sheet) {
+        for crate::css::CssUrl {
+            url: u,
+            nested,
+            start,
+        } in crate::css::stylesheet_urls(&sheet)
+        {
+            let at = || Position::of_offset(&css_text, start);
             // Consumed resources, for OPF-097 - a font is "used" if any
             // stylesheet in the manifest asks for it, exactly as epubcheck
             // registers references from every CSS resource it checks.
@@ -14000,21 +14014,23 @@ fn check_text(
             // (probed 2026-08-21 and 2026-09-25). The rules are
             // `url::unit_error`'s, read off galimatias itself.
             if let Some(err) = crate::url::unit_error(&u) {
-                report.push_at_rule(
+                report.push_full(
                     RSC_020,
                     Severity::Error,
                     relative_url_message(&u, err),
                     path.clone(),
+                    at(),
                     "css.url.malformed_relative_url",
                     vec![u.clone()],
                 );
             } else if is_malformed_url(&u) {
                 // An absolute `url()` whose host epubcheck rejects.
-                report.push_at_rule(
+                report.push_full(
                     RSC_020,
                     Severity::Error,
                     format!("URL '{u}' is not conforming"),
                     path.clone(),
+                    at(),
                     "css.url.malformed_absolute_url",
                     vec![u.clone()],
                 );
@@ -14036,11 +14052,12 @@ fn check_text(
             if !is_external(&u) {
                 let bare = strip_url_fragment(&u);
                 if bare.contains('?') {
-                    report.push_at_rule(
+                    report.push_full(
                         RSC_033,
                         Severity::Error,
                         format!("URL '{u}' must not have a query string"),
                         path.clone(),
+                        at(),
                         "css.url.query_string",
                         vec![u.clone()],
                     );
@@ -14050,11 +14067,12 @@ fn check_text(
                     && u.contains('#')
                     && items_by_path.contains_key(target.as_str())
                 {
-                    report.push_at_rule(
+                    report.push_full(
                         RSC_013,
                         Severity::Usage,
                         format!("stylesheet reference '{u}' must not have a fragment identifier"),
                         path.clone(),
+                        at(),
                         "css.import.fragment_identifier",
                         vec![u.clone()],
                     );
@@ -14093,11 +14111,12 @@ fn check_text(
                     && !crate::cmt::is_core_media_type(mt)
                     && !crate::foreign::fallback_reaches_core(id, &items, &fallback_map)
                 {
-                    report.push_at_rule(
+                    report.push_full(
                         RSC_032,
                         Severity::Error,
-                        format!("URL '{u}' targets a foreign resource with no fallback"),
+                        format!("URL '{u}' {}", crate::foreign::no_fallback(mt)),
                         path.clone(),
+                        at(),
                         "css.url.foreign_resource_no_fallback",
                         vec![u.clone()],
                     );
@@ -14110,11 +14129,12 @@ fn check_text(
                 // the restriction question anyway, and reports both.
                 if is_remote_url(&u) || is_file_url(&u) {
                     let bare = strip_url_fragment(&u);
-                    report.push_at_rule(
+                    report.push_full(
                         RSC_006,
                         Severity::Error,
                         format!("remote resource '{bare}' is not allowed in this context"),
                         path.clone(),
+                        at(),
                         "opf.content_document.remote_resource_restricted_context",
                         vec![bare],
                     );
@@ -14130,11 +14150,12 @@ fn check_text(
             // A declared `file:` item is the manifest walk's to report.
             let declared_file = items.values().any(|(ip, _)| same_file_url(ip, &u));
             if is_file_url(&u) && !is_font_src && !declared_file {
-                report.push_at_rule(
+                report.push_full(
                     RSC_006,
                     Severity::Error,
                     format!("remote resource '{u}' is not allowed in this context"),
                     path.clone(),
+                    at(),
                     "opf.content_document.remote_resource_restricted_context",
                     vec![u.clone()],
                 );
@@ -14156,20 +14177,22 @@ fn check_text(
                 // content-document path applies through
                 // `restricted_remote_refs`. See the comment there.
                 if !is_epub3 || restricted {
-                    report.push_at_rule(
+                    report.push_full(
                         RSC_006,
                         Severity::Error,
                         format!("remote resource '{u}' is not allowed in this context"),
                         path.clone(),
+                        at(),
                         "opf.content_document.remote_resource_restricted_context",
                         vec![u.clone()],
                     );
                 } else if !remote_manifest.contains_key(&u) {
-                    report.push_at_rule(
+                    report.push_full(
                         RSC_008,
                         Severity::Error,
                         format!("remote resource '{u}' is not declared in the manifest"),
                         path.clone(),
+                        at(),
                         "opf.content_document.remote_resource_not_in_manifest",
                         vec![u.clone()],
                     );
@@ -14187,11 +14210,12 @@ fn check_text(
                 // someone to switch to https points at the wrong half of
                 // their problem. Probed both versions against 5.3.0.
                 if is_epub3 && !restricted && crate::url::is_insecure_remote(&u) {
-                    report.push_at_rule(
+                    report.push_full(
                         RSC_031,
                         Severity::Warning,
                         format!("remote resource '{u}' should use https"),
                         path.clone(),
+                        at(),
                         "opf.content_document.remote_resource_insecure_scheme",
                         vec![u],
                     );
@@ -15343,7 +15367,7 @@ fn check_dictionaries(
                 report.push_node(
                     RSC_007,
                     Severity::Error,
-                    format!("search-key-group href '{href}' does not resolve to a real resource"),
+                    missing_target("search-key-group href ", &href, &resolved),
                     path.as_str(),
                     d.root_element(),
                     "opf.dictionary.search_key_group_href_missing_resource",
@@ -15695,9 +15719,7 @@ fn check_dictionaries(
                         report.push_node_attr(
                             RSC_007W,
                             Severity::Warning,
-                            format!(
-                                "reference to a resource missing from the publication: '{href}'"
-                            ),
+                            missing_target("dictionary collection link ", href, &resolved),
                             opf_path,
                             link,
                             attr_no_ns_node(link, "href")
@@ -16394,10 +16416,7 @@ fn check_exempt_font_usage(
             report.push_full(
                 RSC_007,
                 Severity::Error,
-                format!(
-                    "reference to a resource missing from the publication: '{}'",
-                    u.node
-                ),
+                missing_target("", &u.node, &resolved),
                 path,
                 origin.position(css, u.span.start),
                 "css.font_face.missing_target",
@@ -18697,6 +18716,27 @@ mod tests {
             "{:?}",
             named.messages
         );
+    }
+
+    #[test]
+    fn a_missing_target_is_shown_with_the_path_it_names() {
+        for (what, href, path, want) in [
+            (
+                "",
+                "../S/x.css",
+                "OEBPS/S/x.css",
+                "'../S/x.css' points to 'OEBPS/S/x.css', which is not in the publication",
+            ),
+            ("", "x.css", "x.css", "'x.css' is not in the publication"),
+            (
+                "guide reference ",
+                "..",
+                "",
+                "guide reference '..' is not in the publication",
+            ),
+        ] {
+            assert_eq!(super::missing_target(what, href, path), want);
+        }
     }
 
     /// The package grammar is the only thing that reports a missing

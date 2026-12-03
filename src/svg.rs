@@ -350,7 +350,7 @@ pub(crate) fn check_resource_references(
         report.push_node(
             RSC_007,
             Severity::Error,
-            format!("references a missing resource '{v}'"),
+            crate::opf::missing_target("", v, &resolved),
             path,
             n,
             "svg.reference_missing_resource",
@@ -1813,7 +1813,10 @@ pub(crate) fn check_ids(svg_root: roxmltree::Node, path: &str, report: &mut Repo
                 report.push_node(
                     RSC_005,
                     Severity::Error,
-                    format!("value of attribute \"id\" is invalid: '{id}'"),
+                    format!(
+                        "value of attribute \"id\" is invalid: '{id}'; it must be {}",
+                        crate::xmlname::ncname_requirement(crate::xmlext::trim_xml_space(id))
+                    ),
                     path,
                     n,
                     "svg.ids.invalid_ncname",
@@ -5936,7 +5939,7 @@ mod tests {
             (format!("<div {X}><p>x</p></div>"), vec![]),
             (
                 format!("<p {X}>x <span href=\"#a\">s</span></p>"),
-                vec![r#"attribute "href" is not allowed here"#],
+                vec![r#"attribute "href" is not allowed on "span" in EPUB 3"#],
             ),
             (
                 format!("<li {X}>x</li>"),

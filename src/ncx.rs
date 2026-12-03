@@ -167,7 +167,10 @@ fn check_id_attributes(doc: &roxmltree::Document, ncx_path: &str, report: &mut R
                 report.push_node(
                     RSC_005,
                     Severity::Error,
-                    format!("value of attribute \"id\" is invalid: '{id}'"),
+                    format!(
+                        "value of attribute \"id\" is invalid: '{id}'; it must be {}",
+                        crate::xmlname::ncname_requirement(crate::xmlext::trim_xml_space(id))
+                    ),
                     ncx_path,
                     n,
                     "ncx.ids.invalid_ncname",
@@ -206,7 +209,10 @@ fn check_page_target_types(doc: &roxmltree::Document, ncx_path: &str, report: &m
             report.push_node(
                 RSC_005,
                 Severity::Error,
-                format!("value of attribute \"type\" is invalid: '{ty}'"),
+                format!(
+                    "value of attribute \"type\" is invalid: '{ty}'; \
+                     it must be \"front\", \"normal\" or \"special\""
+                ),
                 ncx_path,
                 n,
                 "ncx.page_target.invalid_type",
@@ -750,7 +756,7 @@ fn is_nav_point_content_model(blame: &crate::rng::Blame) -> bool {
         Blame::Element(n, ElementFault::IncompleteContent { .. }) => {
             n.tag_name().name() == "navPoint"
         }
-        Blame::Element(n, ElementFault::NotAllowed(_) | ElementFault::NotAllowedYet(_)) => {
+        Blame::Element(n, ElementFault::NotAllowed(..) | ElementFault::NotAllowedYet(_)) => {
             matches!(n.tag_name().name(), "navLabel" | "content")
                 && n.parent()
                     .is_some_and(|p| p.is_element() && p.tag_name().name() == "navPoint")

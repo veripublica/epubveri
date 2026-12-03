@@ -24,7 +24,7 @@ env:
   #
   # Bump this the way a dependency is bumped: raise it, let the run go green,
   # commit. It does not have to track the newest stable.
-  RUST_VERSION: "1.98.1"
+  RUST_VERSION: "1.100.1"
 
 jobs:
   check:

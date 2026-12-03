@@ -202,7 +202,7 @@ pub(crate) fn check(
             report.push_node(
                 RSC_007,
                 Severity::Error,
-                format!("references a missing resource '{textref}'"),
+                crate::opf::missing_target("", textref, &resolved_nfc),
                 smil_path,
                 n,
                 "smil.textref.missing_resource",
@@ -651,7 +651,7 @@ fn check_text(
         report.push_node(
             RSC_007,
             Severity::Error,
-            format!("references a missing resource '{src}'"),
+            crate::opf::missing_target("", src, &resolved_nfc),
             smil_path,
             node,
             "smil.text.missing_resource",
@@ -761,7 +761,7 @@ fn check_audio(
         report.push_node(
             RSC_007,
             Severity::Error,
-            format!("references a missing resource '{src}'"),
+            crate::opf::missing_target("", src, &resolved_nfc),
             smil_path,
             node,
             "smil.audio.missing_resource",

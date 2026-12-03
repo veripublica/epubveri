@@ -513,7 +513,7 @@ fn check_in(
                 (false, false) => {
                     push(
                         RSC_007,
-                        format!("references a missing resource '{url}'"),
+                        crate::opf::missing_target("", &url, &resolved),
                         "css.url.missing_resource",
                     );
                 }
@@ -2146,6 +2146,8 @@ pub(crate) struct CssUrl {
     /// `image-set()` can carry its own fallback, so "no fallback" would not
     /// be true of every nested url. Not CSS-002, which is epubcheck's rule.
     pub(crate) nested: bool,
+    /// Byte offset of the `url()` in the sheet, for the finding's position.
+    pub(crate) start: usize,
 }
 
 /// The spans of the outermost functions (other than `url()` and `src()`) and
@@ -2370,6 +2372,7 @@ pub(crate) fn stylesheet_urls(sheet: &Stylesheet) -> Vec<CssUrl> {
         .into_iter()
         .filter(|u| u.under != Under::Namespace)
         .map(|u| CssUrl {
+            start: u.url.span.start,
             url: u.url.node,
             nested: u.nested,
         })

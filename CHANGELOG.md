@@ -8,6 +8,42 @@ epubveri is pre-1.0, so breaking changes land as minor-version bumps
 (`0.x.0`), per [Cargo's SemVer compatibility
 rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **EPUB 3: a `ruby` must have the content HTML gives it** (4.5.10): each base
+  followed by its `rt`s, or by an `rp` and then `rt`, `rp` pairs. `<ruby>a</ruby>`
+  and text after the last `rt` are RSC-005, as in epubcheck.
+- **EPUB 3: a `ruby` inside the base of another must be the whole base, and hold
+  no `ruby` itself** (RSC-005, `htm.ruby.nested_in_base`). The same section of
+  HTML. epubcheck 5.4.0 does not check it.
+- **RSC-006, RSC-008, RSC-013, RSC-020, RSC-032 and RSC-033 on a `url()` in a
+  style sheet now give a line and column.** They gave only the file.
+
+### Changed
+
+- **Messages say more.** Only the `message` text changes: ids, severities,
+  `rule`, `params` and `violation_kind` are as before.
+  - **An element or attribute that this version of EPUB does not have is
+    named as such.** `attribute "start" is not allowed here` is now
+    `attribute "start" is not allowed on "ol" in EPUB 2`, and `<u>` in EPUB 2
+    is `element "u" is not allowed in EPUB 2`. "Not allowed here" stays where
+    another position would allow it.
+  - **An invalid attribute value says what it must be,** when every allowed
+    form can be named: `value of attribute "id" is invalid: "1a"; it must be
+    an XML name, which cannot begin with "1"`.
+  - **RSC-007 gives the path the reference names:** `'../Styles/x.css' points
+    to 'OEBPS/Styles/x.css', which is not in the publication`.
+  - **RSC-032, MED-003 and MED_007 no longer say "foreign resource"** but that
+    reading systems need not support the media type. RSC-032 on one resource
+    and MED-003 also name that type.
+  - **An element with nothing in it is "empty"**, not "incomplete": `element
+    "guide" is empty; it must contain "reference"`.
+- **Rust API:** `rng::AttributeFault` and `rng::ElementFault::NotAllowed` carry
+  the new facts, and `rng::Grammar` has an `edition`. `AttributeFault` is no
+  longer `Copy`.
+
 ## [0.53.0] - 2026-12-03
 
 Checks that were missing, so some books that passed now fail; an HTM-004 that

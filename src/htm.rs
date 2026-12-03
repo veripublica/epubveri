@@ -1687,6 +1687,50 @@ fn push_idrefs(
     );
 }
 
+/// HTML 4.5.10, what the base of a `ruby` may hold: "Phrasing content, but with
+/// no ruby elements and with no ruby element descendants", or "a single ruby
+/// element that itself has no ruby element descendants". An `rt` may hold any
+/// phrasing content, a `ruby` too. One finding per base, at its first `ruby`.
+/// The grammar answers for the sequence of bases and annotations; epubcheck
+/// 5.4.0 checks that and not this.
+pub(crate) fn check_ruby_bases(doc: &roxmltree::Document, path: &str, report: &mut Report) {
+    let is = |n: &roxmltree::Node, name: &str| {
+        n.is_element() && n.tag_name().name() == name && n.tag_name().namespace() == Some(XHTML_NS)
+    };
+    for ruby in doc.descendants().filter(|n| is(n, "ruby")) {
+        let children: Vec<_> = ruby.children().collect();
+        for base in children.split(|n| is(n, "rt") || is(n, "rp")) {
+            let Some(inner) = base
+                .iter()
+                .flat_map(|n| n.descendants())
+                .find(|n| is(n, "ruby"))
+            else {
+                continue;
+            };
+            let alone = inner.parent() == Some(ruby)
+                && base.iter().all(|n| {
+                    *n == inner
+                        || n.is_comment()
+                        || n.is_pi()
+                        || n.text()
+                            .is_some_and(|t| n.is_text() && crate::xmlext::is_xml_blank(t))
+                });
+            if alone && !inner.descendants().skip(1).any(|n| is(&n, "ruby")) {
+                continue;
+            }
+            report.push_node(
+                RSC_005,
+                Severity::Error,
+                "a \"ruby\" inside the base text of another must be the whole base and hold no \"ruby\" itself",
+                path.to_string(),
+                inner,
+                "htm.ruby.nested_in_base",
+                Vec::new(),
+            );
+        }
+    }
+}
+
 /// EPUB 2: the names in a cell's `headers` that are the id of no element in
 /// the document. Any element will do, where HTML wants a `th` of the same
 /// table: XML's IDREF only asks that the ID exist. A token that is not a name
@@ -2211,6 +2255,34 @@ mod tests {
             rules(&doc("-//W3C//DTD HTML 4.01//EN")).contains(&"htm.entity.undeclared"),
             "an unbundled DTD cannot be assumed to declare the entities"
         );
+    }
+
+    #[test]
+    fn a_ruby_base_holds_no_ruby_or_one_alone() {
+        let count = |ruby: &str| {
+            let text = format!("<p xmlns=\"http://www.w3.org/1999/xhtml\">{ruby}</p>");
+            let doc = roxmltree::Document::parse(&text).unwrap();
+            let mut r = Report::new();
+            super::check_ruby_bases(&doc, "c.xhtml", &mut r);
+            r.messages.len()
+        };
+        for ok in [
+            "<ruby>a<rt>b</rt></ruby>",
+            "<ruby><ruby>a<rt>b</rt></ruby><rt>c</rt></ruby>",
+            "<ruby>\n <ruby>a<rt>b</rt></ruby>\n <!-- c --><rt>c</rt></ruby>",
+            "<ruby>a<rt><ruby>b<rt>c</rt></ruby></rt></ruby>",
+            "<ruby>x<rt>y</rt><ruby>a<rt>b</rt></ruby><rt>c</rt></ruby>",
+        ] {
+            assert_eq!(count(ok), 0, "{ok}");
+        }
+        for bad in [
+            "<ruby>x<ruby>a<rt>b</rt></ruby><rt>c</rt></ruby>",
+            "<ruby><span><ruby>a<rt>b</rt></ruby></span><rt>c</rt></ruby>",
+            "<ruby><ruby>a<rt>b</rt></ruby><ruby>a<rt>b</rt></ruby><rt>c</rt></ruby>",
+            "<ruby><ruby>a<rt><ruby>b<rt>c</rt></ruby></rt></ruby><rt>c</rt></ruby>",
+        ] {
+            assert_eq!(count(bad), 1, "{bad}");
+        }
     }
 
     /// XML 1.0 § 4.2.2 normalizes a public identifier's white space before

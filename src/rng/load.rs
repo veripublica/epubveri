@@ -99,6 +99,7 @@ fn load_impl(xml: &str, start_define: Option<&str>) -> Result<Grammar, String> {
             // `Grammar::custom_elements`).
             custom_elements: false,
             ops_switch: None,
+            edition: None,
         })
     } else {
         let l = Loader {

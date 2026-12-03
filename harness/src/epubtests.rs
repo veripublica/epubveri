@@ -63,15 +63,16 @@ use zip::{CompressionMethod, ZipWriter};
 /// `.DS_Store` is skipped: it is an artefact of having opened the folder on a
 /// Mac, not part of anyone's test, and packaging it would have us reporting on
 /// our own filesystem.
-fn files_under(dir: &Path) -> Vec<(PathBuf, String)> {
+///
+/// An unreadable folder is an error. It used to be skipped, and the book was
+/// then packaged without those files and called INVALID: our fault, counted as
+/// the publication's.
+fn files_under(dir: &Path) -> std::io::Result<Vec<(PathBuf, String)>> {
     let mut out = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {
-        let Ok(entries) = fs::read_dir(&d) else {
-            continue;
-        };
-        for e in entries.flatten() {
-            let p = e.path();
+        for e in fs::read_dir(&d)? {
+            let p = e?.path();
             if p.is_dir() {
                 stack.push(p);
             } else {
@@ -86,7 +87,7 @@ fn files_under(dir: &Path) -> Vec<(PathBuf, String)> {
         }
     }
     out.sort_by(|a, b| a.1.cmp(&b.1));
-    out
+    Ok(out)
 }
 
 /// Zip one expanded publication into an OCF container.
@@ -94,8 +95,12 @@ fn files_under(dir: &Path) -> Vec<(PathBuf, String)> {
 /// `mimetype` goes first and uncompressed, which is the one part of the
 /// packaging the format actually constrains — get it wrong and every book
 /// reports PKG-006 and the run measures the harness instead of the tool.
+///
+/// Written beside `dest` and renamed, so that a second run at the same time
+/// never reads a half-written book.
 fn package(dir: &Path, dest: &Path) -> std::io::Result<()> {
-    let f = fs::File::create(dest)?;
+    let part = dest.with_extension(format!("part{}", std::process::id()));
+    let f = fs::File::create(&part)?;
     let mut z = ZipWriter::new(f);
     z.start_file(
         "mimetype",
@@ -103,7 +108,7 @@ fn package(dir: &Path, dest: &Path) -> std::io::Result<()> {
     )?;
     z.write_all(&fs::read(dir.join("mimetype"))?)?;
     let opts = SimpleFileOptions::default();
-    for (path, rel) in files_under(dir) {
+    for (path, rel) in files_under(dir)? {
         if rel == "mimetype" {
             continue;
         }
@@ -111,7 +116,7 @@ fn package(dir: &Path, dest: &Path) -> std::io::Result<()> {
         z.write_all(&fs::read(&path)?)?;
     }
     z.finish()?;
-    Ok(())
+    fs::rename(&part, dest)
 }
 
 fn main() {
@@ -146,12 +151,16 @@ fn main() {
     }
 
     let mut books: Vec<(String, PathBuf)> = Vec::new();
+    let mut failed = 0usize;
     for d in &dirs {
         let name = d.file_name().unwrap().to_string_lossy().into_owned();
         let dest = out.join(format!("{name}.epub"));
         match package(d, &dest) {
             Ok(()) => books.push((name, dest)),
-            Err(e) => eprintln!("  ! could not package {name}: {e}"),
+            Err(e) => {
+                failed += 1;
+                eprintln!("  ! could not package {name}: {e}");
+            }
         }
     }
     let shown = out.canonicalize().unwrap_or_else(|_| out.clone());
@@ -168,6 +177,7 @@ fn main() {
         let report = match epubveri::validate_path(path) {
             Ok(r) => r,
             Err(e) => {
+                failed += 1;
                 eprintln!("  ! could not read {name}: {e}");
                 continue;
             }
@@ -216,4 +226,8 @@ fn main() {
         "\nfor the disagreement with epubcheck (needs a JVM):\n  cargo run --release -p epubveri-harness --bin compare -- {}",
         shown.display()
     );
+    if failed > 0 {
+        eprintln!("{failed} publications were not checked; the counts above are short");
+        std::process::exit(1);
+    }
 }

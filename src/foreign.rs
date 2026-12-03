@@ -55,6 +55,8 @@ pub(crate) struct ResourceStatus {
     /// position exemption reaches it (see `check_candidate_group`). Audio is
     /// the one thing that exemption does not cover.
     is_audio: bool,
+    /// As declared, for the message.
+    media_type: String,
 }
 
 /// Bounded (10-hop, same guard as the existing OPF-043/OPF-065 chain
@@ -112,6 +114,7 @@ pub(crate) fn build_resource_status(
                 category,
                 reaches_core_via_fallback,
                 is_audio: crate::cmt::base_media_type(mt).starts_with("audio/"),
+                media_type: mt.to_string(),
             },
         );
     }
@@ -171,6 +174,34 @@ pub(crate) struct Refs<'a> {
     /// The version, for the one classification that differs between them
     /// (the audio Core Media Types — see `classify`).
     pub(crate) is_epub3: bool,
+}
+
+/// What is wrong with a resource of this media type and no fallback, after
+/// its name: EPUB 3.3 § 3.3's "foreign resource", in plain words.
+pub(crate) fn no_fallback(mt: &str) -> String {
+    format!(
+        "has {}, which reading systems need not support, and no fallback",
+        type_phrase(mt)
+    )
+}
+
+fn type_phrase(mt: &str) -> String {
+    if mt.trim().is_empty() {
+        "a media type".to_string()
+    } else {
+        format!("the media type '{mt}'")
+    }
+}
+
+/// The declared media type of a reference's target, or a `data:` URL's own.
+fn media_type_of<'a>(dir: &str, href: &'a str, refs: &'a Refs<'_>) -> &'a str {
+    let h = crate::url::trim_url(href);
+    if h.starts_with("data:") {
+        return data_url_media_type(h).unwrap_or("");
+    }
+    lookup_key(dir, h)
+        .and_then(|k| refs.status.get(&k))
+        .map_or("", |s| s.media_type.as_str())
 }
 
 fn resolve_ref(dir: &str, href: &str, refs: &Refs<'_>) -> Option<(Category, bool)> {
@@ -311,7 +342,10 @@ fn check_single(
         report.push_node(
             RSC_032,
             Severity::Error,
-            format!("{elname} references a foreign resource '{href}' with no fallback"),
+            format!(
+                "{elname} '{href}' {}",
+                no_fallback(media_type_of(dir, href, refs))
+            ),
             path,
             node,
             "foreign.single.no_fallback",
@@ -391,7 +425,10 @@ fn check_candidate_group(
         report.push_node(
             RSC_032,
             Severity::Error,
-            format!("{elname} references only foreign resources with no fallback"),
+            format!(
+                "every source of this {elname} has a media type reading systems need not support, \
+                 and there is no fallback"
+            ),
             path,
             node,
             "foreign.candidate_group.no_fallback",
@@ -489,7 +526,7 @@ fn check_picture(
                     report.push_full(
                         MED_007,
                         Severity::Error,
-                        "picture source references a foreign resource with no type attribute",
+                        "a picture source whose media type reading systems need not support must have a type attribute",
                         path,
                         Position::of(child),
                         "foreign.picture_source.missing_type",
@@ -505,7 +542,11 @@ fn check_picture(
                         report.push_full(
                             MED_003,
                             Severity::Error,
-                            format!("picture img fallback references a foreign resource '{href}'"),
+                            format!(
+                                "the img of a picture must have a media type reading systems support, \
+                                 and '{href}' has {}",
+                                type_phrase(media_type_of(dir, &href, refs))
+                            ),
                             path,
                             Position::of(child),
                             "foreign.picture_img.foreign_fallback",

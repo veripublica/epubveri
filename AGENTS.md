@@ -72,6 +72,10 @@ Each line is a place where epubveri follows the specification and epubcheck
 - **An `img` with no `alt` in EPUB 3 is RSC-005,** with HTML's own exceptions.
   HTML 4.8.4.4.15 and EPUB 3.3 § 6.1.2; epubcheck 5.4.0 is silent
   ([w3c/epubcheck#1760](https://github.com/w3c/epubcheck/issues/1760)).
+- **`rb` and `rtc` are RSC-005 in EPUB 3,** and so is a `ruby` inside the base of
+  another unless it is the whole base. HTML 16.2 lists `rb` and `rtc` among the
+  elements that "must not be used by authors", and 4.5.10 gives the content of
+  `ruby`; EPUB 3.3 § 6.1.2. epubcheck 5.4.0 accepts both.
 - **EPUB 2: OPF-092 on a malformed `dc:language`, RSC-005 on an `ncx` with no
   `version`, SPEC-002 and SPEC-003.** OPF 2.0.1 §§ 2.2.12, 2.4.1.2, 2.3.1.1 and
   2.4.1.2; epubcheck 5.4.0 reports none of them

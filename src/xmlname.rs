@@ -74,6 +74,31 @@ pub fn is_ncname(s: &str) -> bool {
     }
 }
 
+/// Why `s` is not [`is_ncname`], as a phrase that follows "it must be". Only
+/// for a value that failed: it names the first character that breaks the rule.
+pub(crate) fn ncname_requirement(s: &str) -> String {
+    let shown = |c: char| {
+        if is_xml_space(c) {
+            "white space".to_string()
+        } else if c.is_control() || c.is_whitespace() {
+            format!("U+{:04X}", c as u32)
+        } else {
+            format!("\"{c}\"")
+        }
+    };
+    let Some(first) = s.chars().next() else {
+        return "an XML name, which cannot be empty".to_string();
+    };
+    if first != ':' && !in_table(first, XML10_NAME_START) {
+        return format!("an XML name, which cannot begin with {}", shown(first));
+    }
+    match s.chars().find(|c| !in_table(*c, XML10_NAME_CHAR)) {
+        Some(':') => "an XML name without a colon".to_string(),
+        Some(c) => format!("an XML name, which cannot contain {}", shown(c)),
+        None => "an XML name".to_string(),
+    }
+}
+
 /// `xsd:Name`: as [`is_ncname`], with `:` allowed anywhere.
 pub(crate) fn is_name(s: &str) -> bool {
     let mut it = s.chars();

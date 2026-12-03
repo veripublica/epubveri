@@ -73,6 +73,12 @@ pub struct Grammar {
     /// could not stand in for `thead`, mix row-group kinds, or see that an
     /// empty `default` leaves its parent empty.
     pub ops_switch: Option<Box<Grammar>>,
+    /// The EPUB version an XHTML content-document grammar stands for, written
+    /// in the message when an element or attribute is allowed nowhere in it:
+    /// `attribute "start" is not allowed on "ol" in EPUB 2`. Without it the
+    /// message read as a rule of HTML's, which allows `start`. `None` for
+    /// every other grammar.
+    pub edition: Option<&'static str>,
 }
 
 impl Grammar {
@@ -83,6 +89,7 @@ impl Grammar {
             defs: Vec::new(),
             custom_elements: false,
             ops_switch: None,
+            edition: None,
         }
     }
 }
@@ -172,6 +179,8 @@ struct Env<'a> {
     custom_elements: bool,
     /// See `Grammar::ops_switch`.
     ops_switch: Option<&'a Grammar>,
+    /// See `Grammar::edition`.
+    edition: Option<&'static str>,
     /// A small id for each attribute name seen, so [`Env::may_carry`] can key
     /// its memo on `(pattern, name)` without hashing two strings per node.
     attr_ids: RefCell<HashMap<String, HashMap<String, u32, FastHash>, FastHash>>,
@@ -220,6 +229,7 @@ impl<'a> Env<'a> {
             start,
             custom_elements,
             ops_switch: None,
+            edition: None,
             nullable_memo: RefCell::new(HashMap::new()),
             nullable_busy: RefCell::new(HashSet::new()),
             open_memo: RefCell::new(HashMap::new()),
@@ -354,6 +364,108 @@ impl<'a> Env<'a> {
             .reduce(choice);
         self.elem_memo.borrow_mut().insert(key, found.clone());
         found
+    }
+
+    /// See [`Scope`]. Only XHTML elements, and never a custom element, whose
+    /// name the grammar cannot hold.
+    fn element_scope(&self, node: roxmltree::Node) -> Scope {
+        let name = node.tag_name();
+        match self.edition {
+            Some(edition)
+                if name.namespace() == Some(XHTML_NS)
+                    && !(self.custom_elements && name.name().contains('-'))
+                    && self.element_model(XHTML_NS, name.name()).is_none() =>
+            {
+                Scope::Edition(edition)
+            }
+            _ => Scope::Here,
+        }
+    }
+
+    /// See [`Scope`].
+    fn attribute_scope(&self, node: roxmltree::Node, ns: &str, local: &str) -> Scope {
+        let name = node.tag_name();
+        let el_ns = name.namespace().unwrap_or("");
+        match self.element_model(el_ns, name.name()) {
+            Some(model) if !self.attr_in_element(&model, ns, local) => match self.edition {
+                Some(edition) if el_ns == XHTML_NS => Scope::Edition(edition),
+                _ => Scope::Element,
+            },
+            _ => Scope::Here,
+        }
+    }
+
+    /// Whether any of the `Element` definitions in `model` (a choice of them,
+    /// as [`Env::element_model`] returns) admits the attribute.
+    fn attr_in_element(&self, model: &Pat, ns: &str, local: &str) -> bool {
+        match &**model {
+            Pattern::Choice(a, b) => {
+                self.attr_in_element(a, ns, local) || self.attr_in_element(b, ns, local)
+            }
+            Pattern::Element(_, content) => self.name_allowed(content, ns, local),
+            _ => true,
+        }
+    }
+
+    /// What a rejected value had to be, as a phrase that follows "it must be".
+    /// `None` unless every alternative the grammar offers here can be named:
+    /// "must be X" has to be true, and a partial list is not.
+    fn value_requirement(&self, p: &Pat, ns: &str, local: &str, value: &str) -> Option<String> {
+        self.contents_cut.set(false);
+        let contents = self.attr_contents(p, ns, local, self.attr_id(ns, local));
+        // A value some branch accepts was refused for another reason.
+        if self.contents_cut.get() || contents.iter().any(|c| self.value_match(c, value)) {
+            return None;
+        }
+        let (mut phrases, mut literals) = (Vec::new(), Vec::new());
+        for c in contents.iter() {
+            self.value_alternatives(c, value, &mut phrases, &mut literals)?;
+        }
+        if literals.len() > MAX_LITERALS {
+            return None;
+        }
+        phrases.extend(literals);
+        match phrases.as_slice() {
+            [] => None,
+            [only] => Some(only.clone()),
+            // A phrase with a comma of its own needs one before the "or".
+            [rest @ .., last] => {
+                let comma = if phrases.iter().any(|p| p.contains(',')) {
+                    ","
+                } else {
+                    ""
+                };
+                Some(format!("{}{comma} or {last}", rest.join(", ")))
+            }
+        }
+    }
+
+    /// Add the alternatives in one attribute content pattern; `None` when one
+    /// of them has no phrase.
+    fn value_alternatives(
+        &self,
+        p: &Pat,
+        value: &str,
+        phrases: &mut Vec<String>,
+        literals: &mut Vec<String>,
+    ) -> Option<()> {
+        let (list, phrase) = match &**p {
+            Pattern::Choice(a, b) => {
+                self.value_alternatives(a, value, phrases, literals)?;
+                return self.value_alternatives(b, value, phrases, literals);
+            }
+            Pattern::Ref(i) => {
+                return self.value_alternatives(&self.defs[*i], value, phrases, literals);
+            }
+            Pattern::Data(d) => (phrases, d.requirement(value)?),
+            Pattern::Value(_, v) if v.is_empty() => (literals, "empty".to_string()),
+            Pattern::Value(_, v) => (literals, format!("\"{v}\"")),
+            _ => return None,
+        };
+        if !list.contains(&phrase) {
+            list.push(phrase);
+        }
+        Some(())
     }
 
     /// Whether the grammar declares any element *by name* in `ns`.
@@ -1250,7 +1362,10 @@ impl<'a> Env<'a> {
                     // first-set is exactly what would have been accepted.
                     let mut expected = Vec::new();
                     self.expected_names(&cur, &mut expected, &mut HashSet::new());
-                    blames.push(Blame::Element(n, ElementFault::NotAllowed(expected)));
+                    blames.push(Blame::Element(
+                        n,
+                        ElementFault::NotAllowed(expected, self.element_scope(n)),
+                    ));
                     // Descend into the rejected element against *its own* model
                     // from the grammar, not against `cur`. The returned pattern
                     // is discarded either way, so siblings still see the
@@ -1466,7 +1581,10 @@ impl<'a> Env<'a> {
             // handled (and skipped) in `children_deriv`.
             let mut expected = Vec::new();
             self.expected_names(p, &mut expected, &mut HashSet::new());
-            blames.push(Blame::Element(node, ElementFault::NotAllowed(expected)));
+            blames.push(Blame::Element(
+                node,
+                ElementFault::NotAllowed(expected, self.element_scope(node)),
+            ));
             return cur;
         }
         self.child_deriv_opened(cur, node, blames)
@@ -1503,12 +1621,18 @@ impl<'a> Env<'a> {
                 // first is "not allowed here"; the second is a value error, and
                 // the value is worth quoting. `att_deriv` collapses both into
                 // NotAllowed, so re-ask ignoring the value to tell them apart.
-                let fault = if self.name_allowed(&prev, ans, att.name()) {
-                    AttributeFault::InvalidValue
+                let invalid_value = self.name_allowed(&prev, ans, att.name());
+                let fault = if invalid_value {
+                    AttributeFault::InvalidValue(self.value_requirement(
+                        &prev,
+                        ans,
+                        att.name(),
+                        att.value(),
+                    ))
                 } else {
-                    AttributeFault::NotAllowed
+                    AttributeFault::NotAllowed(self.attribute_scope(node, ans, att.name()))
                 };
-                value_rejected |= fault == AttributeFault::InvalidValue;
+                value_rejected |= invalid_value;
                 blames.push(Blame::Attribute(node, att, fault));
                 // Recover and keep going, same "report and skip" shape as
                 // `children_deriv`'s element-name-mismatch handling: revert
@@ -1535,7 +1659,7 @@ impl<'a> Env<'a> {
                 // `<bdo dir="auto">x</bdo>` was a value error *and* "stray
                 // text in bdo", one finding in epubcheck. An unknown name is
                 // still reverted, as it can fill nothing.
-                cur = if fault == AttributeFault::InvalidValue {
+                cur = if invalid_value {
                     let consumed = self.att_deriv_id(
                         &prev,
                         ans,
@@ -1693,6 +1817,19 @@ fn is_not_allowed(p: &Pat) -> bool {
     matches!(**p, Pattern::NotAllowed)
 }
 
+/// How far a "not allowed" reaches. The message says no more than the grammar
+/// shows: the wider forms are used only when *no* definition of the element
+/// admits the attribute, or no definition of the element exists.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Scope {
+    /// At this position. Another position may allow it.
+    Here,
+    /// Nowhere on this element, in a grammar with no edition of its own.
+    Element,
+    /// Nowhere in this edition of EPUB's XHTML (see `Grammar::edition`).
+    Edition(&'static str),
+}
+
 /// Which way an element broke the content model - the three distinct faults an
 /// [`Blame::Element`] can stand for. Kept separate because they need different
 /// wording: an element that is simply misplaced is *not* the same as one whose
@@ -1704,12 +1841,14 @@ fn is_not_allowed(p: &Pat) -> bool {
 /// isn't permitted here and a permitted attribute with an invalid *value* are
 /// different problems and need different wording - "not allowed here" is
 /// wrong for the second, which is a real value we can quote.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum AttributeFault {
     /// No attribute of this name is allowed at this position.
-    NotAllowed,
+    NotAllowed(Scope),
     /// The name is allowed, but the value doesn't satisfy its datatype.
-    InvalidValue,
+    /// Holds what the value had to be, where that can be said in full, as a
+    /// phrase that follows "it must be".
+    InvalidValue(Option<String>),
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -1719,7 +1858,7 @@ pub enum ElementFault {
     /// first-set at the point of rejection), for the "; expected one of …"
     /// tail - empty when the position admits only wildcard-named content, in
     /// which case no suggestion is made.
-    NotAllowed(Vec<String>),
+    NotAllowed(Vec<String>, Scope),
     /// The element is in the model but arrived before required content:
     /// Jing's "not allowed yet; missing required element X", with the one
     /// element the model demands first when it demands exactly one. A
@@ -1839,13 +1978,13 @@ impl<'d, 'i> Blame<'d, 'i> {
     pub fn kind(&self) -> crate::report::ViolationKind {
         use crate::report::ViolationKind as K;
         match self {
-            Blame::Element(_, ElementFault::NotAllowed(_)) => K::ElementNotAllowed,
+            Blame::Element(_, ElementFault::NotAllowed(..)) => K::ElementNotAllowed,
             Blame::Element(_, ElementFault::NotAllowedYet(_)) => K::ElementNotAllowed,
             Blame::Element(_, ElementFault::IncompleteContent { .. }) => K::IncompleteContent,
             Blame::Element(_, ElementFault::MissingAttribute(_)) => K::MissingAttribute,
             Blame::Text { .. } => K::StrayText,
-            Blame::Attribute(_, _, AttributeFault::NotAllowed) => K::AttributeNotAllowed,
-            Blame::Attribute(_, _, AttributeFault::InvalidValue) => K::InvalidAttributeValue,
+            Blame::Attribute(_, _, AttributeFault::NotAllowed(_)) => K::AttributeNotAllowed,
+            Blame::Attribute(_, _, AttributeFault::InvalidValue(_)) => K::InvalidAttributeValue,
         }
     }
 
@@ -1886,8 +2025,13 @@ impl<'d, 'i> Blame<'d, 'i> {
                 let name = n.tag_name().name();
                 let mut params = vec![name.to_string()];
                 let text = match fault {
-                    ElementFault::NotAllowed(expected) => {
-                        let mut t = format!("element \"{name}\" is not allowed here");
+                    ElementFault::NotAllowed(expected, scope) => {
+                        let mut t = match scope {
+                            Scope::Edition(edition) => {
+                                format!("element \"{name}\" is not allowed in {edition}")
+                            }
+                            _ => format!("element \"{name}\" is not allowed here"),
+                        };
                         // Name what would have fit - but only when the set is
                         // small enough to be a real constraint. Our grammar is
                         // deliberately permissive on nesting order (flow and
@@ -1993,14 +2137,34 @@ impl<'d, 'i> Blame<'d, 'i> {
                         // 5,805 of the shelf's 6,247 incomplete-content
                         // findings — so leaving it bare would have improved
                         // the rare case and not the common one.
-                        let mut t = format!("element \"{name}\" has incomplete content");
+                        //
+                        // An element with nothing in it is said to be empty:
+                        // "incomplete" is true of it and says less.
+                        let empty = n.children().all(|c| {
+                            c.is_comment()
+                                || c.is_pi()
+                                || (c.is_text() && is_ws(c.text().unwrap_or_default()))
+                        });
+                        let (mut t, one, several) = if empty {
+                            (
+                                format!("element \"{name}\" is empty"),
+                                "it must contain",
+                                "it must contain",
+                            )
+                        } else {
+                            (
+                                format!("element \"{name}\" has incomplete content"),
+                                "missing required element",
+                                "expected",
+                            )
+                        };
                         if let Some(m) = missing {
-                            t.push_str(&format!("; missing required element \"{m}\""));
+                            t.push_str(&format!("; {one} \"{m}\""));
                             params.push(m.clone());
                         } else {
                             let distinct = distinct_sorted(expected);
                             if !distinct.is_empty() && distinct.len() <= MAX_SUGGESTED {
-                                t.push_str(&format!("; expected {}", one_of(&distinct)));
+                                t.push_str(&format!("; {several} {}", one_of(&distinct)));
                                 params.extend(distinct);
                             }
                         }
@@ -2024,21 +2188,34 @@ impl<'d, 'i> Blame<'d, 'i> {
                     vec![name.to_string()],
                 )
             }
-            Blame::Attribute(_, a, fault) => {
+            Blame::Attribute(n, a, fault) => {
+                let on = n.tag_name().name();
                 let name = qualified_attribute_name(a);
                 let name = name.as_str();
                 match fault {
-                    AttributeFault::NotAllowed => (
-                        format!("attribute \"{name}\" is not allowed here"),
+                    AttributeFault::NotAllowed(scope) => (
+                        match scope {
+                            Scope::Here => format!("attribute \"{name}\" is not allowed here"),
+                            Scope::Element => {
+                                format!("attribute \"{name}\" is not allowed on \"{on}\"")
+                            }
+                            Scope::Edition(edition) => format!(
+                                "attribute \"{name}\" is not allowed on \"{on}\" in {edition}"
+                            ),
+                        },
                         vec![name.to_string()],
                     ),
                     // The name is fine; the value is the problem, so quote it -
                     // "not allowed here" would send the author looking at the
                     // wrong thing. Params carry the name then the value.
-                    AttributeFault::InvalidValue => (
+                    AttributeFault::InvalidValue(requirement) => (
                         format!(
-                            "value of attribute \"{name}\" is invalid: \"{}\"",
-                            a.value()
+                            "value of attribute \"{name}\" is invalid: \"{}\"{}",
+                            a.value(),
+                            match requirement {
+                                Some(r) => format!("; it must be {r}"),
+                                None => String::new(),
+                            }
                         ),
                         vec![name.to_string(), a.value().to_string()],
                     ),
@@ -2047,6 +2224,9 @@ impl<'d, 'i> Blame<'d, 'i> {
         }
     }
 }
+
+/// Cap on how many literal values an "it must be …" tail will list.
+const MAX_LITERALS: usize = 8;
 
 /// Cap on how many names a "; expected …" tail will list. See the long note at
 /// its first use in `Blame::describe`: past this the set is "almost anything is
@@ -2101,6 +2281,7 @@ pub fn validate_node_report<'d, 'i>(
         grammar.custom_elements,
     );
     env.ops_switch = grammar.ops_switch.as_deref();
+    env.edition = grammar.edition;
     let mut blames = Vec::new();
     let p = env.child_deriv(&grammar.start, root, &mut blames);
     // Validity is "no blames": recovery may leave `p` nullable even after
@@ -2138,6 +2319,7 @@ pub fn validate_node_report_in_namespaces<'d, 'i>(
     );
     env.keep_ns = Some(keep);
     env.ops_switch = grammar.ops_switch.as_deref();
+    env.edition = grammar.edition;
     let mut blames = Vec::new();
     let p = env.child_deriv(&grammar.start, root, &mut blames);
     if !env.nullable(&p) && blames.is_empty() {
@@ -2172,6 +2354,7 @@ pub fn validate_misplaced_element<'d, 'i>(
         grammar.custom_elements,
     );
     env.ops_switch = grammar.ops_switch.as_deref();
+    env.edition = grammar.edition;
     let mut blames = Vec::new();
     let ns = node.tag_name().namespace().unwrap_or("");
     if let Some(model) = env.element_model(ns, node.tag_name().name()) {

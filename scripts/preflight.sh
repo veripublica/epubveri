@@ -294,6 +294,16 @@ else
       grep -E "^packaged|^  (VALID|INVALID) " <<< "$ET" | sed 's/^/        /'
       echo "        ^ these are conformance tests: most are meant to be valid,"
       echo "        so a rise in INVALID is more likely ours than W3C's"
+      # The counts alone cannot say *which* book moved: one run printed 163/46
+      # and every rerun 164/45, with nothing left to look at (2026-11-30). So
+      # each run's per-publication lines are kept and compared with the last.
+      ET_LAST="$(jq -r .target_directory <<< "$META")/epubtests-last.txt"
+      ET_NOW=$(sed -n '/^-- we call these INVALID/,/^$/p' <<< "$ET")
+      if [ -f "$ET_LAST" ] && ! ET_DIFF=$(diff "$ET_LAST" - <<< "$ET_NOW"); then
+        echo "        changed since the last run (publication, ids):"
+        grep '^[<>]' <<< "$ET_DIFF" | sed 's/^/          /'
+      fi
+      printf '%s\n' "$ET_NOW" > "$ET_LAST"
     else
       bad "epub-tests produced nothing - an empty run cannot answer anything"
     fi
@@ -322,7 +332,7 @@ else
   # died cannot pass for a stable book.
   DET_BOOKS="$(jq -r .target_directory <<< "$META")/determinism-books"
   DET_JOBS="${DETERMINISM_JOBS:-$(sysctl -n hw.perflevel0.physicalcpu 2>/dev/null || nproc 2>/dev/null || echo 4)}"
-  check "determinism (corpus fixtures + shelf, 3 runs each, identical output)" \
+  check "determinism (corpus fixtures + shelf + epub-tests, 3 runs each, identical output)" \
     bash -c '
       set -e
       cargo build --release -q --bin epubveri
@@ -345,8 +355,8 @@ else
         echo "stable $f"
       }
       export -f one_book; export bin
-      n=$(find "$2" "$3" -name "*.epub" 2>/dev/null | wc -l | tr -d " ")
-      res=$(find "$2" "$3" -name "*.epub" -print0 2>/dev/null \
+      n=$(find "$2" "$3" "$5" -name "*.epub" 2>/dev/null | wc -l | tr -d " ")
+      res=$(find "$2" "$3" "$5" -name "*.epub" -print0 2>/dev/null \
         | xargs -0 -n 1 -P "$4" bash -c "one_book \"\$1\"" _)
       stable=$(grep -c "^stable " <<< "$res" || true)
       grep "^noreport " <<< "$res" | sed "s/^noreport /no report for: /" || true
@@ -355,7 +365,8 @@ else
       echo "$n books, $unstable unstable, $4 workers"
       [ "$n" -gt 0 ] && [ "$stable" -eq "$n" ]
     ' _ "$(jq -r .target_directory <<< "$META")" "$DET_BOOKS" \
-      "${SHELF_DIR_FOR_DETERMINISM:-$HOME/Documents/Projects/ebook-shelf}" "$DET_JOBS"
+      "${SHELF_DIR_FOR_DETERMINISM:-$HOME/Documents/Projects/ebook-shelf}" "$DET_JOBS" \
+      corpus/epub-tests-packaged
 
   # Mutation fuzzing, fixed seeds so the gate is deterministic. Two seeds of
   # 3,000 because that is what it takes: with the `scan_references` panic put

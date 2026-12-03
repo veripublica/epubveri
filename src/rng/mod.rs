@@ -12,7 +12,7 @@ pub mod load;
 pub mod pattern;
 
 pub use derive::{
-    AttributeFault, Blame, ElementFault, Grammar, validate_misplaced_element, validate_node,
+    AttributeFault, Blame, ElementFault, Grammar, Scope, validate_misplaced_element, validate_node,
     validate_node_report, validate_node_report_in_namespaces, validate_xml,
 };
 pub use load::{load, load_from_define};
@@ -65,6 +65,7 @@ pub fn xhtml_grammar() -> Grammar {
     // none, so `xhtml_grammar_epub2` below leaves the flag off. See
     // `Grammar::custom_elements`.
     g.custom_elements = true;
+    g.edition = Some("EPUB 3");
     g
 }
 
@@ -75,6 +76,7 @@ pub fn svg_title_content_grammar() -> Grammar {
     let mut g = load_from_define(XHTML_RNG, "svgTitleContentEl")
         .expect("built-in xhtml.rng svg title root must parse");
     g.custom_elements = true;
+    g.edition = Some("EPUB 3");
     g
 }
 
@@ -85,6 +87,7 @@ pub fn svg_title_content_grammar() -> Grammar {
 pub fn xhtml_grammar_epub2() -> Grammar {
     let mut g = load_from_define(XHTML_RNG, "htmlEl-epub2")
         .expect("built-in xhtml.rng epub2 root must parse");
+    g.edition = Some("EPUB 2");
     // OPS 2.0.1 § 2.6.3 islands: see `Grammar::ops_switch`.
     g.ops_switch = Some(Box::new(
         load(OPS_SWITCH_RNG).expect("built-in ops-switch.rng must parse"),
@@ -303,7 +306,7 @@ mod tests {
             crate::rng::validate_node_report(&g2, d.root_element())
                 .into_iter()
                 .map(|b| match b {
-                    crate::rng::Blame::Element(_, crate::rng::ElementFault::NotAllowed(n)) => {
+                    crate::rng::Blame::Element(_, crate::rng::ElementFault::NotAllowed(n, _)) => {
                         format!("not allowed; expected {n:?}")
                     }
                     _ => "finding".to_string(),
@@ -544,9 +547,10 @@ mod tests {
             crate::rng::validate_node_report(&g, d.root_element())
                 .into_iter()
                 .find_map(|b| match b {
-                    crate::rng::Blame::Element(_, crate::rng::ElementFault::NotAllowed(names)) => {
-                        Some(names)
-                    }
+                    crate::rng::Blame::Element(
+                        _,
+                        crate::rng::ElementFault::NotAllowed(names, _),
+                    ) => Some(names),
                     _ => None,
                 })
                 .unwrap_or_default()
@@ -753,7 +757,10 @@ mod tests {
 
         let cases: [(Blame, &str); 6] = [
             (
-                Blame::Element(p, ElementFault::NotAllowed(Vec::new())),
+                Blame::Element(
+                    p,
+                    ElementFault::NotAllowed(Vec::new(), crate::rng::Scope::Here),
+                ),
                 "element \"p\" is not allowed here",
             ),
             (
@@ -790,7 +797,7 @@ mod tests {
                 "element \"ol\" has incomplete content; missing required element \"li\"",
             ),
             (
-                Blame::Attribute(ol, a, AttributeFault::NotAllowed),
+                Blame::Attribute(ol, a, AttributeFault::NotAllowed(crate::rng::Scope::Here)),
                 "attribute \"a\" is not allowed here",
             ),
         ];
@@ -2432,7 +2439,7 @@ mod tests {
         let named: Vec<String> = validate_node_report(&g, doc.root_element())
             .into_iter()
             .filter_map(|b| match b {
-                Blame::Element(n, ElementFault::NotAllowed(_)) => {
+                Blame::Element(n, ElementFault::NotAllowed(..)) => {
                     Some(n.tag_name().name().to_string())
                 }
                 _ => None,
@@ -2622,7 +2629,7 @@ mod tests {
         let names = validate_node_report(&two, d.root_element())
             .into_iter()
             .filter_map(|b| match b {
-                Blame::Element(n, ElementFault::NotAllowed(_)) => {
+                Blame::Element(n, ElementFault::NotAllowed(..)) => {
                     Some(n.tag_name().name().to_string())
                 }
                 _ => None,
@@ -2746,6 +2753,83 @@ mod tests {
         );
     }
 
+    /// The messages claim a scope ("in EPUB 2") and a requirement ("it must
+    /// be"), and both have to be true of the grammar, not just of this spot.
+    #[test]
+    fn messages_name_their_edition_and_what_a_value_must_be() {
+        let first = |g: &Grammar, body: &str| {
+            let xml = format!(
+                "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>t</title></head><body>{body}</body></html>"
+            );
+            let doc = roxmltree::Document::parse(&xml).unwrap();
+            validate_node_report(g, doc.root_element())
+                .first()
+                .map(|b| b.describe().0)
+                .unwrap_or_default()
+        };
+        let (e2, e3) = (xhtml_grammar_epub2(), xhtml_grammar());
+        for (g, body, want) in [
+            (
+                &e2,
+                "<ol start=\"3\"><li>a</li></ol>",
+                "attribute \"start\" is not allowed on \"ol\" in EPUB 2",
+            ),
+            (&e3, "<ol start=\"3\"><li>a</li></ol>", ""),
+            (
+                &e2,
+                "<p><u>a</u></p>",
+                "element \"u\" is not allowed in EPUB 2",
+            ),
+            (
+                &e3,
+                "<p><font>a</font></p>",
+                "element \"font\" is not allowed in EPUB 3",
+            ),
+            // Allowed elsewhere in the same edition, so the message says "here".
+            (
+                &e3,
+                "<p><div>a</div></p>",
+                "element \"div\" is not allowed here",
+            ),
+            (
+                &e2,
+                "<p id=\"1a\">a</p>",
+                "value of attribute \"id\" is invalid: \"1a\"; it must be an XML name, which cannot begin with \"1\"",
+            ),
+            (
+                &e2,
+                "<p id=\"a b\">a</p>",
+                "value of attribute \"id\" is invalid: \"a b\"; it must be an XML name, which cannot contain white space",
+            ),
+            (
+                &e2,
+                "<p id=\"a:b\">a</p>",
+                "value of attribute \"id\" is invalid: \"a:b\"; it must be an XML name without a colon",
+            ),
+            (
+                &e2,
+                "<p xml:lang=\"\">a</p>",
+                "value of attribute \"xml:lang\" is invalid: \"\"; it must be a language tag, such as \"en\"",
+            ),
+            (
+                &e3,
+                "<p xml:lang=\"en_US\">a</p>",
+                "value of attribute \"xml:lang\" is invalid: \"en_US\"; it must be a language tag, such as \"en\", or empty",
+            ),
+        ] {
+            let got = first(g, body);
+            if want.is_empty() {
+                assert!(got.is_empty(), "{body}: {got}");
+            } else {
+                assert!(got.starts_with(want), "{body}: {got}");
+            }
+        }
+        assert!(
+            first(&e2, "<blockquote/>")
+                .starts_with("element \"blockquote\" is empty; it must contain one of ")
+        );
+    }
+
     /// The other half of Tier-C: an attribute whose *name* isn\'t allowed and
     /// an allowed attribute with an invalid *value* are different problems and
     /// read differently. "not allowed here" is wrong for the second - the
@@ -2764,12 +2848,14 @@ mod tests {
         // An obsolete/removed attribute name.
         assert_eq!(
             describe1("<p contextmenu=\"x\">hi</p>"),
-            ["attribute \"contextmenu\" is not allowed here"]
+            ["attribute \"contextmenu\" is not allowed on \"p\" in EPUB 3"]
         );
         // A permitted attribute (dir) with a value outside its enumeration.
         assert_eq!(
             describe1("<p dir=\"sideways\">hi</p>"),
-            ["value of attribute \"dir\" is invalid: \"sideways\""]
+            [
+                "value of attribute \"dir\" is invalid: \"sideways\"; it must be \"ltr\", \"rtl\" or \"auto\""
+            ]
         );
         // The valid value draws nothing.
         assert!(describe1("<p dir=\"rtl\">hi</p>").is_empty());
@@ -2786,7 +2872,7 @@ mod tests {
         assert_eq!(blames.len(), 1);
         assert!(matches!(
             blames[0],
-            Blame::Attribute(_, _, AttributeFault::InvalidValue)
+            Blame::Attribute(_, _, AttributeFault::InvalidValue(_))
         ));
         let (_, params) = blames[0].describe();
         assert_eq!(params, ["dir", "sideways"]);

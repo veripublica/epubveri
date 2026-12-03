@@ -1728,19 +1728,32 @@
     </element>
   </define>
 
+  <!-- HTML 4.5.10: one or more of a base followed by its annotation, which is
+       `rt`s, or an `rp` and then `rt`, `rp` pairs. `rb` and `rtc` are out: HTML
+       16.2 lists both among the elements that "must not be used by authors".
+       epubcheck 5.4.0's ruby.rnc has the same sequence and still admits the
+       two. What a base may hold (no ruby, or one alone) is
+       `htm::check_ruby_bases`. -->
   <define name="rubyEl">
     <element name="ruby">
       <ref name="globalAttrs"/>
-      <mixed>
-        <zeroOrMore>
-          <choice>
-            <ref name="phrasingChoice"/>
-            <element name="rt"><ref name="globalAttrs"/><ref name="phrasingContent"/></element>
-            <element name="rp"><ref name="globalAttrs"/><text/></element>
-          </choice>
-        </zeroOrMore>
-      </mixed>
+      <oneOrMore>
+        <ref name="phrasingContent"/>
+        <choice>
+          <oneOrMore><ref name="rtEl"/></oneOrMore>
+          <group>
+            <ref name="rpEl"/>
+            <oneOrMore><ref name="rtEl"/><ref name="rpEl"/></oneOrMore>
+          </group>
+        </choice>
+      </oneOrMore>
     </element>
+  </define>
+  <define name="rtEl">
+    <element name="rt"><ref name="globalAttrs"/><ref name="phrasingContent"/></element>
+  </define>
+  <define name="rpEl">
+    <element name="rp"><ref name="globalAttrs"/><text/></element>
   </define>
 
   <!-- HTML5 `img` (EPUB 3): width/height are non-negative integers

@@ -144,6 +144,41 @@ impl Datatype {
         }
     }
 
+    /// What `raw`, which this type refused, had to be: a phrase that follows
+    /// "it must be". `None` where no short phrase is true of every refusal.
+    pub(crate) fn requirement(&self, raw: &str) -> Option<String> {
+        Some(
+            match self {
+                Datatype::NCName | Datatype::Id | Datatype::IdRef => {
+                    return Some(crate::xmlname::ncname_requirement(&self.normalize(raw)));
+                }
+                Datatype::Html5Token => "one or more characters with no white space",
+                Datatype::HttpEquiv => {
+                    return Some(format!(
+                        "one of {}",
+                        HTTP_EQUIV_DIRECTIVES.map(|d| format!("\"{d}\"")).join(", ")
+                    ));
+                }
+                Datatype::MetaCharset | Datatype::HtmlScriptCharset => "\"utf-8\"",
+                Datatype::HtmlStyleType => "\"text/css\"",
+                Datatype::Epub2StyleType => {
+                    "\"text/css\" (or \"text/x-oeb1-css\", which is deprecated)"
+                }
+                Datatype::HtmlDir => "\"ltr\", \"rtl\" or \"auto\"",
+                Datatype::MediaType => "a media type, such as \"image/png\"",
+                Datatype::Language => "a language tag, such as \"en\"",
+                Datatype::AnyUri => "a valid URL",
+                Datatype::Boolean => "\"true\", \"false\", \"1\" or \"0\"",
+                Datatype::Integer => "a whole number",
+                Datatype::NonNegativeInteger => "a whole number, 0 or more",
+                Datatype::PositiveInteger => "a whole number, 1 or more",
+                Datatype::Decimal | Datatype::Float => "a number",
+                _ => return None,
+            }
+            .to_string(),
+        )
+    }
+
     /// Apply the XSD whiteSpace facet for this type.
     fn normalize(&self, s: &str) -> String {
         match self {
