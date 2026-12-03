@@ -37,7 +37,12 @@ fn offset_in(haystack: &str, needle: &str) -> usize {
 /// real false positive found via the corpus, not by inspection: dozens of
 /// EPUB2 fixtures across the corpus reuse exactly this doctype as their
 /// standard template).
-pub(crate) fn check_raw(text: &str, path: &str, is_epub3: bool, report: &mut Report) {
+///
+/// `mt` is the item's declared media type. EPUB 2's DOCTYPE rule is about
+/// `application/xhtml+xml` alone: a `text/html` item is no OPS XHTML document
+/// (OPS 2.0.1 § 1.4.1.2), and a `text/x-oeb1-document` one is an OEBPS 1.x
+/// document with a DTD of its own. epubcheck asks it of the same one type.
+pub(crate) fn check_raw(text: &str, path: &str, mt: &str, is_epub3: bool, report: &mut Report) {
     // A finding per entity reference is possible; see `LocationIndex`.
     let _positions = crate::report::LocationIndex::scope(text);
     // Entity well-formedness (RSC-016) is a basic XML concern, not an
@@ -51,7 +56,9 @@ pub(crate) fn check_raw(text: &str, path: &str, is_epub3: bool, report: &mut Rep
     // document (as defined by XML 1.0)"), as EPUB 3.
     check_xml_version(text, path, report);
     if !is_epub3 {
-        check_doctype_epub2(text, path, report);
+        if mt == "application/xhtml+xml" {
+            check_doctype_epub2(text, path, report);
+        }
         return;
     }
 
@@ -831,15 +838,19 @@ const DTD_DECLARES_NAMED_ENTITIES: [&str; 4] = [
 /// PUBLIC identifier - i.e. it pulls in an external DTD that declares the
 /// standard HTML named entities.
 fn has_epub2_xhtml_doctype(text: &str) -> bool {
-    extract_doctype(text)
-        .is_some_and(|dt| DTD_DECLARES_NAMED_ENTITIES.iter().any(|id| dt.contains(id)))
+    doctype_ids(text)
+        .0
+        .is_some_and(|p| DTD_DECLARES_NAMED_ENTITIES.contains(&p.as_str()))
 }
 
 fn check_doctype_epub2(text: &str, path: &str, report: &mut Report) {
     let Some(doctype) = extract_doctype(text) else {
         return;
     };
-    if !EPUB2_XHTML_PUBLIC_IDS.iter().any(|id| doctype.contains(id)) {
+    if !doctype_ids(text)
+        .0
+        .is_some_and(|p| EPUB2_XHTML_PUBLIC_IDS.contains(&p.as_str()))
+    {
         report.push_full(
             HTM_004,
             Severity::Error,
@@ -856,8 +867,8 @@ fn check_doctype(text: &str, path: &str, report: &mut Report) {
     let Some(doctype) = extract_doctype(text) else {
         return;
     };
-    if doctype.contains(" PUBLIC ") {
-        report.push_full(
+    match doctype_ids(text) {
+        (Some(_), _) => report.push_full(
             HTM_004,
             Severity::Error,
             "DOCTYPE has an obsolete PUBLIC identifier",
@@ -865,7 +876,21 @@ fn check_doctype(text: &str, path: &str, report: &mut Report) {
             Position::of_offset(text, offset_in(text, doctype)),
             "htm.doctype.epub3_obsolete_public_id",
             Vec::new(),
-        );
+        ),
+        // EPUB 3.3 § 3.9: a document type declaration may reference only an
+        // identifier appendix B lists for the media type, and it lists none
+        // for XHTML. `about:legacy-compat` is HTML's own DOCTYPE legacy
+        // string, which names no DTD; epubcheck accepts it too.
+        (None, Some(system)) if system != "about:legacy-compat" => report.push_full(
+            HTM_004,
+            Severity::Error,
+            format!("DOCTYPE must not have the external identifier '{system}'"),
+            path,
+            Position::of_offset(text, offset_in(text, doctype)),
+            "htm.doctype.epub3_system_id",
+            vec![system.to_string()],
+        ),
+        _ => {}
     }
     // The subset comes from the scanner, not from `find('[')`/`rfind(']')`
     // over the declaration: a public identifier may contain either bracket,
@@ -925,7 +950,7 @@ pub(crate) fn check_opf_doctype(text: &str, opf_path: &str, report: &mut Report)
     const OEB12_PUBLIC: &str = "+//ISBN 0-9673008-1-9//DTD OEB 1.2 Package//EN";
     const OEB12_SYSTEM: &str = "http://openebook.org/dtds/oeb-1.2/oebpkg12.dtd";
     let allowed = root_name == "package"
-        && public_id.is_none_or(|p| p == OEB12_PUBLIC)
+        && public_id.as_deref().is_none_or(|p| p == OEB12_PUBLIC)
         && system_id.is_none_or(|s| s == OEB12_SYSTEM);
     if !allowed {
         report.push_full(
@@ -942,10 +967,15 @@ pub(crate) fn check_opf_doctype(text: &str, opf_path: &str, report: &mut Report)
 
 /// The PUBLIC and SYSTEM identifiers of a `<!DOCTYPE …>`, if it has them.
 ///
+/// The public one is normalized as XML 1.0 § 4.2.2 requires before any match:
+/// "all strings of white space in the public identifier MUST be normalized to
+/// single space characters (#x20), and leading and trailing white space MUST
+/// be removed". A DOCTYPE wrapped inside the literal names the same DTD.
+///
 /// `PUBLIC "pub" "sys"` yields both; `SYSTEM "sys"` yields the system one
 /// alone; a bare `<!DOCTYPE name>` yields neither. Quoting may be single or
 /// double, as XML allows.
-fn doctype_ids(text: &str) -> (Option<&str>, Option<&str>) {
+fn doctype_ids(text: &str) -> (Option<String>, Option<&str>) {
     let Some(doctype) = extract_doctype(text) else {
         return (None, None);
     };
@@ -966,6 +996,7 @@ fn doctype_ids(text: &str) -> (Option<&str>, Option<&str>) {
         let Some((public_id, after)) = quoted(i + "PUBLIC".len()) else {
             return (None, None);
         };
+        let public_id = public_id.xml_tokens().collect::<Vec<_>>().join(" ");
         return (Some(public_id), quoted(after).map(|(s, _)| s));
     }
     if let Some(i) = head.find("SYSTEM") {
@@ -993,7 +1024,7 @@ pub(crate) fn check_ncx_doctype(text: &str, ncx_path: &str, report: &mut Report)
         return;
     };
     let (public_id, system_id) = doctype_ids(text);
-    if public_id == Some(NCX_PUBLIC) && system_id == Some(NCX_SYSTEM) {
+    if public_id.as_deref() == Some(NCX_PUBLIC) && system_id == Some(NCX_SYSTEM) {
         return;
     }
     report.push_full(
@@ -1656,6 +1687,40 @@ fn push_idrefs(
     );
 }
 
+/// EPUB 2: the names in a cell's `headers` that are the id of no element in
+/// the document. Any element will do, where HTML wants a `th` of the same
+/// table: XML's IDREF only asks that the ID exist. A token that is not a name
+/// is skipped, being the grammar's finding.
+pub(crate) fn check_epub2_headers(doc: &roxmltree::Document, path: &str, report: &mut Report) {
+    let mut ids: Option<std::collections::HashSet<&str>> = None;
+    for cell in doc.descendants().filter(|n| {
+        n.tag_name().namespace() == Some(XHTML_NS) && matches!(n.tag_name().name(), "td" | "th")
+    }) {
+        let Some(headers) = cell.attr_no_ns("headers") else {
+            continue;
+        };
+        let ids = ids.get_or_insert_with(|| {
+            doc.descendants()
+                .filter_map(|n| n.attr_no_ns("id"))
+                .map(crate::xmlext::trim_xml_space)
+                .collect()
+        });
+        let bad: Vec<&str> = headers
+            .xml_tokens()
+            .filter(|t| crate::xmlname::is_ncname(t) && !ids.contains(t))
+            .collect();
+        push_idrefs(
+            report,
+            path,
+            cell,
+            "headers",
+            &bad,
+            "which is not the id of any element in this document",
+            "which are not the ids of any elements in this document",
+        );
+    }
+}
+
 /// EPUB 3 (XHTML5) IDREF/IDREFS resolution: every id referenced by an ARIA
 /// relationship, `@form`, `@list`, `label/@for`, `@headers`,
 /// `@aria-activedescendant`, or a MathML `@xref`/`@indenttarget` must resolve
@@ -1837,13 +1902,13 @@ mod tests {
     /// `doctype_ids` reads the two identifiers, in every spelling XML allows.
     #[test]
     fn doctype_identifiers_are_read() {
-        fn ids(t: &str) -> (Option<&str>, Option<&str>) {
+        fn ids(t: &str) -> (Option<String>, Option<&str>) {
             super::doctype_ids(t)
         }
         assert_eq!(
             ids(r#"<!DOCTYPE ncx PUBLIC "-//NISO//DTD ncx 2005-1//EN" "http://x/ncx.dtd">"#),
             (
-                Some("-//NISO//DTD ncx 2005-1//EN"),
+                Some("-//NISO//DTD ncx 2005-1//EN".to_string()),
                 Some("http://x/ncx.dtd")
             )
         );
@@ -1855,9 +1920,12 @@ mod tests {
         assert_eq!(ids("<html/>"), (None, None));
         assert_eq!(
             ids("<!DOCTYPE p PUBLIC 'pub' 'sys'>"),
-            (Some("pub"), Some("sys"))
+            (Some("pub".to_string()), Some("sys"))
         );
-        assert_eq!(ids(r#"<!DOCTYPE p PUBLIC "pub">"#), (Some("pub"), None));
+        assert_eq!(
+            ids(r#"<!DOCTYPE p PUBLIC "pub">"#),
+            (Some("pub".to_string()), None)
+        );
         // An internal subset may hold quotes of its own; they are not ids.
         assert_eq!(ids(r#"<!DOCTYPE p [<!ENTITY x "y">]>"#), (None, None));
     }
@@ -1933,7 +2001,13 @@ mod tests {
 
     fn run_raw(text: &str) -> Vec<&'static str> {
         let mut report = Report::new();
-        check_raw(text, "content.xhtml", true, &mut report);
+        check_raw(
+            text,
+            "content.xhtml",
+            "application/xhtml+xml",
+            true,
+            &mut report,
+        );
         report.messages.iter().map(|m| m.id).collect()
     }
 
@@ -2112,7 +2186,7 @@ mod tests {
         };
         let rules = |text: &str| {
             let mut r = Report::new();
-            check_raw(text, "c.xhtml", false, &mut r);
+            check_raw(text, "c.xhtml", "application/xhtml+xml", false, &mut r);
             r.messages.iter().filter_map(|m| m.rule).collect::<Vec<_>>()
         };
         for id in [
@@ -2139,6 +2213,60 @@ mod tests {
         );
     }
 
+    /// XML 1.0 § 4.2.2 normalizes a public identifier's white space before
+    /// any match, and OPS 2.0.1's XHTML rule is about one media type.
+    #[test]
+    fn the_epub_2_doctype_rule_normalizes_the_public_id_and_asks_one_media_type() {
+        let fires = |public_id: &str, mt: &str| {
+            let text = format!(
+                "<!DOCTYPE html PUBLIC \"{public_id}\" \"x.dtd\">\
+                 <html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p>a&nbsp;b</p></body></html>"
+            );
+            let mut r = Report::new();
+            check_raw(&text, "c.xhtml", mt, false, &mut r);
+            let rules: Vec<_> = r.messages.iter().filter_map(|m| m.rule).collect();
+            rules.contains(&"htm.doctype.epub2_unrecognized_public_id")
+                || rules.contains(&"htm.entity.undeclared")
+        };
+        const XHTML: &str = "application/xhtml+xml";
+        for id in [
+            "-//W3C//DTD XHTML 1.1//EN",
+            "-//W3C//DTD  XHTML 1.1//EN",
+            "-//W3C//DTD XHTML\n  1.1//EN",
+            " -//W3C//DTD XHTML 1.1//EN ",
+        ] {
+            assert!(!fires(id, XHTML), "{id:?}");
+        }
+        assert!(fires("-//W3C//DTD XHTML1.1//EN", XHTML));
+        assert!(fires("-//w3c//dtd xhtml 1.1//en", XHTML));
+        const STRICT: &str = "-//W3C//DTD XHTML 1.0 Strict//EN";
+        assert!(fires(STRICT, XHTML));
+        assert!(!fires(STRICT, "text/html"));
+        assert!(!fires(STRICT, "text/x-oeb1-document"));
+    }
+
+    /// EPUB 3.3 § 3.9 allows an XHTML document no external identifier, so a
+    /// `SYSTEM` one is HTM-004 as a `PUBLIC` one is, however it is spaced.
+    #[test]
+    fn an_epub_3_doctype_has_no_external_identifier() {
+        let rules = |doctype: &str| {
+            let text = format!("{doctype}<html xmlns=\"http://www.w3.org/1999/xhtml\"/>");
+            let mut r = Report::new();
+            check_raw(&text, "c.xhtml", "application/xhtml+xml", true, &mut r);
+            r.messages.iter().filter_map(|m| m.rule).collect::<Vec<_>>()
+        };
+        assert!(rules("<!DOCTYPE html>").is_empty());
+        assert!(rules("<!DOCTYPE html SYSTEM 'about:legacy-compat'>").is_empty());
+        assert_eq!(
+            rules("<!DOCTYPE html SYSTEM \"xhtml11.dtd\">"),
+            ["htm.doctype.epub3_system_id"]
+        );
+        assert_eq!(
+            rules("<!DOCTYPE html\nPUBLIC\n\"-//W3C//DTD XHTML 1.1//EN\" \"x.dtd\">"),
+            ["htm.doctype.epub3_obsolete_public_id"]
+        );
+    }
+
     /// A bare `&` is the commonest XML error in a hand-edited ebook, and it
     /// used to fall between two checks: the parse-failure path suppresses
     /// entity errors on the grounds that this scan owns them, and this scan
@@ -2151,7 +2279,7 @@ mod tests {
             let mut r = Report::new();
             let text =
                 format!("<html xmlns=\"http://www.w3.org/1999/xhtml\"><body>{body}</body></html>");
-            check_raw(&text, "c.xhtml", true, &mut r);
+            check_raw(&text, "c.xhtml", "application/xhtml+xml", true, &mut r);
             r.messages.iter().filter_map(|m| m.rule).collect::<Vec<_>>()
         };
         assert!(rules("<p>Tom & Jerry</p>").contains(&"htm.entity.bare_ampersand"));
@@ -2206,7 +2334,13 @@ mod tests {
         // model.
         let text = r#"<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd"><html/>"#;
         let mut report = Report::new();
-        check_raw(text, "content.xhtml", false, &mut report);
+        check_raw(
+            text,
+            "content.xhtml",
+            "application/xhtml+xml",
+            false,
+            &mut report,
+        );
         assert!(report.messages.is_empty());
     }
 

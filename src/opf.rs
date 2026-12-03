@@ -7173,6 +7173,21 @@ fn check_text(
             // The override-without-`super` shape is the same one that made
             // OPF-042 version-scoped (#91). It is invisible to a grep for
             // call sites, which is why three hand audits walked past this.
+            //
+            // Both OEB 1.x types: OPS 2.0.1 § 1.3.7 lists each as
+            // "Deprecated". `text/html` is OPF-035, and in an OEBPS 1.2
+            // package the document type is the right one.
+            if !is_epub3 && !is_oeb12 && mt == "text/x-oeb1-document" {
+                report.push_full(
+                    OPF_037,
+                    Severity::Warning,
+                    "media-type 'text/x-oeb1-document' is a deprecated OEB 1.x construct",
+                    opf_path,
+                    Position::of(item),
+                    "opf.manifest_item.oeb1_document_media_type",
+                    vec![],
+                );
+            }
             if !is_epub3 && mt == "text/x-oeb1-css" {
                 report.push_full(
                     OPF_037,
@@ -9406,7 +9421,11 @@ fn check_text(
         // The raw scans must see the document exactly as authored, so they
         // run before the entity declarations below are added to it.
         let before_raw = report.messages.len();
-        crate::htm::check_raw(&t, &path, is_epub3, report);
+        let mt = content_doc_types
+            .get(path.as_str())
+            .copied()
+            .unwrap_or("application/xhtml+xml");
+        crate::htm::check_raw(&t, &path, mt, is_epub3, report);
         // An EPUB 2 document's DOCTYPE promises the XHTML DTD's named
         // entities; declare them inline so `&nbsp;` doesn't fail the parse
         // and silently skip every check below (issue #23). Line numbers are
@@ -10198,6 +10217,16 @@ fn check_text(
                     );
                 }
             }
+        }
+
+        // EPUB 2: each name in `headers` is the id of an element in the
+        // document. OPS 2.0.1 § 1.4.1.2 wants a document "valid" against the
+        // XHTML 1.1 DTD, which types the attribute IDREFS, and XML 1.0
+        // § 3.3.1 has every IDREF match an ID. epubcheck 5.4.0 has no DTD
+        // validation and says nothing. A token that is no name is the
+        // grammar's finding. EPUB 3's rule is HTML's: `htm::check_idref_resolution`.
+        if schema_validated && !is_epub3 {
+            crate::htm::check_epub2_headers(&d, &path, report);
         }
 
         // A `<link href>` must not be empty: epubcheck's XHTML schemas give it a
@@ -15876,6 +15905,8 @@ fn extract_doctype_ids(text: &str) -> Option<(String, String)> {
     let public_idx = decl.find("PUBLIC")?;
     let rest = &decl[public_idx + "PUBLIC".len()..];
     let (public_id, rest) = extract_quoted(rest)?;
+    // XML 1.0 § 4.2.2, as `htm::doctype_ids`.
+    let public_id = public_id.xml_tokens().collect::<Vec<_>>().join(" ");
     let (system_id, _) = extract_quoted(rest)?;
     Some((public_id, system_id))
 }
@@ -16045,7 +16076,22 @@ fn check_image_signatures(
                         vec![mt.to_string(), actual.to_string()],
                     );
                 }
-                let ext = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+                let file_name = path.rsplit('/').next().unwrap_or(path);
+                let Some((_, ext)) = file_name.rsplit_once('.') else {
+                    // No extension to disagree with the format, so the
+                    // message may not speak of one. epubcheck 5.4.0 calls a
+                    // sound image "corrupted" (PKG-021) for this.
+                    report.push_at_rule(
+                        PKG_022,
+                        Severity::Warning,
+                        format!("image '{path}' has no file extension; its format is '{actual}'"),
+                        path.as_str(),
+                        "opf.manifest_item.image_without_extension",
+                        vec![path.to_string(), actual.to_string()],
+                    );
+                    continue;
+                };
+                let ext = ext.to_ascii_lowercase();
                 if !crate::image::conventional_extensions(actual).contains(&ext.as_str()) {
                     report.push_at_rule(
                         PKG_022,
@@ -29404,6 +29450,8 @@ mod tests {
             vec![PKG_022],
             "wrong extension: PKG-022 alone"
         );
+        // No extension at all, in a folder whose name has a dot.
+        assert_eq!(run("a.b/image", &after_sof), vec![PKG_022]);
     }
 
     #[test]
@@ -33339,8 +33387,11 @@ mod tests {
         assert_eq!(faults("a1 1b"), 1);
         assert_eq!(faults(""), 1);
         assert_eq!(faults("a1"), 0);
-        assert_eq!(faults(" a1  b2 "), 0);
-        assert_eq!(faults("nowhere"), 0);
+        // Each name must be an id in the document, whatever element has it.
+        assert_eq!(faults(" a1  b2 "), 1);
+        assert_eq!(faults("nowhere"), 1);
+        assert_eq!(faults("nowhere neither"), 1, "one finding per attribute");
+        assert_eq!(faults(" a1  a1 "), 0);
     }
 
     /// Two `xmlns` on one start tag break XML 1.0's "Unique Att Spec", which
@@ -34635,6 +34686,10 @@ mod tests {
         // draws nothing at either version, so a change that simply stopped
         // answering would fail here.
         assert_eq!(n("2.0", "text/css"), 0);
+        assert_eq!(n("2.0", "text/x-oeb1-document"), 1);
+        assert_eq!(n("3.0", "text/x-oeb1-document"), 0);
+        assert_eq!(n("2.0", "application/xhtml+xml"), 0);
+        assert_eq!(n("2.0", "text/html"), 0, "that one is OPF-035");
     }
 
     /// `srcset` on a `<picture>`'s `<source>` is an image reference, and

@@ -10,11 +10,21 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 
 ## [Unreleased]
 
-Four checks that were missing, so some books that passed now fail, and the
-last four `rule` keys.
+Checks that were missing, so some books that passed now fail; an HTM-004 that
+was wrong in EPUB 2; and the last four `rule` keys.
 
 ### Fixed
 
+- **EPUB 2: HTM-004 was reported on documents it does not apply to:**
+  - a public identifier with a line break or a doubled space in it. XML 1.0
+    § 4.2.2 has that white space normalized before any match, so it is still
+    `-//W3C//DTD XHTML 1.1//EN`, and `&nbsp;` is declared there too. The same
+    now holds for the NCX, the package document and OPF-073;
+  - `text/html` and `text/x-oeb1-document` items. The rule is about
+    `application/xhtml+xml`, as in epubcheck.
+- **PKG-022 on an image with no file extension said the extension did not
+  match.** It now says the image has none, with its own key,
+  `opf.manifest_item.image_without_extension`. The severity is unchanged.
 - **Two `xmlns` attributes on one start tag are RSC-016 (fatal).** XML 1.0
   § 3.1, "Unique Att Spec": an attribute name "MUST NOT appear more than once
   in the same start-tag or empty-element tag". Any other repeated attribute,
@@ -26,11 +36,26 @@ last four `rule` keys.
   that file and passes, as before.
 - **EPUB 2: `headers` on a `td` or `th` must be a list of XML names.** XHTML
   1.1 types it as IDREFS, so `headers="1a"` and `headers=""` are RSC-005.
+- **EPUB 2: each name in `headers` must be an id in the document** (RSC-005).
+  OPS 2.0.1 § 1.4.1.2 requires a valid XML document, and XML 1.0 § 3.3.1 has
+  every IDREF match an ID. epubcheck 5.4.0 does not check it.
+- **EPUB 2: a comment, string or `url(` that is never closed is CSS-008,** an
+  error. OPS 2.0.1 § 3.0: "OPS style sheets follow the CSS2 syntax". EPUB 3
+  reports them at usage, as before.
+- **EPUB 2: a `text/x-oeb1-document` item is OPF-037,** a warning, as
+  `text/x-oeb1-css` already was. OPS 2.0.1 § 1.3.7 lists both as deprecated.
+- **EPUB 3: an XHTML DOCTYPE with only a `SYSTEM` identifier is HTM-004.**
+  EPUB 3.3 § 3.9 and appendix B allow XHTML none. `about:legacy-compat`
+  passes. A `PUBLIC` identifier with line breaks around the keyword, missed
+  until now, is HTM-004 too.
 - **A fault inside the `package` start tag is OPF-001 beside the RSC-016.**
   The version cannot be read from a tag the parser refused. The OPF-001
   message now says "at or before its root start tag".
 
-  epubcheck 5.4.0 reports all four. epubsana found the first three.
+  epubcheck 5.4.0 reports all of these but the dangling `headers`. epubsana
+  found the repeated `xmlns`, the `#` and the `headers` syntax. The PKG-022
+  wording and the HTM-004, CSS-008 and OPF-037 gaps came out of checking
+  bindery-cli's comparison over 7,764 books (see #153).
 
 ### Added
 
@@ -47,7 +72,8 @@ last four `rule` keys.
   A consumer that matches these ids by an absent `rule` must accept the keys.
 
 Over 574 real books and 723 epub-test-books sets, compared with
-`-u --advisory`, one verdict moved: the set with two `pageBreakSource`.
+`-u --advisory`, one verdict moved: the set with two `pageBreakSource`. One
+more set gained an OPF-037 warning.
 
 ## [0.52.0] - 2026-11-30
 

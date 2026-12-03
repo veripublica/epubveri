@@ -90,6 +90,14 @@ Each line is a place where epubveri follows the specification and epubcheck
   ([w3c/epubcheck#1743](https://github.com/w3c/epubcheck/issues/1743)). Two
   questions stay top-level only: RSC-032, since `image-set()` can carry its
   own fallback, and CSS-002, which is epubcheck's rule.
+- **EPUB 2: a name in a cell's `headers` that is no id in the document is
+  RSC-005.** OPS 2.0.1 § 1.4.1.2: an XHTML document is "a valid XML document"
+  against the XHTML 1.1 DTD, which types `headers` as IDREFS, and XML 1.0
+  § 3.3.1 has each match an ID. epubcheck 5.4.0 checks only the syntax (not
+  filed yet).
+- **A sound image whose file has no extension, or one epubcheck does not know,
+  is PKG-022, a warning.** epubcheck 5.4.0 reports it as corrupted (PKG-021, an
+  error) without reading it (not filed yet).
 - **EPUB 2 content documents are held to OPS 2.0.1's restrictions beyond
   XHTML 1.1:** a `noscript` before every `script` (§ 2.3.7), a `style` type
   other than `text/css` or `text/x-oeb1-css` (§ 2.3.8), `align="char"`

@@ -1000,7 +1000,8 @@ const FLAGGED_PROPERTIES: [&str; 2] = ["direction", "unicode-bidi"];
 /// fixers dispatch on fires below error severity; it is not suppressed).
 /// epubcheck 5.4.0 reports them all as errors: a known difference.
 ///
-/// EPUB 2 is unchanged: OPS 2.0.1 has not been read for this yet.
+/// EPUB 2 keeps the error: OPS 2.0.1 § 3.0 says "OPS style sheets follow the
+/// CSS2 syntax", a requirement on syntax EPUB 3.3 does not have.
 fn syntax_severity(is_epub3: bool) -> Severity {
     if is_epub3 {
         Severity::Usage
@@ -1223,13 +1224,18 @@ fn report_syntax_errors(
             // one, and these six are new: a comment, string or url that runs
             // to the end of input, a `\` at the end or before a newline, and
             // an undeclared namespace prefix. In EPUB 3 each is a CSS-008 at
-            // usage, like every other parse error (`syntax_severity`). In
-            // EPUB 2 they stay silent, as they were: a CSS-008 is an error
-            // there, and these would be new ones.
+            // usage, like every other parse error (`syntax_severity`).
+            //
+            // In EPUB 2 the first three are errors like an unclosed block:
+            // "OPS style sheets follow the CSS2 syntax" (OPS 2.0.1 § 3.0),
+            // whose COMMENT, STRING and URI tokens (CSS2 § 4.1.1) each end in
+            // a closing delimiter. epubcheck agrees. The rest stay silent
+            // there: CSS2 reads a lone `\` and the `|` of a prefix as DELIM
+            // tokens, and epubcheck accepts the escape and the prefix.
             SyntaxErrorKind::UnterminatedComment
             | SyntaxErrorKind::UnterminatedString
-            | SyntaxErrorKind::UnterminatedUrl
-            | SyntaxErrorKind::UnterminatedEscape
+            | SyntaxErrorKind::UnterminatedUrl => {}
+            SyntaxErrorKind::UnterminatedEscape
             | SyntaxErrorKind::InvalidEscape
             | SyntaxErrorKind::UndeclaredNamespacePrefix => {
                 if !ctx.is_epub3 {
@@ -1489,7 +1495,8 @@ fn syntax_error_slug(kind: SyntaxErrorKind) -> &'static str {
         SyntaxErrorKind::NestingTooDeep => "css.stylesheet.nesting_too_deep",
         // Never reported: `report_syntax_errors` skips it before asking.
         SyntaxErrorKind::NarrowedIdent => "css.selector.narrowed_ident",
-        // styloria 0.20's new kinds: CSS-008 in EPUB 3 only, and never
+        // styloria 0.20's new kinds: CSS-008, an open comment, string or
+        // url in both versions and the rest in EPUB 3 only, and never
         // `StrayCloseBrace` (see `report_syntax_errors`).
         SyntaxErrorKind::UnterminatedComment => "css.stylesheet.unterminated_comment",
         SyntaxErrorKind::UnterminatedString => "css.stylesheet.unterminated_string",
@@ -1545,7 +1552,7 @@ fn syntax_error_text(css: &str, e: &SyntaxError, selector: Option<&str>) -> Stri
         (K::UnexpectedToken, Some(t)) => format!("'{t}' where a declaration was expected"),
         // Never reported: `report_syntax_errors` skips it before asking.
         (K::NarrowedIdent, Some(t)) => format!("'{t}' is not an identifier code point"),
-        // styloria 0.20's new kinds, EPUB 3 only (see `report_syntax_errors`).
+        // styloria 0.20's new kinds (see `report_syntax_errors`).
         (K::UnterminatedComment, _) => "a comment runs to the end of the stylesheet".to_string(),
         (K::UnterminatedString, Some(t)) => format!("string '{t}' is never closed"),
         (K::UnterminatedUrl, Some(t)) => format!("'{t}' is never closed"),
@@ -4424,13 +4431,17 @@ mod tests {
         );
         // Each of these would draw "rule 'b' inside a style rule" and lose
         // the unterminated one if the block were read as closed.
-        for css in [
-            "a { color: red; b { } /* }",
-            "a { color: red; b { } /* c */",
-            "a { b { color: blue }",
-        ] {
+        for css in ["a { color: red; b { } /* c */", "a { b { color: blue }"] {
             assert_eq!(slugs(css), vec!["css.stylesheet.unterminated"], "{css:?}");
         }
+        // An open comment is a second fault: closing it leaves the block open.
+        assert_eq!(
+            slugs("a { color: red; b { } /* }"),
+            vec![
+                "css.stylesheet.unterminated",
+                "css.stylesheet.unterminated_comment"
+            ]
+        );
         // Open at the end although the last byte is a `}`: a dropped token
         // holds it. The byte test before styloria 0.21's `Block::closed` read
         // each of these as closed.
@@ -4498,9 +4509,9 @@ mod tests {
         );
     }
 
-    /// styloria 0.20's new parse errors are CSS-008 at usage in EPUB 3 and
-    /// silent in EPUB 2, where they were silent before; a stray `}` is said
-    /// once, by its rule's own selector error.
+    /// styloria 0.20's new parse errors are CSS-008 at usage in EPUB 3. In
+    /// EPUB 2 an unclosed comment, string or url is an error and the others
+    /// are silent. A stray `}` is said once, by its rule's own selector error.
     #[test]
     fn the_parse_errors_styloria_0_20_names() {
         let idx = empty_index();
@@ -4528,13 +4539,19 @@ mod tests {
                 "{css:?}: {:?}",
                 r.messages
             );
-            assert!(
-                !run_report2(css)
-                    .messages
-                    .iter()
-                    .any(|m| m.rule == Some(slug)),
-                "EPUB 2, {css:?}"
-            );
+            let in_epub2: Vec<_> = run_report2(css)
+                .messages
+                .iter()
+                .filter(|m| m.rule == Some(slug))
+                .map(|m| m.severity)
+                .collect();
+            let expected = match slug {
+                "css.stylesheet.unterminated_comment"
+                | "css.stylesheet.unterminated_string"
+                | "css.stylesheet.unterminated_url" => vec![Severity::Error],
+                _ => vec![],
+            };
+            assert_eq!(in_epub2, expected, "EPUB 2, {css:?}");
         }
         let stray: Vec<_> = run_report("} p { margin: 0 }", &idx)
             .messages
