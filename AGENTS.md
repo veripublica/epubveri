@@ -93,11 +93,15 @@ Each line is a place where epubveri follows the specification and epubcheck
 - **EPUB 2: a name in a cell's `headers` that is no id in the document is
   RSC-005.** OPS 2.0.1 § 1.4.1.2: an XHTML document is "a valid XML document"
   against the XHTML 1.1 DTD, which types `headers` as IDREFS, and XML 1.0
-  § 3.3.1 has each match an ID. epubcheck 5.4.0 checks only the syntax (not
-  filed yet).
+  § 3.3.1 has each match an ID. epubcheck 5.4.0 checks only the syntax
+  ([w3c/epubcheck#1795](https://github.com/w3c/epubcheck/issues/1795)).
 - **A sound image whose file has no extension, or one epubcheck does not know,
   is PKG-022, a warning.** epubcheck 5.4.0 reports it as corrupted (PKG-021, an
-  error) without reading it (not filed yet).
+  error) ([w3c/epubcheck#1793](https://github.com/w3c/epubcheck/issues/1793)).
+- **A reference with a fragment to a file that is in the container but not in
+  the manifest is RSC-008,** as it is without the fragment. epubcheck 5.4.0
+  says RSC-007, that the file could not be found
+  ([w3c/epubcheck#1794](https://github.com/w3c/epubcheck/issues/1794)).
 - **EPUB 2 content documents are held to OPS 2.0.1's restrictions beyond
   XHTML 1.1:** a `noscript` before every `script` (§ 2.3.7), a `style` type
   other than `text/css` or `text/x-oeb1-css` (§ 2.3.8), `align="char"`
