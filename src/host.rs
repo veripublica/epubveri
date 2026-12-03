@@ -7,10 +7,10 @@
 //! leaves the host and port to the scheme; there epubcheck's answer is taken,
 //! and it is the same one.
 //!
-//! **Two things the URL Standard asks are not asked here:** that a label holds
-//! only letters, digits and hyphens (`a_b.example.com`, `w,w.example.com`),
-//! and that a host ending in a number is an IPv4 address (`1.2.3.999`).
-//! epubcheck 5.4.0 accepts both, and so far so do we.
+//! **EPUB 3 has the stricter half of the URL Standard's rules as well**
+//! ([`strict_domain_error`], and no user name): "valid host string" runs the
+//! domain parser with beStrict, which epubcheck 5.4.0 does not. In EPUB 2 those
+//! hosts pass, as they do there.
 
 use unicode_normalization::UnicodeNormalization;
 
@@ -18,7 +18,7 @@ use crate::url::UnitError;
 
 /// What is wrong with `authority`, the text between `//` and the first `/`,
 /// `?` or `#`.
-pub(crate) fn authority_error(authority: &str) -> Option<UnitError> {
+pub(crate) fn authority_error(authority: &str, is_epub3: bool) -> Option<UnitError> {
     let host_and_port = match authority.rsplit_once('@') {
         // A second `@` had to be written %40.
         Some((user, _)) if user.contains('@') => return Some(UnitError::Host),
@@ -29,7 +29,13 @@ pub(crate) fn authority_error(authority: &str) -> Option<UnitError> {
         let Some((address, rest)) = after.split_once(']') else {
             return Some(UnitError::Host);
         };
-        if address.parse::<std::net::Ipv6Addr>().is_err() {
+        // "Leading zeros are not allowed" in a valid IPv6-address string.
+        let padded = || {
+            address
+                .split(':')
+                .any(|p| p.len() > 1 && p.starts_with('0'))
+        };
+        if address.parse::<std::net::Ipv6Addr>().is_err() || (is_epub3 && padded()) {
             return Some(UnitError::Host);
         }
         match rest.strip_prefix(':') {
@@ -41,8 +47,11 @@ pub(crate) fn authority_error(authority: &str) -> Option<UnitError> {
         let (host, port) = host_and_port.split_once(':').unwrap_or((host_and_port, ""));
         (Some(host), port)
     };
-    host.and_then(domain_error)
+    host.and_then(|h| domain_error(h, is_epub3))
         .or_else(|| (!is_port(port)).then_some(UnitError::Port))
+        // 4.3 has no place for a user name, and 4.4 calls it a validation
+        // error (invalid-credentials).
+        .or_else(|| (is_epub3 && authority.contains('@')).then_some(UnitError::User))
 }
 
 /// 4.3, "URL-port string": empty, or ASCII digits for a 16-bit number.
@@ -52,10 +61,9 @@ fn is_port(port: &str) -> bool {
     port.bytes().all(|b| b.is_ascii_digit()) && (digits.is_empty() || digits.parse::<u16>().is_ok())
 }
 
-/// 3.4, "valid domain", in the parts the module comment does not leave out:
-/// the domain is percent-decoded and mapped as UTS #46 maps it, and then the
+/// 3.4, "valid domain": the domain is percent-decoded and mapped as UTS #46 maps it, and then the
 /// forbidden characters and the DNS lengths are asked about.
-fn domain_error(host: &str) -> Option<UnitError> {
+fn domain_error(host: &str, is_epub3: bool) -> Option<UnitError> {
     let domain = mapped(&crate::url::percent_decode_lossy(host));
     if domain.chars().any(|c| {
         c.is_control()
@@ -68,7 +76,10 @@ fn domain_error(host: &str) -> Option<UnitError> {
         return Some(UnitError::Host);
     }
     // One dot at the end stands for the root and is not a label.
-    let domain = domain.strip_suffix('.').unwrap_or(&domain);
+    let (domain, last_dot) = match domain.strip_suffix('.') {
+        Some(d) => (d, true),
+        None => (domain.as_str(), false),
+    };
     let mut length = 0;
     for label in domain.split('.') {
         if label.is_empty() {
@@ -80,7 +91,53 @@ fn domain_error(host: &str) -> Option<UnitError> {
         }
         length += n + 1;
     }
-    (length - 1 > 253).then_some(UnitError::LongHost)
+    if length - 1 > 253 {
+        return Some(UnitError::LongHost);
+    }
+    if !is_epub3 {
+        return None;
+    }
+    strict_domain_error(domain).or_else(|| last_dot.then_some(UnitError::LastDot))
+}
+
+/// What beStrict adds (3.3): UseSTD3ASCIIRules, CheckHyphens (UTS #46 § 4.1)
+/// and, in 3.4, that a domain does not end in a number. VerifyDnsLength's
+/// "the empty root label is disallowed" (UTS #46 § 4.2) is the caller's.
+///
+/// **An underscore is let through.** UseSTD3ASCIIRules forbids it, but the
+/// standard's editor wants a definition that accounts for "code points that
+/// happen to work in practice, such as `_`" (whatwg/url#245, open), and
+/// epubcheck allows it on purpose, after a working link in a real book was
+/// reported (w3c/epubcheck#1079).
+fn strict_domain_error(domain: &str) -> Option<UnitError> {
+    let last = domain.rsplit('.').next().unwrap_or(domain);
+    let hex = last
+        .strip_prefix("0x")
+        .or_else(|| last.strip_prefix("0X"))
+        .is_some_and(|h| h.bytes().all(|b| b.is_ascii_hexdigit()));
+    if hex || last.bytes().all(|b| b.is_ascii_digit()) {
+        // A valid IPv4-address string: four numbers without leading zeros.
+        return domain
+            .parse::<std::net::Ipv4Addr>()
+            .is_err()
+            .then_some(UnitError::Ipv4);
+    }
+    domain.split('.').find_map(|label| {
+        if let Some(c) = label
+            .chars()
+            .find(|c| c.is_ascii() && !c.is_ascii_alphanumeric() && !matches!(c, '-' | '_'))
+        {
+            return Some(UnitError::HostCharacter(c));
+        }
+        // The hyphens of `xn--` are the encoding's. The label is judged
+        // decoded, and is not decoded here.
+        let encoded = label
+            .get(..4)
+            .is_some_and(|p| p.eq_ignore_ascii_case("xn--"));
+        let third_and_fourth = || label.chars().skip(2).take(2).eq(['-', '-']);
+        (!encoded && (label.starts_with('-') || label.ends_with('-') || third_and_fourth()))
+            .then_some(UnitError::Hyphen)
+    })
 }
 
 /// UTS #46's mapping, near enough for lengths and separators: compatibility
@@ -169,7 +226,7 @@ mod tests {
     use super::*;
 
     /// Every row was asked of epubcheck 5.4.0 in an `a href`, in EPUB 2 and
-    /// EPUB 3, and has its answer.
+    /// EPUB 3, and has its answer. What is an error here is one in EPUB 3 too.
     #[test]
     fn hosts_and_ports() {
         let a = |n| "a".repeat(n);
@@ -203,7 +260,7 @@ mod tests {
             &long(5),
             &format!("{}.", long(5)),
         ] {
-            assert_eq!(authority_error(ok), None, "{ok:?}");
+            assert_eq!(authority_error(ok, false), None, "{ok:?}");
         }
         for (bad, what) in [
             ("", UnitError::EmptyLabel),
@@ -247,7 +304,61 @@ mod tests {
             (&format!("{}ü", a(56)), UnitError::LongHost),
             (&long(6), UnitError::LongHost),
         ] {
-            assert_eq!(authority_error(bad), Some(what), "{bad:?}");
+            assert_eq!(authority_error(bad, false), Some(what), "{bad:?}");
+            assert!(authority_error(bad, true).is_some(), "EPUB 3: {bad:?}");
+        }
+    }
+
+    /// The URL Standard's beStrict rules. epubcheck 5.4.0 passes all of these.
+    #[test]
+    fn hosts_only_epub_2_accepts() {
+        for (host, what) in [
+            ("example.com,November", UnitError::HostCharacter(',')),
+            ("example.com)", UnitError::HostCharacter(')')),
+            ("w,w.example.com", UnitError::HostCharacter(',')),
+            ("ü,b.example.com", UnitError::HostCharacter(',')),
+            ("-a.example.com", UnitError::Hyphen),
+            ("a-.example.com", UnitError::Hyphen),
+            ("r3---sn-abc.example.com", UnitError::Hyphen),
+            ("1.2.3.999", UnitError::Ipv4),
+            ("1.2.3", UnitError::Ipv4),
+            ("1.2.3.04", UnitError::Ipv4),
+            ("256", UnitError::Ipv4),
+            ("example.0x1F", UnitError::Ipv4),
+            ("example.org.", UnitError::LastDot),
+            ("example.org.:80", UnitError::LastDot),
+            ("user@example.org", UnitError::User),
+            ("u:p@example.org:80", UnitError::User),
+            ("@example.org", UnitError::User),
+            ("[0001::1]", UnitError::Host),
+        ] {
+            assert_eq!(authority_error(host, false), None, "EPUB 2: {host:?}");
+            assert_eq!(authority_error(host, true), Some(what), "EPUB 3: {host:?}");
+        }
+        for ok in [
+            "example.org",
+            "EXAMPLE.org:80",
+            "a_b.example.com",
+            "_a.example.com",
+            "a-b.example.org",
+            "a--b.example.org",
+            "1a.2b.example",
+            "1.2.3.4",
+            "1.2.3.4:80",
+            "123.example",
+            "example.0xyz",
+            "xn--bcher-kva.example",
+            "XN--bcher-kva.example",
+            "bücher.example",
+            "çağ.example",
+            "a\u{3002}b",
+            "ex%C3%BCample.com",
+            "localhost",
+            "[::1]",
+            "[0::1]",
+            "[::ffff:1.2.3.4]:80",
+        ] {
+            assert_eq!(authority_error(ok, true), None, "{ok:?}");
         }
     }
 

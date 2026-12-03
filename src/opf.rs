@@ -3966,7 +3966,7 @@ fn check_guide_references(
                 "opf.guide.reference_unencoded_space",
                 vec![href.to_string()],
             );
-        } else if let Some(err) = crate::url::unit_error(href)
+        } else if let Some(err) = crate::url::unit_error(href, is_epub3)
             && let Some(href_attr) = attr_no_ns_node(r, "href")
         {
             // Any other strict-parse failure (`url::unit_error`), under its
@@ -4197,7 +4197,7 @@ fn check_ncx_content_fragments(
                 );
             }
             // Remote or not, epubcheck strict-parses every reference.
-            if let Some(err) = crate::url::unit_error(src)
+            if let Some(err) = crate::url::unit_error(src, is_epub3)
                 && let Some(src_attr) = attr_no_ns_node(n, "src")
             {
                 report.push_node_attr(
@@ -4246,7 +4246,7 @@ fn check_ncx_content_fragments(
                 "opf.ncx.content_src_unencoded_space",
                 vec![src.to_string()],
             );
-        } else if let Some(err) = crate::url::unit_error(src)
+        } else if let Some(err) = crate::url::unit_error(src, is_epub3)
             && let Some(src_attr) = attr_no_ns_node(n, "src")
         {
             // Everything else the strict parse rejects, kept off the space
@@ -7027,7 +7027,7 @@ fn check_text(
             } else if !href
                 .trim_start_matches(crate::url::is_url_edge_space)
                 .starts_with("data:")
-                && let Some(err) = crate::url::unit_error(href)
+                && let Some(err) = crate::url::unit_error(href, is_epub3)
             {
                 report.push_node_attr(
                     RSC_020,
@@ -8161,7 +8161,7 @@ fn check_text(
             continue;
         }
         // epubcheck strict-parses a package link like any other reference.
-        if let Some(err) = crate::url::unit_error(href) {
+        if let Some(err) = crate::url::unit_error(href, is_epub3) {
             report.push_node_attr(
                 RSC_020,
                 Severity::Error,
@@ -10985,7 +10985,7 @@ fn check_text(
                     continue;
                 };
                 if crate::url::is_absolute(href) || is_scheme_relative(href) {
-                    if let Some(err) = crate::url::unit_error(href) {
+                    if let Some(err) = crate::url::unit_error(href, is_epub3) {
                         report.push_node(
                             RSC_020,
                             Severity::Error,
@@ -11814,7 +11814,7 @@ fn check_text(
                     // the reference-side one epubcheck also reports. An anchor's
                     // absolute URL is the anchor walk's, which reports once.
                     if !(node.tag_name().name() == "a" && crate::url::is_absolute(v))
-                        && let Some(err) = crate::url::unit_error(v)
+                        && let Some(err) = crate::url::unit_error(v, is_epub3)
                     {
                         report.push_node(
                             RSC_020,
@@ -12185,7 +12185,7 @@ fn check_text(
                         // `img src`, `area href`, `object data` - is asked
                         // here, where it used to be skipped unasked.
                         if !(tag == "a" && attr == "href")
-                            && let Some(err) = crate::url::unit_error(v)
+                            && let Some(err) = crate::url::unit_error(v, is_epub3)
                         {
                             report.push_node(
                                 RSC_020,
@@ -12285,7 +12285,7 @@ fn check_text(
                     // leading-trailing-spaces-valid` in the corpus). An anchor's
                     // absolute URL is the anchor walk's, which reports once.
                     if !(tag == "a" && attr == "href" && crate::url::is_absolute(v))
-                        && let Some(err) = crate::url::unit_error(v)
+                        && let Some(err) = crate::url::unit_error(v, is_epub3)
                     {
                         report.push_node(
                             RSC_020,
@@ -14032,7 +14032,7 @@ fn check_text(
             // `url("i%zz.png")` and `url("a\\b.png")` all draw it there
             // (probed 2026-08-21 and 2026-09-25). The rules are
             // `url::unit_error`'s, read off galimatias itself.
-            if let Some(err) = crate::url::unit_error(&u) {
+            if let Some(err) = crate::url::unit_error(&u, is_epub3) {
                 report.push_full(
                     RSC_020,
                     Severity::Error,

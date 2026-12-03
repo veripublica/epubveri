@@ -356,7 +356,8 @@ pub const EXPLANATIONS: &[Explanation] = &[
         why: "Some characters may not stand as they are in a URL. The usual one is the space, which is \
               written %20. Many programs repair such an address without a word, and not all in the \
               same way. The name of a web site has rules of its own: there is something between every \
-              two dots, and a port after it is a number up to 65535.",
+              two dots, and a port after it is a number up to 65535. In EPUB 3 a comma or a bracket may \
+              not stand in the name, and no user name before it.",
         clauses: &[
             Clause {
                 spec: EPUB33,

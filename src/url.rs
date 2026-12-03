@@ -587,11 +587,12 @@ pub(crate) fn is_absolute(href: &str) -> bool {
 /// the space would otherwise be part of the host. Three books of a 2,798-book
 /// library had one, and were wrongly reported.
 pub(crate) fn has_syntax_error(href: &str) -> bool {
-    authority_error(href).is_some()
+    authority_error(href, false).is_some()
 }
 
-/// [`has_syntax_error`], saying what is wrong.
-fn authority_error(href: &str) -> Option<UnitError> {
+/// [`has_syntax_error`], saying what is wrong. `is_epub3` is
+/// [`crate::host::authority_error`]'s.
+fn authority_error(href: &str, is_epub3: bool) -> Option<UnitError> {
     let href = trim_url(href);
     let (special, rest) = if crate::opf::is_scheme_relative(href) {
         (true, href)
@@ -609,7 +610,7 @@ fn authority_error(href: &str) -> Option<UnitError> {
         return Some(UnitError::Slashes);
     };
     let authority = after.split(['/', '?', '#']).next().unwrap_or(after);
-    crate::host::authority_error(authority)
+    crate::host::authority_error(authority, is_epub3)
         // A space anywhere in an absolute URL, not only in the host. One real
         // book carries twenty, all in paths. *Interior* space only: a space at
         // either end is stripped by the URL parser and is valid, as the
@@ -715,8 +716,8 @@ pub(crate) fn is_insecure_remote(href: &str) -> bool {
 /// legal: `çağ.xhtml` is clean.
 ///
 /// The host and port have rules of their own ([`crate::host`]) and are asked
-/// last: `^`, `|`, `{` and friends are legal in a host there.
-pub(crate) fn unit_error(href: &str) -> Option<UnitError> {
+/// last. `is_epub3` matters to them alone.
+pub(crate) fn unit_error(href: &str, is_epub3: bool) -> Option<UnitError> {
     let t = href.trim_matches([' ', '\t', '\n', '\r', '\x0c']);
     let is_data = scheme(t).is_some_and(|s| s.eq_ignore_ascii_case("data"));
     let owned;
@@ -773,7 +774,7 @@ pub(crate) fn unit_error(href: &str) -> Option<UnitError> {
         }
     }
     (is_absolute(t) || crate::opf::is_scheme_relative(t))
-        .then(|| authority_error(t))
+        .then(|| authority_error(t, is_epub3))
         .flatten()
 }
 
@@ -802,6 +803,16 @@ pub(crate) enum UnitError {
     LongHost,
     /// Not a number, or above 65535.
     Port,
+    /// EPUB 3: a character in a host name that is no letter, digit or hyphen.
+    HostCharacter(char),
+    /// EPUB 3: a hyphen where a label may not have one.
+    Hyphen,
+    /// EPUB 3: the host ends in a number and is no IPv4 address.
+    Ipv4,
+    /// EPUB 3: the host ends with a dot.
+    LastDot,
+    /// EPUB 3: a user name before the host.
+    User,
 }
 
 impl UnitError {
@@ -816,6 +827,15 @@ impl UnitError {
                 "its host, or a part of it between dots, is too long".to_string()
             }
             UnitError::Port => "its port is not a number from 0 to 65535".to_string(),
+            UnitError::HostCharacter(c) => {
+                format!("its host has the character '{c}', which a host name cannot have")
+            }
+            UnitError::Hyphen => "a part of its host begins or ends with a hyphen, or has \
+                                  hyphens in its third and fourth places"
+                .to_string(),
+            UnitError::Ipv4 => "its host ends in a number but is not an IPv4 address".to_string(),
+            UnitError::LastDot => "its host ends with a dot".to_string(),
+            UnitError::User => "it has a user name before the host".to_string(),
             UnitError::Backslash => "it contains a backslash".to_string(),
             UnitError::BadPercent => {
                 "a \"%\" is not followed by two hexadecimal digits".to_string()
@@ -869,7 +889,7 @@ mod tests {
             "wss:x",
             " https:/x",
         ] {
-            assert_eq!(unit_error(bad), Some(UnitError::Slashes), "{bad}");
+            assert_eq!(unit_error(bad, false), Some(UnitError::Slashes), "{bad}");
         }
         for fine in [
             "https://x.org/",
@@ -879,7 +899,7 @@ mod tests {
             "urn:a:b",
             "x.html",
         ] {
-            assert_eq!(unit_error(fine), None, "{fine}");
+            assert_eq!(unit_error(fine, false), None, "{fine}");
         }
     }
 
@@ -1116,7 +1136,7 @@ mod tests {
                 let expected = everywhere.contains(c)
                     || (c == ' ' && !t.starts_with("data:"))
                     || (c == '#' && (p == 2 || p == 5));
-                assert_eq!(unit_error(&url).is_some(), expected, "{url:?}");
+                assert_eq!(unit_error(&url, false).is_some(), expected, "{url:?}");
             }
         }
     }
@@ -1134,10 +1154,10 @@ mod tests {
                 ("///x", Some(UnitError::EmptyLabel)),
             ] {
                 let url = format!("{scheme}{rest}");
-                assert_eq!(unit_error(&url), what, "{url}");
+                assert_eq!(unit_error(&url, false), what, "{url}");
             }
         }
-        assert_eq!(unit_error("foo://example..org:x/a"), None);
+        assert_eq!(unit_error("foo://example..org:x/a", false), None);
     }
 
     #[test]
@@ -1157,7 +1177,7 @@ mod tests {
             "http://exa^mple.com/",
             "data:image/png;base64,iVBOR\nw0KGgo=",
         ] {
-            assert_eq!(unit_error(ok), None, "{ok:?}");
+            assert_eq!(unit_error(ok, false), None, "{ok:?}");
         }
         for (bad, what) in [
             ("a\u{1}b.xhtml", UnitError::Control('\u{1}')),
@@ -1172,7 +1192,7 @@ mod tests {
             ("../a b", UnitError::Space),
             ("ch1.xhtml#a#b", UnitError::Illegal('#')),
         ] {
-            assert_eq!(unit_error(bad), Some(what), "{bad:?}");
+            assert_eq!(unit_error(bad, false), Some(what), "{bad:?}");
         }
     }
 }

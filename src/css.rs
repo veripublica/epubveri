@@ -415,7 +415,7 @@ fn check_in(
             // asked in `opf.rs`, where the reference is registered; an inline
             // `<style>`, or a sheet with no book around it, is asked here.
             if (book.is_none() || !matches!(origin, CssOrigin::File { .. }))
-                && let Some(err) = crate::url::unit_error(&url)
+                && let Some(err) = crate::url::unit_error(&url, is_epub3)
             {
                 push(
                     RSC_020,

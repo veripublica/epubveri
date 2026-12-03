@@ -569,9 +569,7 @@ fn value_syntax(ty: &str, multiple: bool) -> Option<Syntax> {
     Some(match ty {
         "text" | "search" | "tel" | "password" => (ONE_LINE, one_line),
         "url" => ("an absolute URL", |v| {
-            crate::url::is_absolute(v)
-                && !crate::url::has_syntax_error(v)
-                && crate::url::unit_error(v).is_none()
+            crate::url::is_absolute(v) && crate::url::unit_error(v, true).is_none()
         }),
         "email" if multiple => ("e-mail addresses separated by commas", |v| {
             v.split(',')

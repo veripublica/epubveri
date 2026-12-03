@@ -167,6 +167,16 @@ Each line is a place where epubveri follows the specification and epubcheck
   Normalization Form C (NFC) be used". The text and attribute values of XHTML, SVG
   and the package document are read as written, so `e&#x301;` passes; comments, CSS
   and the NCX are not read. One finding per file. epubcheck 5.4.0 has no check.
+- **EPUB 3: a host the URL Standard does not let an author write is RSC-020.**
+  EPUB 3.3 § 4.2.5: a URL string "MUST be" a valid one. URL Standard § 3.4 and
+  § 4.3, with UTS #46 § 4.1 and § 4.2, allow only letters, digits and hyphens of
+  ASCII in a host name (not `w,w.example.com`), no hyphen first, last, or both
+  third and fourth in a label, no dot at the end, no host that ends in a number
+  and is no IPv4 address (`1.2.3.999`), and no user name
+  (`http://user@example.org/`). Browsers open most such links. epubcheck 5.4.0 accepts
+  them all, and in EPUB 2 so does epubveri. An underscore passes in both versions:
+  the text forbids it, but the URL Standard's editor says the definition should
+  allow it ([whatwg/url#245](https://github.com/whatwg/url/issues/245), open).
 - **RSC-020 on a host with an encoded control character** (`http://a%01b.org/`).
   URL Standard § 3.1 forbids it in a domain; epubcheck 5.4.0 reports only a null,
   a tab and a line break. The length of a label with `ß` is counted with the `ß`
@@ -307,10 +317,6 @@ Each line is a place where epubveri follows the specification and epubcheck
   content, will never be implemented. That is the one gap in
   `docs/COVERAGE.md`.
 - **It adds no OEBPS 1.2 support** beyond what exists.
-- **It does not check every rule for a host in RSC-020.** A label with a
-  character other than letters, digits and hyphens (`a_b.example.com`) and a
-  host such as `1.2.3.999` pass, as in epubcheck. The URL Standard allows
-  neither.
 - **It reads no network and no other file.** Any such access is a security
   defect (`SECURITY.md`).
 - **It has no EPUB 3.x version gate.** Every EPUB 3 book declares

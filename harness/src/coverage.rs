@@ -307,8 +307,9 @@ const ANN: &[Ann] = &[
          content documents (relative, absolute and `data:`), SVG and CSS `url()`. \
          **The host and port** are `host.rs`, which follows the URL Standard and \
          gives epubcheck's answer on 49 of 49 shapes probed in both versions \
-         (2026-12-03). It differs on an encoded control character and on `\u{df}`, \
-         where the URL Standard is followed. And epubcheck parses the navigation document \
+         (2026-12-03). It differs where the URL Standard is followed: on an encoded control \
+         character, on `\u{df}`, and in EPUB 3 on hosts the standard's strict rules \
+         forbid (AGENTS.md has the list). And epubcheck parses the navigation document \
          twice, so a bad URL there is counted twice there and once here."),
     ("RSC-010", None,
         "Three of epubcheck's four cells. It runs RSC-010 from two places in \

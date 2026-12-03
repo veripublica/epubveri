@@ -8,6 +8,29 @@ epubveri is pre-1.0, so breaking changes land as minor-version bumps
 (`0.x.0`), per [Cargo's SemVer compatibility
 rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 
+## [Unreleased]
+
+### Changed
+
+- **EPUB 3: a host name that the URL Standard does not allow is RSC-020, an
+  error.** Some books that passed, and that epubcheck accepts, become invalid.
+  EPUB 3 asks for valid URLs, and these are not, although browsers open many of
+  them:
+  - a character such as a comma or a bracket, often from the text around the link:
+    `http://example.com,November`;
+  - a hyphen first or last in a part of the name, or both third and fourth:
+    `http://-a.example.com/`;
+  - a number at the end that makes no IPv4 address: `http://1.2.3.999/`;
+  - a dot at the end: `http://example.org./`;
+  - a user name: `http://user@example.org/`, which is often a mail address
+    without its `mailto:`.
+
+  EPUB 2 books are not affected. Letters of other scripts stay valid, and so does an
+  underscore (`http://a_b.example.com/`): the URL Standard's text forbids it, but its
+  editor says the definition should allow it
+  ([whatwg/url#245](https://github.com/whatwg/url/issues/245)). Found with
+  [epub-test-books](https://github.com/veripublica/epub-test-books).
+
 ## [0.54.1] - 2026-12-04
 
 ### Fixed
