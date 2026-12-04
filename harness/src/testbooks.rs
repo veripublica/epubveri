@@ -13,6 +13,8 @@
 //! code (0 valid, 1 invalid; anything else fails the run). A difference
 //! fails the run unless `marked.epubveri` holds the matching mark: `missed`
 //! when we say valid to an invalid book, `wrong error` the other way round.
+//! `intended` (from its v0.12.0) covers either direction: the text decides
+//! one way and we differ on purpose, as with an underscore in a host name.
 //! The CLI rather than `validate_path`, because the exit code is the contract
 //! the index states and the thing a user's script reads.
 //!
@@ -153,7 +155,7 @@ fn main() {
             if !b.marks.is_empty() {
                 stale.push(format!("{} [{}]: marked {:?}", b.book, b.epub, b.marks));
             }
-        } else if b.marks.iter().any(|m| m == mark) {
+        } else if b.marks.iter().any(|m| m == mark || m == "intended") {
             marked += 1;
         } else {
             failed.push(format!(
