@@ -506,6 +506,23 @@ pub(crate) fn scheme(href: &str) -> Option<&str> {
         .then_some(candidate)
 }
 
+/// What follows `data:` in a `data:` URL, or `None` for any other URL.
+///
+/// **A scheme has no case** (RFC 3986 § 3.1; the URL Standard lowercases it),
+/// so `DATA:image/png,…` is a `data:` URL. Compared as written, it was a remote
+/// resource here and drew RSC-006, RSC-008 and OPF-014 on a valid book.
+pub(crate) fn data_url_rest(href: &str) -> Option<&str> {
+    let href = href.trim_start_matches(is_url_edge_space);
+    scheme(href)
+        .filter(|s| s.eq_ignore_ascii_case("data"))
+        .map(|s| &href[s.len() + 1..])
+}
+
+/// Whether `href` is a `data:` URL: see [`data_url_rest`].
+pub(crate) fn is_data_url(href: &str) -> bool {
+    data_url_rest(href).is_some()
+}
+
 /// Is `c` stripped from either end of a URL before epubcheck resolves it?
 ///
 /// Its URL parser trims with Java's `Character.isWhitespace`: the C0

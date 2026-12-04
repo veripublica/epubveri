@@ -188,6 +188,15 @@ Each line is a place where epubveri follows the specification and epubcheck
   (CSS Syntax § 4.3.6), so it draws no RSC-007 or RSC-020. epubcheck 5.4.0
   reports CSS-008, RSC-007 and RSC-020 as errors
   ([w3c/epubcheck#1768](https://github.com/w3c/epubcheck/issues/1768)).
+- **A comment right after a selector is fine in CSS,** in both versions:
+  `.a/* note */ { }`. CSS 2 § 4.1.1 allows comments "anywhere outside other
+  tokens", and CSS Syntax § 4.3.2 drops them. epubcheck 5.4.0 reports CSS-008.
+- **EPUB 2: a declaration with no value is CSS-008 only where CSS 2 asks for
+  one:** in a style rule, `@media`, `@page`, `@font-face` and a `style`
+  attribute (OPS 2.0.1 § 3.0, CSS 2 § 4.1.8). CSS 2 does not know `@supports`,
+  `@keyframes` or a margin box such as `@bottom-center`, and its core grammar
+  (§ 4.1.1) takes any tokens inside them. epubcheck 5.4.0 reports CSS-008
+  there too, and on the margin box itself.
 - **CSS-001 only on a `direction` or `unicode-bidi` the parsed sheet keeps.**
   EPUB 3.3 § 6.3.1.2, as read when w3c/epub-specs#3115 closed: the property
   is forbidden when the parsed style sheet holds it, `style` attributes

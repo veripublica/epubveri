@@ -689,10 +689,7 @@ pub(crate) fn data_url_display(href: &str) -> String {
 /// the case is **kept**: epubcheck's comparison is case-sensitive, and
 /// `data:TEXT/HTML,x` is RSC-010 where `data:text/html,x` is RSC-011.
 pub(crate) fn data_url_media_type(href: &str) -> &str {
-    let rest = match href
-        .trim_start_matches(crate::url::is_url_edge_space)
-        .strip_prefix("data:")
-    {
+    let rest = match crate::url::data_url_rest(href) {
         Some(r) => r,
         None => return "",
     };
@@ -800,7 +797,7 @@ pub(crate) fn is_remote_url(href: &str) -> bool {
     // `is_remote_url(u) || is_file_url(u)`; only the ones asking "is this a
     // remote *resource*", in the RSC-008 and `remote-resources` sense, may
     // rely on this returning false.
-    if href.starts_with("data:") || is_file_url(href) {
+    if crate::url::is_data_url(href) || is_file_url(href) {
         return false;
     }
     is_scheme_relative(href) || crate::url::scheme(href).is_some()
@@ -7009,11 +7006,7 @@ fn check_text(
             // about the URL's syntax; we reported RSC-020 on top, describing a
             // path that is not a path. `data-url-in-manifest-item-error.opf`
             // is the fixture, and its payload is wrapped over eight lines.
-            if href.contains(' ')
-                && !href
-                    .trim_start_matches(crate::url::is_url_edge_space)
-                    .starts_with("data:")
-            {
+            if href.contains(' ') && !crate::url::is_data_url(href) {
                 report.push_node_attr(
                     RSC_020,
                     Severity::Error,
@@ -7024,9 +7017,7 @@ fn check_text(
                     "opf.manifest_item.unencoded_space_in_href",
                     vec![href.to_string()],
                 );
-            } else if !href
-                .trim_start_matches(crate::url::is_url_edge_space)
-                .starts_with("data:")
+            } else if !crate::url::is_data_url(href)
                 && let Some(err) = crate::url::unit_error(href, is_epub3)
             {
                 report.push_node_attr(
@@ -7069,11 +7060,7 @@ fn check_text(
             // EPUB 2 package with a `data:` manifest href draws nothing from
             // epubcheck at all - measured, so there is no id to substitute
             // the way the hyperlink site above gets RSC-010.
-            if is_epub3
-                && href
-                    .trim_start_matches(crate::url::is_url_edge_space)
-                    .starts_with("data:")
-            {
+            if is_epub3 && crate::url::is_data_url(href) {
                 report.push_node_attr(
                     RSC_029,
                     Severity::Error,
@@ -8134,7 +8121,7 @@ fn check_text(
             }
             continue;
         }
-        if href.starts_with("data:") {
+        if crate::url::is_data_url(href) {
             report.push_node_attr(
                 RSC_029,
                 Severity::Error,
@@ -11335,7 +11322,7 @@ fn check_text(
                 // epubcheck parses source sets properly
                 // (`SourceSet.parse`); we do not, and until we do this is the
                 // honest boundary.
-                if srcset_attr.value().contains("data:") {
+                if srcset_attr.value().to_ascii_lowercase().contains("data:") {
                     continue;
                 }
                 // One reference per distinct string across `src` and
@@ -12394,10 +12381,7 @@ fn check_text(
                     .attr_no_ns("href")
                     .or_else(|| node.attribute(("http://www.w3.org/1999/xlink", "href")));
                 if let Some(href) = href {
-                    if href
-                        .trim_start_matches(crate::url::is_url_edge_space)
-                        .starts_with("data:")
-                    {
+                    if crate::url::is_data_url(href) {
                         // RSC-029 is EPUB 3 only (#95): it comes from
                         // `OPSHandler30.processHyperlink`, an override the
                         // EPUB 2 handler does not have.
@@ -14583,10 +14567,7 @@ fn check_text(
                 //
                 // Keyed on the href, as the remote branch above is - a data
                 // URL has no container path to resolve either.
-                if href
-                    .trim_start_matches(crate::url::is_url_edge_space)
-                    .starts_with("data:")
-                {
+                if crate::url::is_data_url(href) {
                     let is_nav = item
                         .attr_no_ns("properties")
                         .is_some_and(|p| p.xml_tokens().any(|t| t == "nav"))
@@ -16333,6 +16314,39 @@ fn check_exempt_font_usage(
 ) {
     let (items, name_index) = (res.items, res.name_index);
     for u in crate::css::font_face_src_urls_spanned(css) {
+        // A `data:` font has no manifest item and needs none: the URL says
+        // its own type, and `CSSHandler` asks the same question of it
+        // (`ValidationContext.getMimeType`). Reported by the bindery census
+        // (#153) on `data:font/truetype`.
+        //
+        // Compared without regard to case, unlike epubcheck: a media type's
+        // name is case-insensitive (RFC 2045 § 5.1), so `FONT/TTF` is the Core
+        // Media Type.
+        if crate::url::is_data_url(&u.node) {
+            let declared = data_url_media_type(&u.node);
+            // RFC 2397: a URL that names no type is `text/plain`.
+            let mt = if declared.is_empty() {
+                "text/plain"
+            } else {
+                declared
+            };
+            if !blessed_font_type(&mt.to_ascii_lowercase(), is_epub3) {
+                report.push_full(
+                    CSS_007,
+                    Severity::Info,
+                    format!(
+                        "font '{}' has the type '{mt}', a media type reading systems need not support for fonts; \
+                         fonts need no fallback, so this is not an error",
+                        data_url_display(&u.node)
+                    ),
+                    path,
+                    origin.position(css, u.span.start),
+                    "css.font_face.non_core_media_type",
+                    vec![u.node.clone(), mt.to_string()],
+                );
+            }
+            continue;
+        }
         if is_external(&u.node) {
             // **A remote font still has a media type, and that question is
             // still asked.** epubcheck's `CSSHandler` resolves the `src` URL,
@@ -19905,6 +19919,45 @@ mod tests {
         assert!(!crate::cmt::is_core_media_type(
             "application/x-font-truetype"
         ));
+    }
+
+    /// A `data:` font declares its own type, so CSS-007 is asked of it without
+    /// a manifest item (#153).
+    #[test]
+    fn css_007_is_asked_of_a_data_font() {
+        let types = |url: &str| -> Vec<Vec<String>> {
+            let css = format!("@font-face {{ font-family: X; src: url({url}); }}");
+            crate::validate_bytes(epub_with_stylesheet(&css, "font/otf"))
+                .messages
+                .into_iter()
+                .filter(|m| m.rule == Some("css.font_face.non_core_media_type"))
+                .map(|m| m.params)
+                .collect()
+        };
+        for (url, mt) in [
+            (
+                "data:font/truetype;charset=utf-8;base64,AAEAAA==",
+                "font/truetype",
+            ),
+            ("'data:font/truetype;base64,AAEAAA=='", "font/truetype"),
+            (
+                "data:application/octet-stream;base64,AAEAAA==",
+                "application/octet-stream",
+            ),
+            ("data:;base64,AAEAAA==", "text/plain"),
+            ("data:,AA", "text/plain"),
+            ("DATA:font/truetype;base64,AAEAAA==", "font/truetype"),
+        ] {
+            let params = vec![url.trim_matches('\'').to_string(), mt.to_string()];
+            assert_eq!(types(url), vec![params], "{url}");
+        }
+        for url in [
+            "data:font/ttf;charset=utf-8;base64,AAEAAA==",
+            "data:FONT/TTF;base64,AAEAAA==",
+            "data:application/font-sfnt;base64,AAEAAA==",
+        ] {
+            assert!(types(url).is_empty(), "{url}");
+        }
     }
 
     /// CSS-007 must name the media type that made it fire, and point at the
@@ -31784,6 +31837,9 @@ mod tests {
         }
         for no in [
             "data:image/gif;base64,R0lGODlh",
+            // A scheme has no case.
+            "DATA:image/gif;base64,R0lGODlh",
+            " Data:image/gif;base64,R0lGODlh",
             "images/x.png",
             "../x.png",
             "#frag",

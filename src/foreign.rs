@@ -129,7 +129,7 @@ fn lookup_key(dir: &str, href: &str) -> Option<String> {
     let h = crate::url::trim_url(href);
     if h.is_empty()
         || h.starts_with('#')
-        || h.starts_with("data:")
+        || crate::url::is_data_url(h)
         || h.starts_with("mailto:")
         || h.starts_with("tel:")
     {
@@ -150,7 +150,7 @@ fn lookup_key(dir: &str, href: &str) -> Option<String> {
 /// there's no manifest item to look a category up from, so it's parsed
 /// directly out of the URL.
 fn data_url_media_type(href: &str) -> Option<&str> {
-    let rest = href.strip_prefix("data:")?;
+    let rest = crate::url::data_url_rest(href)?;
     let end = rest.find([',', ';'])?;
     (!rest[..end].is_empty()).then(|| &rest[..end])
 }
@@ -196,7 +196,7 @@ fn type_phrase(mt: &str) -> String {
 /// The declared media type of a reference's target, or a `data:` URL's own.
 fn media_type_of<'a>(dir: &str, href: &'a str, refs: &'a Refs<'_>) -> &'a str {
     let h = crate::url::trim_url(href);
-    if h.starts_with("data:") {
+    if crate::url::is_data_url(h) {
         return data_url_media_type(h).unwrap_or("");
     }
     lookup_key(dir, h)
@@ -228,7 +228,7 @@ fn resolve_ref(dir: &str, href: &str, refs: &Refs<'_>) -> Option<(Category, bool
     {
         return None;
     }
-    if h.starts_with("data:") {
+    if crate::url::is_data_url(h) {
         let mt = data_url_media_type(h).unwrap_or("text/plain");
         return Some((classify(mt, refs.is_epub3), false));
     }
@@ -359,7 +359,7 @@ fn check_single(
 /// `<video>` position exemption turns on.
 fn is_audio_ref(dir: &str, href: &str, status: &HashMap<String, ResourceStatus>) -> bool {
     let h = crate::url::trim_url(href);
-    if h.starts_with("data:") {
+    if crate::url::is_data_url(h) {
         let mt = data_url_media_type(h).unwrap_or("text/plain");
         return crate::cmt::base_media_type(mt).starts_with("audio/");
     }

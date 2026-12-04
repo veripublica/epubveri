@@ -348,6 +348,7 @@ fn check_in(
         origin,
         is_epub3,
         kept: &kept,
+        needs_value: !is_epub3,
     };
     // Spans whose inner syntax errors are already accounted for: see
     // `Quiet`.
@@ -856,8 +857,8 @@ fn advisory_fields(
 ///
 /// **Only a malformed item is CSS-008 here, as it was before styloria 0.12.**
 /// That is a declaration that is not `name: value` (styloria's
-/// `MalformedDeclaration` / `UnexpectedToken`) or a rule where a declaration
-/// belongs. A broken string or url inside an otherwise well-shaped
+/// `MalformedDeclaration` / `UnexpectedToken`, and in EPUB 2 one with no value,
+/// [`missing_value`]) or a rule where a declaration belongs. A broken string or url inside an otherwise well-shaped
 /// declaration was never reported on this path, and widening that is a
 /// question for epubcheck parity, not a side effect of a parser change.
 pub(crate) fn check_style_attribute(
@@ -934,6 +935,16 @@ fn check_style_attribute_declaration(
     report: &mut Report,
 ) {
     let name = &d.name;
+    if !is_epub3 && let Some(text) = missing_value(d) {
+        report.push_at_rule(
+            CSS_008,
+            syntax_severity(is_epub3),
+            text,
+            path,
+            "css.declaration.missing_value",
+            vec![name.to_string()],
+        );
+    }
     // `OBS-001`, the same rule the stylesheet walk applies. A `style`
     // attribute is where W3C's own `css-epub-hyphens`,
     // `css-epub-text-align-last` and `css-epub-word-break` tests put
@@ -1020,6 +1031,28 @@ struct Ctx<'a> {
     /// Where each declaration the parsed stylesheet keeps begins: see
     /// [`kept_declarations`].
     kept: &'a [usize],
+    /// Whether a declaration here must have a value: see [`missing_value`].
+    /// An EPUB 2 question, and off inside an at-rule CSS 2 does not define.
+    needs_value: bool,
+}
+
+/// What a declaration with no value is told in EPUB 2, or `None` when it has
+/// one.
+///
+/// **CSS 2 asks for a value and CSS Syntax does not.** OPS 2.0.1 § 3.0: "OPS
+/// style sheets follow the CSS2 syntax". There a declaration "consists of a
+/// property name, followed by a colon (:), followed by a property value"
+/// (CSS 2 § 4.1.8), and the grammar's `value` is one token or more (§ 4.1.1).
+/// `color: !important` has none either: the `!important` follows the
+/// declaration and is not its value (§ 6.4.2). CSS Syntax reads an empty value as a
+/// declaration like any other, so nothing is said in EPUB 3.
+///
+/// A custom property is not a CSS 2 property name at all, and an empty one
+/// means something where it is known (`--x:;`), so it is left alone;
+/// epubcheck 5.4.0 accepts it too.
+fn missing_value(d: &Declaration) -> Option<String> {
+    (d.value.is_empty() && !d.name.starts_with("--"))
+        .then(|| format!("CSS syntax error: property '{}' has no value", d.name))
 }
 
 /// Where each declaration the parsed stylesheet keeps begins, in source
@@ -1791,6 +1824,15 @@ fn report_unclosed(block: &Block, ctx: Ctx, report: &mut Report) -> bool {
 /// the same blocks were reported normally.
 fn walk_at_rule_block(name: &str, block: &Block, ctx: Ctx, quiet: &mut Quiet, report: &mut Report) {
     report_unclosed(block, ctx, report);
+    // CSS 2 gives the contents of these three a grammar. Every other at-rule
+    // is unknown to it, and its core grammar (§ 4.1.1) takes any tokens in an
+    // unknown block, `p { color: ; }` among them. epubcheck 5.4.0 reports a
+    // missing value there too.
+    let is = |n: &str| name.eq_ignore_ascii_case(n);
+    let ctx = Ctx {
+        needs_value: ctx.needs_value && (is("media") || is("page") || is("font-face")),
+        ..ctx
+    };
     let items = &block.node;
     if name.eq_ignore_ascii_case("font-face") {
         // A nested at-rule here was silent before 0.12 and has not been
@@ -1865,9 +1907,21 @@ fn check_declaration(d: &Spanned<Declaration>, ctx: Ctx, report: &mut Report) {
         origin,
         is_epub3,
         kept,
+        needs_value,
     } = ctx;
     let name = &d.node.name;
     let at = origin.position(css, d.node.name_span.start);
+    if needs_value && let Some(text) = missing_value(&d.node) {
+        report.push_full(
+            CSS_008,
+            ctx.syntax_severity(),
+            text,
+            css_path,
+            at,
+            "css.declaration.missing_value",
+            vec![name.to_string()],
+        );
+    }
     // `OBS-001`: EPUB 3.4 marks the `-epub-` prefixed properties, and the
     // `-epub-fullwidth` value of `text-transform`, as outdated
     // (epubcheck 5.4.0, `CSSHandler.java`:277-287). Usage severity and
@@ -2589,6 +2643,62 @@ mod tests {
     /// to no url check, and it is never CSS-008 either. epubcheck reads a
     /// target out of it and draws RSC-007 / RSC-020 on a missing or spaced
     /// one: a known difference (epub-test-books, `consume-url-token`).
+    /// CSS 2 § 4.1.8 asks a declaration for a value, and OPS 2.0.1 § 3.0 asks
+    /// for CSS 2 syntax; CSS Syntax, and so EPUB 3, takes an empty one.
+    #[test]
+    fn a_declaration_with_no_value_is_css_008_in_epub2_only() {
+        const KEY: &str = "css.declaration.missing_value";
+        let hits = |r: &Report| -> Vec<(Severity, Vec<String>)> {
+            r.messages
+                .iter()
+                .filter(|m| m.rule == Some(KEY))
+                .map(|m| (m.severity, m.params.clone()))
+                .collect()
+        };
+        let one = |n: &str| vec![(Severity::Error, vec![n.to_string()])];
+        for (css, name) in [
+            ("p { font-weight : ; }", "font-weight"),
+            ("p{color:}", "color"),
+            ("p{color:/*c*/;}", "color"),
+            ("p{color: !important;}", "color"),
+            ("@page{margin:;}", "margin"),
+            ("@media print{p{color:;}}", "color"),
+            ("@font-face{font-family:;src:url(a.otf)}", "font-family"),
+        ] {
+            assert_eq!(hits(&run_report2(css)), one(name), "{css}");
+            assert!(hits(&run_report(css, &empty_index())).is_empty(), "{css}");
+        }
+        // One per declaration, not one per rule.
+        assert_eq!(hits(&run_report2("p{color:;margin:;}")).len(), 2);
+        for css in [
+            "p{;color:red;}",
+            "p{--x:;}",
+            "p{*color:;}",
+            // CSS 2 does not know these at-rules, so it asks nothing inside.
+            "@supports (color:red){p{color:;}}",
+            "@keyframes k{from{color:;}}",
+            "@foo{@media print{p{color:;}}}",
+            "@page{@top-left{content:;}}",
+            // A comment may stand between any two tokens (§ 4.1.1, § 4.1.9).
+            ".a/*note \"0\"*/ { margin: 0; }",
+        ] {
+            assert!(hits(&run_report2(css)).is_empty(), "{css}");
+        }
+        assert!(run2(".a/*note \"0\"*/ { margin: 0; }").is_empty());
+
+        for (value, epub3, n) in [
+            ("color:;", false, 1),
+            ("color:", false, 1),
+            ("color:!important", false, 1),
+            ("color:red;;", false, 0),
+            ("color:;", true, 0),
+        ] {
+            let mut r = Report::default();
+            check_style_attribute(value, "c.xhtml", false, epub3, &mut r);
+            assert_eq!(hits(&r).len(), n, "{value} {epub3}");
+        }
+    }
+
     #[test]
     fn a_bad_url_refers_to_nothing() {
         let files = ["OEBPS/q'q.png", "OEBPS/p(p.png", "OEBPS/ok.png"];

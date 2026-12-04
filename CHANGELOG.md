@@ -8,6 +8,30 @@ epubveri is pre-1.0, so breaking changes land as minor-version bumps
 (`0.x.0`), per [Cargo's SemVer compatibility
 rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 
+## [Unreleased]
+
+### Added
+
+- **EPUB 2: a CSS declaration with no value is CSS-008, an error.** Books that
+  passed with `p { font-weight: ; }` become invalid, as in epubcheck. OPS 2.0.1
+  § 3.0 asks for CSS 2 syntax, where a declaration is a property name, a colon
+  and a value (CSS 2 § 4.1.8). This holds in a style sheet, a `style` element
+  and a `style` attribute, and `color: !important` has no value either. New key:
+  `css.declaration.missing_value`, with the property in `params`. EPUB 3 is not
+  affected. None of 575 real books changes. Reported by VirInvictus
+  ([#153](https://github.com/veripublica/epubveri/issues/153)).
+- **CSS-007 (info) is reported for a font in a `data:` URL,** such as
+  `data:font/truetype;base64,…` in EPUB 3. The URL names its own type, and
+  epubveri only read the types in the manifest. The verdict does not change.
+  Reported by VirInvictus
+  ([#153](https://github.com/veripublica/epubveri/issues/153)).
+
+### Fixed
+
+- **`DATA:` is read as `data:`.** The scheme of a URL has no case, but
+  epubveri took `DATA:image/png;base64,…` for a remote resource and reported
+  RSC-006, RSC-008 and OPF-014 on valid books.
+
 ## [0.55.0] - 2026-12-04
 
 ### Changed
