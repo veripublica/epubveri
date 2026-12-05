@@ -8,7 +8,7 @@ epubveri is pre-1.0, so breaking changes land as minor-version bumps
 (`0.x.0`), per [Cargo's SemVer compatibility
 rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 
-## [Unreleased]
+## [0.56.0] - 2026-12-05
 
 ### Changed
 
@@ -18,6 +18,7 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
   now welcome under AGPL-3.0-only; contributors keep their copyright and sign
   nothing (`CONTRIBUTING.md`). Earlier versions keep the terms they were
   released under.
+- **styloria 0.24.0,** the same code under AGPL-3.0-only alone.
 
 ### Added
 
