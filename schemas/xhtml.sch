@@ -3,7 +3,7 @@
   epubveri — EPUB 3 XHTML content-model Schematron rules.
 
   Authored from scratch for epubveri (copyright the project owner; ships
-  under the project's dual AGPL/commercial license). NOT derived from
+  under the project's AGPL-3.0-only license). NOT derived from
   epubcheck's real Schematron files, which were read only for understanding
   during design — same clean-room stance as schemas/package.sch and
   schemas/xhtml.rng.

@@ -164,16 +164,11 @@ matches how you'll load it; use `--target nodejs` for Node.
 
 ## License
 
-Dual-licensed: **AGPL-3.0-only OR a commercial license** (`LicenseRef-veripublica-Commercial`).
-Open-source use is free under the AGPL; closed/commercial embedders should contact the
-author for a commercial license. Both texts ship inside the npm package —
-`LICENSE` (the AGPL) and `LICENSE-COMMERCIAL.md` (what the `LicenseRef-` above
-means, and who to ask). `LICENSE-THIRD-PARTY.txt` holds the licences of the crates
-compiled into the package.
+Licensed under **AGPL-3.0-only**. The npm package carries `LICENSE` (the AGPL)
+and `LICENSE-THIRD-PARTY.txt`, the licences of the crates compiled into it.
 
-> `LICENSE` and `LICENSE-COMMERCIAL.md` here are copies of the repository root's:
-> `wasm-pack` only picks up licences from the crate directory. It also writes
-> `package.json` before it copies them, so npm would pack neither
-> `LICENSE-COMMERCIAL.md` nor `LICENSE-THIRD-PARTY.txt`. `scripts/publish-wasm.sh`
-> and the release workflow add both to `files`, and the workflow then checks the
-> packed list.
+> `LICENSE` here is a copy of the repository root's: `wasm-pack` only picks up
+> licences from the crate directory. It also writes `package.json` before it
+> copies them, so npm would not pack `LICENSE-THIRD-PARTY.txt`.
+> `scripts/publish-wasm.sh` and the release workflow add it to `files`, and the
+> workflow then checks the packed list.

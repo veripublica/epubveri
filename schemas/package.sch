@@ -3,7 +3,7 @@
   epubveri — EPUB package-document Schematron rules.
 
   Authored from scratch for epubveri (copyright the project owner; ships
-  under the project's dual AGPL/commercial license). NOT derived from
+  under the project's AGPL-3.0-only license). NOT derived from
   epubcheck's real Schematron files, which were read only for understanding
   during this increment's design — same
   clean-room stance as schemas/package.rng and schemas/xhtml.rng.

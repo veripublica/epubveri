@@ -10,6 +10,15 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 
 ## [Unreleased]
 
+### Changed
+
+- **epubveri is licensed under AGPL-3.0-only alone.** It is no longer also
+  offered under a commercial licence, and `LICENSE-COMMERCIAL.md` is gone from
+  the repository, the release archives and the npm package. Pull requests are
+  now welcome under AGPL-3.0-only; contributors keep their copyright and sign
+  nothing (`CONTRIBUTING.md`). Earlier versions keep the terms they were
+  released under.
+
 ### Added
 
 - **EPUB 2: a CSS declaration with no value is CSS-008, an error.** Books that

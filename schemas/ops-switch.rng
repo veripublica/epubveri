@@ -4,7 +4,7 @@
   § 2.6.3), for EPUB 2 content documents.
 
   Authored for epubveri (copyright the project owner; ships under the
-  project's dual AGPL/commercial license), from the specification's Appendix
+  project's AGPL-3.0-only license), from the specification's Appendix
   B, which § 2.6.3.1 names as the normative definition: one or more `case`,
   then exactly one `default`; `id` on all three, `required-namespace`
   (required) and `required-modules` on `case`, and no other attribute. The

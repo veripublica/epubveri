@@ -24,6 +24,6 @@ epubveri never changes your book. Its sibling [epubsana](https://github.com/veri
 
 If epubveri reports an error on a book you believe is fine, please [open an issue](https://github.com/veripublica/epubveri/issues). That's the report I most want.
 
-The licence is AGPL-3.0. If that doesn't work for your product, a commercial licence is available: see [LICENSING.md](LICENSING.md) or write to baris@kayadelen.com. I can't accept pull requests yet, and [CONTRIBUTING.md](CONTRIBUTING.md) explains why.
+The licence is AGPL-3.0; [LICENSING.md](LICENSING.md) says what it asks of you. Pull requests are welcome, and [CONTRIBUTING.md](CONTRIBUTING.md) says what makes one easy to take.
 
 Options, exit codes, the API, limits, measurements and how to build it are all in [AGENTS.md](AGENTS.md).

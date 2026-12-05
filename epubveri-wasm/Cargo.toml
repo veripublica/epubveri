@@ -4,7 +4,7 @@ version = "0.55.0"
 edition = "2024"
 rust-version = "1.95"
 description = "WebAssembly bindings for epubveri — a pure-Rust, JVM-free EPUB validator that runs in the browser."
-license = "AGPL-3.0-only OR LicenseRef-veripublica-Commercial"
+license = "AGPL-3.0-only"
 # npm's canonical `repository.url` form (git+…​.git) — this crate isn't
 # published to crates.io (publish = false), so its only consumer is
 # wasm-pack → the generated npm package.json; using the normalized form here

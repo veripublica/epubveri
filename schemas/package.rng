@@ -3,7 +3,7 @@
   epubveri — EPUB package-document (OPF) schema.
 
   Authored from scratch for epubveri (copyright the project owner; ships under
-  the project's dual AGPL/commercial license). NOT derived from epubcheck's or
+  the project's AGPL-3.0-only license). NOT derived from epubcheck's or
   W3C's schema files.
 
   The document's structure is closed, as the specification's element tables

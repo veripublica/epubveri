@@ -336,8 +336,8 @@ compared **54,514 findings across the 364 books that produced at least one**.
 (RELAX NG grammars) and `schemas/package.sch` (Schematron rules) are all
 **authored from scratch for this project** — not derived from, or copied out of,
 epubcheck's or W3C's own schema files. This is a deliberate provenance
-decision: it keeps the entire codebase's copyright clean for the dual
-AGPL/commercial licensing model (see [`LICENSING.md`](../LICENSING.md)),
+decision: it keeps the codebase's provenance clean under its licence
+(see [`LICENSING.md`](../LICENSING.md)),
 and it also means these schemas are *not* a mechanical translation of
 epubcheck's — they were built and tuned directly against real corpus
 test fixtures (see "Testing and measurement" below), which is also why

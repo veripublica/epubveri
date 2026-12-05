@@ -1,7 +1,8 @@
 # Licensing, in plain terms
 
-`epubveri` is dual-licensed: **AGPL-3.0-only** ([`LICENSE`](./LICENSE)) **OR** a
-commercial license ([`LICENSE-COMMERCIAL.md`](./LICENSE-COMMERCIAL.md)).
+`epubveri` is licensed under **AGPL-3.0-only** ([`LICENSE`](./LICENSE)). Until
+version 0.55.0 it was also offered under a commercial licence; that offer has
+ended, and there is no other licence to ask for.
 
 This page answers the questions people actually ask before adopting it. It is
 short on purpose. **The full answers — including the GPL-compatibility
@@ -29,26 +30,24 @@ code path by which any part of `epubveri` can end up inside an EPUB.
 Your books are yours. Sell them, ship them to a retailer, give them away — the
 license governs this software, not the data it reads.
 
-## I check books commercially. Do I need the commercial license?
+## I check books commercially. Do I need permission?
 
 **No.** Running `epubveri` — on your own books, on customers' books, inside
-your company, as often as you like, for money — needs no commercial license and
-no permission. There is no hobbyist/commercial distinction in how you may *use*
-it.
+your company, as often as you like, for money — needs no permission. There is
+no hobbyist/commercial distinction in how you may *use* it.
 
-## What is the commercial license actually for?
+## When does the AGPL ask something of me?
 
-Two narrow cases, both about **distributing or serving this code** rather than
+In two cases, both about **distributing or serving this code** rather than
 using it:
 
-1. **Embedding `epubveri` in a closed-source product you distribute** — an
-   e-reader, an editor, a retailer's ingestion pipeline — without meeting the
-   AGPL's source-disclosure obligations.
-2. **Running a modified version as a network service** without publishing your
-   modifications.
+1. **You distribute a product that contains `epubveri`** — an e-reader, an
+   editor, a retailer's ingestion pipeline. Its source has to be available
+   under the AGPL.
+2. **You run a modified version as a network service.** Its users have to be
+   able to get your modified source.
 
-Nothing else. If you are not doing one of those two things, the AGPL is free
-and sufficient.
+If you are not doing one of those two things, the AGPL asks nothing of you.
 
 ## Can a Sigil or calibre plugin use `epubveri`? Can GPL-3.0 software?
 
@@ -59,10 +58,8 @@ which walks through GPLv3 §13 and AGPLv3 §13 and quotes both.
 
 ## Contributing
 
-External contributions are not being accepted yet — see
-[`CONTRIBUTING.md`](./CONTRIBUTING.md). Selling commercial licenses requires the
-copyright holder to hold full copyright, so a CLA has to exist before any
-external code can be merged. That mechanism is not built yet.
+Contributions are welcome under AGPL-3.0-only; see
+[`CONTRIBUTING.md`](./CONTRIBUTING.md). You keep the copyright in your work.
 
 ---
 

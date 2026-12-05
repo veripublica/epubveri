@@ -3,7 +3,7 @@
   epubveri — EPUB XHTML content-document schema (v1 / schema-engine increment "e1").
 
   Authored from scratch for epubveri (copyright the project owner; ships under
-  the project's dual AGPL/commercial license). NOT derived from epubcheck's or
+  the project's AGPL-3.0-only license). NOT derived from epubcheck's or
   W3C's XHTML/HTML5 RELAX NG schemas.
 
   Design:

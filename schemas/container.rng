@@ -3,7 +3,7 @@
   epubveri — OCF container document (META-INF/container.xml) schema.
 
   Authored from scratch for epubveri (copyright the project owner; ships under
-  the project's dual AGPL/commercial license). NOT derived from epubcheck's or
+  the project's AGPL-3.0-only license). NOT derived from epubcheck's or
   the W3C's schema files: the content models below are the ones EPUB 3.3
   (§ 4.2.6.3.1, "Container file (container.xml)"), Multiple-Rendition
   Publications 1.0 (§ 3) and OCF 2.0.1 (§ 3.5.1) define, in our own structure

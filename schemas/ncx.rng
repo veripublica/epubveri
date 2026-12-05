@@ -3,7 +3,7 @@
   epubveri — NCX (the EPUB 2 navigation control file) schema.
 
   Authored from scratch for epubveri (copyright the project owner; ships under
-  the project's dual AGPL/commercial license). NOT derived from epubcheck's or
+  the project's AGPL-3.0-only license). NOT derived from epubcheck's or
   the DAISY consortium's schema files: the content models below are the ones
   the NCX format itself defines (ANSI/NISO Z39.86-2005), expressed in our own
   structure and naming.

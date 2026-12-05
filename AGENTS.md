@@ -613,16 +613,15 @@ its source, and ask what runs before it.
 
 ## Contributing and licence
 
-External pull requests are not accepted yet (`CONTRIBUTING.md`): selling the
-commercial licence requires holding copyright over the whole codebase, and the
-contributor agreement that would allow it does not exist yet. Issues are welcome,
-and a false positive is the report the project most wants.
+Pull requests are welcome under AGPL-3.0-only (`CONTRIBUTING.md`); contributors
+keep their copyright and sign nothing. Issues are welcome too, and a false
+positive is the report the project most wants.
 
-`AGPL-3.0-only OR LicenseRef-veripublica-Commercial` (`LICENSE`,
-`LICENSE-COMMERCIAL.md`, `LICENSING.md`). `LICENSE-THIRD-PARTY.txt` holds the
-licences of the crates compiled into the binaries and the npm package. After any
-dependency change, regenerate it with `--bin notices`; the pre-flight fails if it
-is stale.
+`AGPL-3.0-only` (`LICENSE`, `LICENSING.md`). Until 0.55.0 epubveri was also
+offered under a commercial licence; that offer has ended.
+`LICENSE-THIRD-PARTY.txt` holds the licences of the crates compiled into the
+binaries and the npm package. After any dependency change, regenerate it with
+`--bin notices`; the pre-flight fails if it is stale.
 
 "epubcheck" is W3C's name. Do not reuse or imitate it in a product name, label or
 caption, and write our own message wording.
