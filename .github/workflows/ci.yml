@@ -143,42 +143,27 @@ jobs:
   # than a broken build. Keeping it separate means the red X names the cause.
   audit:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # The action is the maintained path (it caches the advisory DB and
-      # annotates the diff); `cargo install cargo-audit` per run is a slow
-      # source build for the same answer.
+      # `cargo audit` runs directly, as in epublift (family decision,
+      # 2026-12-05). `rustsec/audit-check` spent nearly all of its 3.5
+      # minutes compiling cargo-audit, needed `checks: write`, and ran on
+      # Node 20 with no release since 2024-09-23. A prebuilt binary through
+      # install-action takes seconds and needs only `contents: read`.
+      # Both versions are pinned; later bumps come with a dependency round.
       #
-      # Node 20 note (checked 2026-08-18): this is the only action left in
-      # this repo on the deprecated Node 20 runtime, and it is left there on
-      # purpose. Upstream's latest release is v2.0.0 (2024-09-23, `node20`);
-      # Node 24 landed on their `main` on 2026-03-20 (PR #48) and has gone
-      # unreleased since, with their issue #53 "make new release" open and
-      # unanswered. So there is nothing to bump to - v2.0.0 still serves
-      # node20. (Every action in this repo is now pinned to a commit, this
-      # one to v2.0.0's; `v2` upstream is a branch, not a tag, so a pin to
-      # it was never a pin. 2026-09-23.)
-      #
-      # The decision is to wait, and to pin to `rustsec/audit-check@858dc40f`
-      # only if no release comes and GitHub's removal of Node 20 breaks this
-      # job. That fallback is cheap because their Node 24 commit did not
-      # rebuild `dist/index.js`: the blob is byte-identical to v2.0.0
-      # (cb58b3398fd5aaa21674e8e3ddb5643af12a5275, 1433161 bytes), so pinning
-      # would change the declared runtime and not a line of running code.
-      # Re-verify that hash before pinning - their `main` may have moved.
-      #
-      # Scope note: warnings do not fail this job - only an actual advisory
-      # does. That is the intent: an unmaintained dependency is a thing to plan
-      # around, a vulnerability is a thing to stop for.
-      #
-      # ("today's tree ... carries one unmaintained-crate warning" was true
-      # when written and is not now - the 2026-09-09 run reports "No
-      # vulnerabilities were found / No warnings were found", the warning
-      # having left with the move off `tsify-next`. Read it off a run rather
-      # than off this comment.)
-      - name: Audit dependencies
-        uses: rustsec/audit-check@69366f33c96575abad1ee0dba8212993eecbe998 # v2.0.0
+      # Scope note: warnings (unmaintained, yanked) do not fail this job -
+      # only an actual advisory does. That is the intent: an unmaintained
+      # dependency is a thing to plan around, a vulnerability is a thing to
+      # stop for.
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@b5eb9569a29786d1a546d194cfecdb4cb75a3814 # v2.90.14
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+          tool: cargo-audit@0.23.0
+
+      - name: Audit dependencies
+        run: cargo audit
