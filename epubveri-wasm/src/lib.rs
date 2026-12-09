@@ -311,8 +311,10 @@ mod tests {
             <html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>t</title>\
             <link rel=\"stylesheet\" type=\"text/css\" href=\"s.css\"/></head>\
             <body><p>x</p></body></html>";
-        // `wobble` is not a CSS property, which is ADV-001.
-        const CSS: &str = "p { wobble: 3px; }\n";
+        // `wobble` is no element any vocabulary here has, which is ADV-003.
+        // (A name outside CSS was ADV-001 here until 0.58.0; in this EPUB 2
+        // book it is a CSS-008 now.)
+        const CSS: &str = "wobble { margin: 0; }\n";
 
         let mut buf = Vec::new();
         {

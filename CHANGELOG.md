@@ -8,6 +8,37 @@ epubveri is pre-1.0, so breaking changes land as minor-version bumps
 (`0.x.0`), per [Cargo's SemVer compatibility
 rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 
+## [Unreleased]
+
+### Added
+
+- **EPUB 2: a style sheet holding what CSS2 does not have is invalid
+  (CSS-008, error).** OPF 2.0.1 § 1.4.1.2 and OPS 2.0.1 § 1.3.7 make a
+  `text/css` file CSS 2.0, and CSS2 § 3.1 allows only Appendix D's grammar and
+  the at-rules, properties and values CSS2 defines. Read by styloria 0.25's
+  `css2_departures`. In manifest style sheets and `<style>`; a `style`
+  attribute keeps its syntax checks only. One finding per fact per file, under
+  its own rule key, so a repairer can tell a safe deletion from an unsafe one:
+  `css.css2.namespace` (params: prefix, `used`/`unused`),
+  `css.css2.property.later`, `css.css2.property.undefined`,
+  `css.css2.property.vendor_prefixed`, `css.css2.value`,
+  `css.css2.selector`, `css.css2.at_rule`, `css.css2.at_rule_misplaced`,
+  `css.css2.at_rule_prelude`, `css.css2.media_query`,
+  `css.css2.nested_rule` and `css.css2.declaration_in_media`. EPUB 3 is
+  unchanged. epubcheck 5.4.0 is silent on all of them.
+
+### Changed
+
+- **EPUB 2 books whose style sheets go beyond CSS2 are now invalid.** On 562
+  shelf books (originals read where a repair had rewritten them), 66 change
+  from valid to invalid: 43 by values alone (`white-space: pre-wrap` in 25,
+  `font-style: bold`, `text-align: align-left`, `font-size: normal`, unitless
+  lengths, `em` in `@page`), 8 by calibre's unused `@namespace h` alone, 6 by
+  both, and 9 by property names.
+- **With `--advisory`, an EPUB 2 ADV-001, ADV-002, ADV-020, ADV-021 or
+  ADV-024 on a construct that now has a CSS-008 is not given**: the same fact
+  is said once. An ADV on a name stays when the CSS-008 is about its value.
+
 ## [0.57.0] - 2026-12-09
 
 ### Added

@@ -390,6 +390,21 @@ fn check_in(
     // recovered from, anywhere in the tree, less the ones a walk above has
     // already answered for (`quiet`).
     report_syntax_errors(&syntax_errs, &sheet, &quiet, ctx, advisory, report);
+    // EPUB 2: what the sheet holds outside CSS2 (`css2`). The spans let the
+    // advisory pass below drop its own finding on the same construct.
+    let css2_spans = if is_epub3 {
+        Vec::new()
+    } else {
+        crate::css2::report(
+            &sheet,
+            css,
+            css_path,
+            origin,
+            &syntax_errs,
+            &quiet.0,
+            report,
+        )
+    };
     {
         // A top-level `@font-face` block's urls are `check_font_face`'s, which
         // asks its own questions of them.
@@ -571,6 +586,10 @@ fn check_in(
                     .iter()
                     .any(|r| matches!(&r.node, Rule::At(a) if a.name_span == d.span))
             {
+                continue;
+            }
+            // One fact, one finding: CSS-008 already says it in EPUB 2.
+            if crate::css2::covers(&css2_spans, &d) {
                 continue;
             }
             let Some((id, rule, text, params)) = advisory_fields(&d, css, is_epub3) else {
@@ -1040,12 +1059,12 @@ struct Ctx<'a> {
 /// one.
 ///
 /// **CSS 2 asks for a value and CSS Syntax does not.** OPS 2.0.1 § 3.0: "OPS
-/// style sheets follow the CSS2 syntax". There a declaration "consists of a
-/// property name, followed by a colon (:), followed by a property value"
-/// (CSS 2 § 4.1.8), and the grammar's `value` is one token or more (§ 4.1.1).
-/// `color: !important` has none either: the `!important` follows the
-/// declaration and is not its value (§ 6.4.2). CSS Syntax reads an empty value as a
-/// declaration like any other, so nothing is said in EPUB 3.
+/// style sheets follow the CSS2 syntax". CSS2's grammar (Appendix D.1) has
+/// `declaration : property ':' S* expr prio?` and `expr : term [ operator
+/// term ]*`, so a value is at least one term, and `color: !important` has
+/// none either: `prio` follows the `expr` and is not part of it. CSS Syntax
+/// reads an empty value as a declaration like any other, so nothing is said
+/// in EPUB 3.
 ///
 /// A custom property is not a CSS 2 property name at all, and an empty one
 /// means something where it is known (`--x:;`), so it is left alone;
@@ -1632,7 +1651,7 @@ fn unknown_pseudo_text(token: &str, selector: Option<&str>) -> String {
 /// `source` as a message quotes it: whitespace runs folded to one space (a
 /// selector list is often written one selector per line) and long text cut
 /// with an ellipsis. `None` when nothing but whitespace is left.
-fn quote_css(source: &str) -> Option<String> {
+pub(crate) fn quote_css(source: &str) -> Option<String> {
     const MAX_CHARS: usize = 60;
     let folded = source.split_whitespace().collect::<Vec<_>>().join(" ");
     if folded.is_empty() {
@@ -3472,12 +3491,14 @@ mod tests {
     /// CSS2 gives no reason to clear these, so they report in EPUB 2 as they do in
     /// EPUB 3: the name is unknown, its value does not fit CSS2, or the at-rule
     /// is not the one OPS 2.0.1 §3.4 is about.
+    ///
+    /// **Unless CSS-008 already says it** (0.58.0): a name outside CSS2 is an
+    /// EPUB 2 error now, and the advisory on that same name goes. An advisory
+    /// on the name stays when the CSS-008 is about the value.
     #[test]
     fn the_rest_stays_unknown_in_epub2() {
         for (css, id) in [
-            ("p { bogus: 1 }", ADV_001),
             ("p { marker-offset: banana }", ADV_001),
-            ("@font-face { font-family: F; nonsense: 1 }", ADV_002),
             (
                 "@font-face { font-family: F; font-variant: banana }",
                 ADV_002,
@@ -3494,6 +3515,18 @@ mod tests {
                 "{css}: {:?}",
                 report.messages
             );
+        }
+        for (css, id, rule) in [
+            ("p { bogus: 1 }", ADV_001, "css.css2.property.undefined"),
+            (
+                "@font-face { font-family: F; nonsense: 1 }",
+                ADV_002,
+                "css.css2.property.undefined",
+            ),
+        ] {
+            let report = run_advisory_epub2(css);
+            assert_eq!(count(&report, id), 0, "{css}: {:?}", report.messages);
+            assert_eq!(only(&report, CSS_008).rule, Some(rule), "{css}");
         }
     }
 
@@ -3548,17 +3581,19 @@ mod tests {
     /// the name and the value as written, and no at-rule param.
     #[test]
     fn an_invalid_value_is_adv024() {
-        for report in [
-            run_advisory("p { font-style: bold }"),
-            run_advisory_epub2("p { font-style: bold }"),
-        ] {
-            let m = only(&report, ADV_024);
-            assert_eq!(m.severity, Severity::Usage);
-            assert_eq!(m.rule, Some("css.value.invalid"));
-            assert_eq!(m.params, vec!["font-style", "bold"]);
-            assert!(m.text.contains("is not a valid value"), "{}", m.text);
-            assert!(m.position.is_some());
-        }
+        let report = run_advisory("p { font-style: bold }");
+        let m = only(&report, ADV_024);
+        assert_eq!(m.severity, Severity::Usage);
+        assert_eq!(m.rule, Some("css.value.invalid"));
+        assert_eq!(m.params, vec!["font-style", "bold"]);
+        assert!(m.text.contains("is not a valid value"), "{}", m.text);
+        assert!(m.position.is_some());
+        // In EPUB 2 the same value is a CSS-008 (0.58.0), said once.
+        let report = run_advisory_epub2("p { font-style: bold }");
+        assert_eq!(count(&report, ADV_024), 0, "{:?}", report.messages);
+        let m = only(&report, CSS_008);
+        assert_eq!(m.rule, Some("css.css2.value"));
+        assert_eq!(m.params, vec!["font-style", "bold"]);
     }
 
     /// Off by default, like every `ADV-*`: it can never reach the verdict.
@@ -3628,15 +3663,15 @@ mod tests {
     /// matter, and both paths say why it is not simply a typo.
     #[test]
     fn a_unitless_number_names_quirks_mode() {
-        for report in [
-            run_advisory("p { width: 150 }"),
-            run_advisory_epub2("p { width: 150 }"),
-        ] {
-            let m = only(&report, ADV_024);
-            assert_eq!(m.rule, Some("css.value.unitless_number"));
-            assert_eq!(m.params, vec!["width", "150"]);
-            assert!(m.text.contains("quirks mode"), "{}", m.text);
-        }
+        let report = run_advisory("p { width: 150 }");
+        let m = only(&report, ADV_024);
+        assert_eq!(m.rule, Some("css.value.unitless_number"));
+        assert_eq!(m.params, vec!["width", "150"]);
+        assert!(m.text.contains("quirks mode"), "{}", m.text);
+        // EPUB 2: CSS2 takes no unitless length either, and CSS-008 says so.
+        let report = run_advisory_epub2("p { width: 150 }");
+        assert_eq!(count(&report, ADV_024), 0, "{:?}", report.messages);
+        assert_eq!(only(&report, CSS_008).rule, Some("css.css2.value"));
         // On no quirk's list, so plainly invalid.
         let report = run_advisory("p { border-collapse: 0 }");
         assert_eq!(only(&report, ADV_024).rule, Some("css.value.invalid"));

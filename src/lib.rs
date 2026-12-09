@@ -25,6 +25,7 @@ pub(crate) mod attr_values;
 pub(crate) mod attrs;
 pub mod cmt;
 pub mod css;
+mod css2;
 pub mod dict;
 pub mod edupub;
 pub mod encoding;

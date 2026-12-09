@@ -197,6 +197,19 @@ Each line is a place where epubveri follows the specification and epubcheck
   `@keyframes` or a margin box such as `@bottom-center`, and its core grammar
   (§ 4.1.1) takes any tokens inside them. epubcheck 5.4.0 reports CSS-008
   there too, and on the margin box itself.
+- **EPUB 2: what CSS2 does not have is CSS-008, an error,** in a manifest
+  style sheet and in `<style>`. OPF 2.0.1 § 1.4.1.2 holds a `text/css` file to
+  its media type, OPS 2.0.1 § 1.3.7 makes that "CSS 2.0", and CSS2 § 3.1 says
+  a valid style sheet follows Appendix D's grammar and holds "only at-rules,
+  property names, and property values defined in this specification". So
+  `@namespace`, `@supports`, `hyphens`, `-webkit-hyphens`, `white-space:
+  pre-wrap`, `margin: 0.5em` in `@page` (§ 13.2.1), `p ~ p` and `p::before`
+  are errors in EPUB 2; `:last-child` and `#1abc` are not, since the grammar
+  takes any name there. The 2003 errata's Known Errors are applied, not its
+  sentence making CSS 2.1 the errata. Not in a `style` attribute, which no
+  clause gives a CSS level. The rule keys are `css.css2.*`
+  ([`src/css2.rs`](src/css2.rs)); one finding per fact per file. epubcheck
+  5.4.0 accepts them all.
 - **CSS-001 only on a `direction` or `unicode-bidi` the parsed sheet keeps.**
   EPUB 3.3 § 6.3.1.2, as read when w3c/epub-specs#3115 closed: the property
   is forbidden when the parsed style sheet holds it, `style` attributes
