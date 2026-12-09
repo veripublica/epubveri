@@ -369,9 +369,9 @@ checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
 
 [[package]]
 name = "styloria"
-version = "0.24.0"
+version = "0.25.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5d40b084ad3995a7699332b68d35fa3c6517f036950e622aa2ec3b18d2a1275e"
+checksum = "8549dc6069e751d7cd8e00fc711b0bebef53461bb8c58ba2df2f21c271be39a9"
 
 [[package]]
 name = "syn"

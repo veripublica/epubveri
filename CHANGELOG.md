@@ -43,6 +43,11 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 - **serde_json 1.0.157**, for RUSTSEC-2026-0649, -0650 and -0659. epubveri only
   writes JSON and parses none, so none of the three reached it. With it:
   serde 1.0.230, memchr 2.8.4 and getrandom 0.4.4.
+- **styloria 0.25.0.** It adds a CSS2 (Appendix D) conformance module that
+  epubveri does not call yet, and reads CSS2's value grammars more strictly.
+  Gated on 2,763 books in both modes: the output is byte-identical.
+- **CI runs `cargo audit` directly**, pinned (cargo-audit 0.23.0), in place of
+  the audit action; the jobs need only read access.
 
 ## [0.56.0] - 2026-12-05
 
