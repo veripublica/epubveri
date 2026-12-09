@@ -12596,6 +12596,7 @@ fn check_text(
                     origin,
                     advisory,
                     is_epub3,
+                    !is_epub3 && crate::css::style_is_css2(node),
                     report,
                 );
                 crate::opf::check_exempt_font_usage(
@@ -13534,6 +13535,7 @@ fn check_text(
                 origin,
                 advisory,
                 is_epub3,
+                !is_epub3 && crate::css::style_is_css2(st),
                 report,
             );
             check_exempt_font_usage(
@@ -13925,6 +13927,7 @@ fn check_text(
             crate::css::CssOrigin::File { bytes: Some(&b) },
             advisory,
             is_epub3,
+            !is_epub3,
             report,
         );
         // RSC-008: a standalone (manifest-declared) stylesheet can

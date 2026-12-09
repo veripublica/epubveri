@@ -206,8 +206,10 @@ Each line is a place where epubveri follows the specification and epubcheck
   pre-wrap`, `margin: 0.5em` in `@page` (§ 13.2.1), `p ~ p` and `p::before`
   are errors in EPUB 2; `:last-child` and `#1abc` are not, since the grammar
   takes any name there. The 2003 errata's Known Errors are applied, not its
-  sentence making CSS 2.1 the errata. Not in a `style` attribute, which no
-  clause gives a CSS level. The rule keys are `css.css2.*`
+  sentence making CSS 2.1 the errata. OPS's own additions stay valid
+  (§ 1.3.5, § 3.3): `display: oeb-page-head`, `display: oeb-page-foot` and
+  `oeb-column-number`. Not in a `style` attribute, which no clause gives a CSS
+  level, nor in a `<style type="text/x-oeb1-css">`, which is OEBPS 1.2's. The rule keys are `css.css2.*`
   ([`src/css2.rs`](src/css2.rs)); one finding per fact per file. epubcheck
   5.4.0 accepts them all.
 - **CSS-001 only on a `direction` or `unicode-bidi` the parsed sheet keeps.**

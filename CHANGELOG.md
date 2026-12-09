@@ -16,8 +16,11 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
   (CSS-008, error).** OPF 2.0.1 § 1.4.1.2 and OPS 2.0.1 § 1.3.7 make a
   `text/css` file CSS 2.0, and CSS2 § 3.1 allows only Appendix D's grammar and
   the at-rules, properties and values CSS2 defines. Read by styloria 0.25's
-  `css2_departures`. In manifest style sheets and `<style>`; a `style`
-  attribute keeps its syntax checks only. One finding per fact per file, under
+  `css2_departures`. In manifest style sheets and `<style>` (type `text/css`
+  or none); a `style` attribute keeps its syntax checks only. OPS 2.0.1's own
+  additions are valid: `display: oeb-page-head`, `display: oeb-page-foot` and
+  `oeb-column-number` (§ 3.3); with `--advisory`, EPUB 2 no longer calls them
+  unrecognized (ADV-001) or invalid (ADV-024). One finding per fact per file, under
   its own rule key, so a repairer can tell a safe deletion from an unsafe one:
   `css.css2.namespace` (params: prefix, `used`/`unused`),
   `css.css2.property.later`, `css.css2.property.undefined`,

@@ -14,6 +14,15 @@
 //! no clause gives the attribute a CSS level, so it keeps its syntax checks
 //! only (`css::check_style_attribute`).
 //!
+//! **OPS's own CSS is valid too.** OPS 2.0.1 § 1.3.5: "A few additional
+//! properties and values have been added to support page layout, headers,
+//! and footers. These, taken together, constitute the OPS CSS 2.0 required
+//! subset." § 3.3 underlines them: `display: oeb-page-head` and
+//! `oeb-page-foot` (note 6), and the property `oeb-column-number` (note 13).
+//! A valid OPS `text/css` sheet is CSS2 plus these (epub-test-books #951,
+//! #952). Their values are not checked here: a wrong `oeb-column-number`
+//! value goes unreported, a gap and not a false finding.
+//!
 //! **Not in EPUB 3.** EPUB 3.3 asks for CSS as defined today, and a construct
 //! CSS2 lacks is CSS there.
 //!
@@ -192,6 +201,8 @@ pub(crate) fn report(
                     vec![property.to_string()],
                 ))
             }
+            Css2DepartureKind::Property { name, .. } if is_ops_property(&name) => None,
+            Css2DepartureKind::Value { property } if is_ops_value(&property, source) => None,
             Css2DepartureKind::Property { name, why } => {
                 let what = match at_rule_of(span) {
                     Some("font-face") => "@font-face descriptor",
@@ -280,6 +291,20 @@ pub(crate) fn report(
         );
     }
     spans
+}
+
+/// OPS 2.0.1 § 3.3's own property (note 13).
+pub(crate) fn is_ops_property(name: &str) -> bool {
+    name.eq_ignore_ascii_case("oeb-column-number")
+}
+
+/// OPS 2.0.1 § 3.3's own values (note 6): `display: oeb-page-head` and
+/// `display: oeb-page-foot`.
+pub(crate) fn is_ops_value(property: &str, value: &str) -> bool {
+    let value = value.trim();
+    property.eq_ignore_ascii_case("display")
+        && (value.eq_ignore_ascii_case("oeb-page-head")
+            || value.eq_ignore_ascii_case("oeb-page-foot"))
 }
 
 /// Whether an advisory diagnostic is about a fact a CSS-008 here already
@@ -560,6 +585,40 @@ mod tests {
                 .map(|m| (m.id, &m.text))
                 .collect::<Vec<_>>()
         );
+    }
+
+    /// OPS 2.0.1 § 3.3 adds three to CSS2 (epub-test-books #951, #952), and
+    /// the advisory on them goes too in EPUB 2.
+    #[test]
+    fn ops_own_css_is_valid() {
+        let css = "p { display: oeb-page-head } div { display: OEB-PAGE-FOOT } \
+                   body { oeb-column-number: 2 }";
+        let (got, r) = css2(css, true);
+        assert_eq!(got, vec![]);
+        assert!(r.messages.is_empty(), "{:?}", r.messages);
+        // In EPUB 3 they are not OPS's, and the advisory stays.
+        let mut r = Report::new();
+        crate::css::check_without_book(css, "s.css", true, true, &mut r);
+        assert!(
+            r.messages.iter().any(|m| m.id == "ADV-001"),
+            "{:?}",
+            r.messages
+        );
+    }
+
+    #[test]
+    fn an_oeb1_style_element_is_not_css2() {
+        let doc = roxmltree::Document::parse(
+            "<r><style type='text/x-oeb1-css'/><style type='text/css'/><style/>\
+             <style type='Text/CSS; charset=utf-8'/></r>",
+        )
+        .unwrap();
+        let got: Vec<bool> = doc
+            .descendants()
+            .filter(|n| n.has_tag_name("style"))
+            .map(crate::css::style_is_css2)
+            .collect();
+        assert_eq!(got, [false, true, true, true]);
     }
 
     #[test]

@@ -177,6 +177,9 @@ struct Book<'a> {
     manifest_paths: &'a HashSet<String>,
 }
 
+/// `css2` says the sheet is held to CSS2 (`crate::css2`): an EPUB 2 manifest
+/// `text/css` file, or a `<style>` whose type is `text/css` (see
+/// [`style_is_css2`]).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn check(
     css: &str,
@@ -187,6 +190,7 @@ pub(crate) fn check(
     origin: CssOrigin,
     advisory: bool,
     is_epub3: bool,
+    css2: bool,
     report: &mut Report,
 ) {
     let book = Book {
@@ -201,8 +205,23 @@ pub(crate) fn check(
         origin,
         advisory,
         is_epub3,
+        css2,
         report,
     );
+}
+
+/// Whether a `<style>` element in an EPUB 2 document is held to CSS2: its
+/// `type` is `text/css`, as OPS 2.0.1 § 2.3.8 requires and § 1.3.7 makes CSS
+/// 2.0, or absent, which is `text/css` in XHTML and SVG alike. The deprecated
+/// `text/x-oeb1-css` is OEBPS 1.2's CSS, not CSS2, so it is left out.
+pub(crate) fn style_is_css2(style: roxmltree::Node) -> bool {
+    style.attribute("type").is_none_or(|t| {
+        t.split(';')
+            .next()
+            .unwrap_or_default()
+            .trim()
+            .eq_ignore_ascii_case("text/css")
+    })
 }
 
 /// [`check`] for a stylesheet that belongs to no book, positions counted in
@@ -228,10 +247,12 @@ pub(crate) fn check_without_book(
         CssOrigin::File { bytes: None },
         advisory,
         is_epub3,
+        !is_epub3,
         report,
     );
 }
 
+#[allow(clippy::too_many_arguments)]
 fn check_in(
     css: &str,
     css_path: &str,
@@ -239,6 +260,7 @@ fn check_in(
     origin: CssOrigin,
     advisory: bool,
     is_epub3: bool,
+    css2: bool,
     report: &mut Report,
 ) {
     // Span-carrying parse: every finding below points at the exact
@@ -392,7 +414,7 @@ fn check_in(
     report_syntax_errors(&syntax_errs, &sheet, &quiet, ctx, advisory, report);
     // EPUB 2: what the sheet holds outside CSS2 (`css2`). The spans let the
     // advisory pass below drop its own finding on the same construct.
-    let css2_spans = if is_epub3 {
+    let css2_spans = if is_epub3 || !css2 {
         Vec::new()
     } else {
         crate::css2::report(
@@ -740,6 +762,19 @@ fn advisory_fields(
     source: &str,
     is_epub3: bool,
 ) -> Option<(&'static str, &'static str, String, Vec<String>)> {
+    // OPS 2.0.1 § 3.3's own CSS is valid in EPUB 2 (`crate::css2`), so
+    // "not recognized" and "not valid" would be false there.
+    if !is_epub3
+        && match &d.kind {
+            DiagnosticKind::UnknownProperty { .. } => crate::css2::is_ops_property(&d.name),
+            DiagnosticKind::InvalidValue { .. } => source
+                .get(d.span.start..d.span.end)
+                .is_some_and(|v| crate::css2::is_ops_value(&d.name, v)),
+            _ => false,
+        }
+    {
+        return None;
+    }
     Some(match d.kind {
         DiagnosticKind::UnknownProperty {
             valid_under: Some(ValidUnder::Css2),
@@ -2737,6 +2772,7 @@ mod tests {
                 CssOrigin::File { bytes: None },
                 false,
                 true,
+                false,
                 &mut report,
             );
             // Usage aside: CSS-028 names the @font-face, not a fault.
@@ -2946,6 +2982,7 @@ mod tests {
             CssOrigin::File { bytes: None },
             false,
             true,
+            false,
             &mut report,
         );
         report.messages.iter().map(|m| m.id).collect()
@@ -2966,6 +3003,7 @@ mod tests {
             // EPUB 3: the CSS-001 tests below assert the flagged-property
             // findings, which only exist at that version.
             true,
+            false,
             &mut report,
         );
         report
@@ -2984,6 +3022,7 @@ mod tests {
             CssOrigin::File { bytes: None },
             false,
             false,
+            true,
             &mut report,
         );
         report
@@ -3015,6 +3054,7 @@ mod tests {
             CssOrigin::File { bytes: Some(bytes) },
             false,
             true,
+            false,
             &mut report,
         );
         report.messages.iter().map(|m| m.id).collect()
@@ -3358,6 +3398,7 @@ mod tests {
             CssOrigin::File { bytes: None },
             true,
             true,
+            false,
             &mut report,
         );
         report
@@ -3411,6 +3452,7 @@ mod tests {
             CssOrigin::File { bytes: None },
             true,
             false,
+            true,
             &mut report,
         );
         report
@@ -3797,6 +3839,7 @@ mod tests {
                 CssOrigin::File { bytes: None },
                 false,
                 false,
+                true,
                 &mut report,
             );
             report.messages.iter().filter(|m| m.id == CSS_001).count()
@@ -3816,6 +3859,7 @@ mod tests {
             CssOrigin::File { bytes: None },
             false,
             false,
+            true,
             &mut report,
         );
         assert!(report.messages.iter().any(|m| m.id == CSS_006));
@@ -3927,6 +3971,7 @@ mod tests {
             },
             false,
             false,
+            true,
             &mut report,
         );
         assert!(!report.messages.iter().any(|m| m.id == CSS_003));
@@ -4770,6 +4815,7 @@ mod tests {
             CssOrigin::File { bytes: None },
             false,
             true,
+            false,
             &mut report,
         );
         let ids: Vec<_> = report.messages.iter().map(|m| m.id).collect();
@@ -4796,6 +4842,7 @@ mod tests {
             CssOrigin::File { bytes: None },
             false,
             true,
+            false,
             &mut report,
         );
         let ids: Vec<_> = report.messages.iter().map(|m| m.id).collect();
@@ -4862,6 +4909,7 @@ mod tests {
                 CssOrigin::File { bytes: None },
                 false,
                 true,
+                false,
                 &mut report,
             );
             report.messages.iter().filter(|m| m.id == RSC_026).count()
