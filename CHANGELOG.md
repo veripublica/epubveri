@@ -8,6 +8,42 @@ epubveri is pre-1.0, so breaking changes land as minor-version bumps
 (`0.x.0`), per [Cargo's SemVer compatibility
 rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 
+## [Unreleased]
+
+### Added
+
+- **A document that is not well-formed XML says which way, in `xml_error`.**
+  Every `*.malformed_xml` finding (content, OPF, NCX, SMIL, SVG, the
+  `META-INF` files, the rendition documents) carries one of twelve kinds in
+  `Message::xml_error` and in the JSON envelope's `data.xml_error`:
+  `xml_declaration_misplaced`, `duplicate_attribute`, `unknown_prefix`,
+  `end_tag_mismatch`, `void_element_unclosed`, `invalid_comment`,
+  `entity_reference`, `reserved_namespace`, `unexpected_end`, `no_root`,
+  `syntax` and `refused`, listed in `report::XmlErrorKind::ALL`. `params` holds
+  the names involved, as the document spells them: the repeated attribute
+  (`xml:lang`, not the parser's `lang`), the unknown prefix, the expected and
+  found end tags, the void element. The kinds are epubveri's own, mapped from
+  every parser error by a `match` with no wildcard. A repairer can now act on
+  these without reading the message. Asked for by epubsana. The verdict, the
+  message and the position do not change.
+
+### Changed
+
+- **`Message` has a new public field, `xml_error`.** Code that builds a
+  `Message` with a struct literal must add it.
+- **The `ocf.container`, `ocf.encryption`, `ocf.signatures` and
+  `ocf.meta_inf` `malformed_xml` findings no longer repeat the English parse
+  error (and the file name) in `params`.** Both stay in the message and the
+  location. `params` now holds the names above, as on every other
+  `malformed_xml` rule.
+- **An OPF or NCX `<meta>` left unclosed is no longer told "XHTML requires
+  <meta/>".** That advice is true of an HTML void element in an XHTML
+  document only. Outside XHTML the message names the expected and the found
+  end tag, as for any other element.
+- **serde_json 1.0.157**, for RUSTSEC-2026-0649, -0650 and -0659. epubveri only
+  writes JSON and parses none, so none of the three reached it. With it:
+  serde 1.0.230, memchr 2.8.4 and getrandom 0.4.4.
+
 ## [0.56.0] - 2026-12-05
 
 ### Changed

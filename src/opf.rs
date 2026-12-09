@@ -5578,17 +5578,18 @@ fn check_text(
     let doc = match parse_xml(&text) {
         Ok(d) => d,
         Err(e) => {
-            report.push_full(
+            report.push_malformed_xml(
                 RSC_016,
                 Severity::Fatal,
                 format!(
                     "OPF is not well-formed XML: {}",
-                    crate::ocf::parse_error_detail(&text, &e)
+                    crate::ocf::parse_error_detail(&text, &e, false)
                 ),
                 opf_path,
-                Position::of_parse_error(&e),
+                &e,
+                &text,
+                false,
                 "opf.package.malformed_xml",
-                Vec::new(),
             );
             // **The package's identity survives a fatal, and epubcheck keeps
             // it** (issue #126). Reading as a stream, epubcheck has already
@@ -9483,16 +9484,17 @@ fn check_text(
                     // element the author left open, so we say it ourselves.
                     // Every other parse error keeps the library's wording.
                     // See `unterminated_element_message`.
-                    let detail = crate::ocf::unterminated_element_message(&t, &e)
+                    let detail = crate::ocf::unterminated_element_message(&t, &e, true)
                         .unwrap_or_else(|| e.to_string());
-                    report.push_full(
+                    report.push_malformed_xml(
                         RSC_016,
                         Severity::Fatal,
                         format!("content document is not well-formed XML: {detail}"),
                         path.clone(),
-                        Position::of_parse_error(&e),
+                        &e,
+                        &t,
+                        true,
                         "content.malformed_xml",
-                        Vec::new(),
                     );
                 }
                 // #73: recover the references this document had already
@@ -13316,14 +13318,15 @@ fn check_text(
         let text = match parse_xml(&raw) {
             Ok(_) => raw,
             Err(e) => {
-                report.push_full(
+                report.push_malformed_xml(
                     RSC_016,
                     Severity::Fatal,
                     format!("SVG document is not well-formed XML: {e}"),
                     doc_path.clone(),
-                    Position::of_parse_error(&e),
+                    &e,
+                    &raw,
+                    false,
                     "svg.malformed_xml",
-                    Vec::new(),
                 );
                 let err_offset = if e.ran_out_of_input() {
                     raw.len()
@@ -26860,6 +26863,45 @@ mod tests {
             "EPUB 3 content-type meta must still be flagged: {:?}",
             rsc_005_rules(epub_with_ch1(ch1))
         );
+    }
+
+    /// epubsana dispatches on `xml_error` and `params`, never on the message:
+    /// a whole book, through the json envelope, must carry both.
+    #[test]
+    fn a_malformed_content_document_carries_its_xml_error_into_json() {
+        let ch1 = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
+            <html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>t</title></head>\n\
+            <body><p>a<hr>b</p></body></html>";
+        let report = crate::validate_bytes(epub_with_ch1(ch1));
+        let m = report
+            .messages
+            .iter()
+            .find(|m| m.rule == Some("content.malformed_xml"))
+            .expect("a malformed_xml finding");
+        assert_eq!(
+            m.xml_error,
+            Some(crate::report::XmlErrorKind::VoidElementUnclosed)
+        );
+        assert_eq!(m.params, vec!["hr".to_string()]);
+        assert!(
+            report
+                .messages
+                .iter()
+                .filter(|o| o.rule != Some("content.malformed_xml"))
+                .all(|o| o.xml_error.is_none()),
+            "no other rule carries a kind"
+        );
+
+        let input = crate::envelope::Input::from_report("b.epub".into(), &report, &[]);
+        let v = serde_json::to_value(&input).unwrap();
+        let item = v["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["rule"] == "content.malformed_xml")
+            .expect("the finding in json");
+        assert_eq!(item["data"]["xml_error"], "void_element_unclosed");
+        assert_eq!(item["data"]["params"], serde_json::json!(["hr"]));
     }
 
     #[test]

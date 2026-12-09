@@ -95,17 +95,18 @@ pub(crate) fn check(
             // it, and the empty target lists returned here then made the
             // *content* side look consistent with it. A book could carry an
             // unparsable overlay and report clean.
-            report.push_full(
+            report.push_malformed_xml(
                 RSC_016,
                 Severity::Fatal,
                 format!(
                     "media overlay is not well-formed XML: {}",
-                    crate::ocf::parse_error_detail(smil_xml, &e)
+                    crate::ocf::parse_error_detail(smil_xml, &e, false)
                 ),
                 smil_path,
-                Position::of_parse_error(&e),
+                &e,
+                smil_xml,
+                false,
                 "smil.malformed_xml",
-                Vec::new(),
             );
             return (text.fragments, textref_targets, text.srcs);
         }

@@ -383,6 +383,7 @@ Each item has `type`, `code`, `severity`, `message`, and when known `rule`,
 | `params` | The values interpolated into `message`, unabbreviated. |
 | `element_path`, `namespaces` | An XPath-style path to the node, and its prefix bindings. |
 | `violation_kind` | On schema violations, one of six kinds (`report::ViolationKind`). |
+| `xml_error` | On every `*.malformed_xml` finding, which way the document is not well-formed XML (`report::XmlErrorKind`, twelve kinds). |
 | `advisory_basis` | On advisories, `spec-silent`. (`spec-ahead` is no longer emitted.) |
 
 Severities are `fatal`, `error`, `warning`, `info` and `usage`. Only `fatal` and
@@ -426,7 +427,7 @@ Pin the minor version: before 1.0, breaking changes land as `0.x.0`, marked
 - `Report` has `messages`, `is_valid()`, `errors()`, `fatals()`, `warnings()`,
   `infos()`, `usages()` and `render_human()`.
 - `Message` has `id`, `severity`, `text`, `location`, `position`, `rule`,
-  `params`, `element_path`, `violation_kind` and `render_human()`.
+  `params`, `element_path`, `violation_kind`, `xml_error` and `render_human()`.
 - `check_style_text(css, label, &options)` reports what validation would say
   about that CSS in an inline `<style>`, except where its urls lead.
   `style_text_urls(css)` lists the urls. A test keeps these equal to the
@@ -441,8 +442,8 @@ their meaning without telling the consumers:
 - `htm::declare_dtd_entities`, `htm::DtdShift` and `htm::xhtml_entity`;
 - `encoding::sniff`, `encoding::Sniffed` and `encoding::parser_accepts`.
 
-The `rule`, `location`, `params` and `violation_kind` fields are part of the
-same contract. Positions and wording are not.
+The `rule`, `location`, `params`, `violation_kind` and `xml_error` fields are
+part of the same contract. Positions and wording are not.
 
 ## WebAssembly
 

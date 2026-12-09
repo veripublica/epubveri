@@ -170,6 +170,7 @@ away from it.
 | `data.params` | **yes** | The values interpolated into `message`, so you can re-render it. |
 | `data.element_path` | **yes** | XPath-style path to the offending node, with `data.namespaces` giving the prefix bindings needed to resolve it. This is the robust way to find the thing a finding is about. |
 | `data.violation_kind` | **yes** | On schema violations: which of six kinds of fault this is, without parsing the message. |
+| `data.xml_error` | **yes** | On every `*.malformed_xml` finding: which way the document is not well-formed XML (`duplicate_attribute`, `end_tag_mismatch`, `void_element_unclosed`, …; the twelve are `report::XmlErrorKind::ALL`). `data.params` then holds the names involved, as the document spells them; `Message::xml_error`'s documentation lists them per kind. `refused` is not a well-formedness fault: the file was too large or too deep to read, and a repairer must leave it alone. |
 | `data.advisory_basis` | **yes** | On `ADV-*` findings only: `spec-silent`. (`spec-ahead`, the old `NEXT-*` family, is no longer emitted.) See the note on `--advisory` below. |
 
 **Why `rule` matters.** `RSC-005` is epubcheck's catch-all for "the document

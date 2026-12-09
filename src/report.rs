@@ -359,6 +359,109 @@ impl ViolationKind {
     }
 }
 
+/// Which way a document fails to be well-formed XML, independent of how the
+/// message is worded.
+///
+/// **Our own kinds, not the parser's.** roxmltree has thirty error variants,
+/// some of which split one fault by the way its tokenizer meets it
+/// (`InvalidChar` and `InvalidChar2`). Publishing those would tie a
+/// consumer's dispatch to that parser. The mapping in
+/// `crate::ocf::XmlError::kind` is a wildcard-free `match` over every variant,
+/// so a variant a new roxmltree adds is a compile error there, not a silent
+/// reclassification, the same guarantee [`ViolationKind`] gives. A
+/// consumer's [`ALL`](XmlErrorKind::ALL) test is the backstop on its side.
+///
+/// Every kind is true in every case it is given. Where the fault has a
+/// structural description only, the name says that and no more: an end tag
+/// that closes an ancestor while a child is open is `EndTagMismatch` whether
+/// the author mis-nested two elements or forgot to close one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum XmlErrorKind {
+    /// An XML declaration (`<?xml `) anywhere but at the very start: after
+    /// whitespace, or a second one inside the document. XML 1.0 [22] puts
+    /// `XMLDecl` first in the prolog.
+    XmlDeclarationMisplaced,
+    /// One start tag gives the same attribute twice, `xmlns` and `xmlns:a`
+    /// included (XML 1.0 "Unique Att Spec"; Namespaces in XML 1.0 § 6.3).
+    DuplicateAttribute,
+    /// A prefix used on an element or attribute that no `xmlns:` declaration
+    /// in scope binds.
+    UnknownPrefix,
+    /// An end tag whose name is not that of the element still open (XML 1.0
+    /// "Element Type Match").
+    EndTagMismatch,
+    /// In an XHTML document, an HTML void element (`hr`, `br`, `img`, …)
+    /// written as a start tag with no end tag, met by its parent's end tag.
+    /// XHTML requires `<hr/>`: the one repair. Never given outside XHTML, where
+    /// an element of the same name (`meta` in an OPF or NCX) has content.
+    VoidElementUnclosed,
+    /// A comment holding `--`, which XML 1.0 [15] forbids (`--->` included).
+    InvalidComment,
+    /// An entity reference that is undeclared, malformed, recursive, or
+    /// expands to an unbalanced tag; numeric character references included.
+    EntityReference,
+    /// A misuse of the reserved `xml` or `xmlns` prefixes or of their
+    /// namespace names (Namespaces in XML 1.0 § 3).
+    ReservedNamespace,
+    /// The document ends before its root element, or a construct, is closed.
+    UnexpectedEnd,
+    /// The document has no root element.
+    NoRoot,
+    /// Any other violation of XML's grammar: a malformed name, a character
+    /// XML does not allow, `<` in an attribute value, an unknown token, a
+    /// malformed external identifier or CDATA section.
+    Syntax,
+    /// Not a well-formedness fault: the document exceeded a bound we set
+    /// before parsing (nesting depth, entity expansion, element or attribute
+    /// count) or one of the parser's limits, and was not read. A repairer must
+    /// leave such a file alone.
+    Refused,
+}
+
+impl XmlErrorKind {
+    /// Every kind, so a consumer can assert the set it knows about; see
+    /// [`ViolationKind::ALL`] for why this exists beside the enum.
+    pub const ALL: &'static [XmlErrorKind] = &[
+        XmlErrorKind::XmlDeclarationMisplaced,
+        XmlErrorKind::DuplicateAttribute,
+        XmlErrorKind::UnknownPrefix,
+        XmlErrorKind::EndTagMismatch,
+        XmlErrorKind::VoidElementUnclosed,
+        XmlErrorKind::InvalidComment,
+        XmlErrorKind::EntityReference,
+        XmlErrorKind::ReservedNamespace,
+        XmlErrorKind::UnexpectedEnd,
+        XmlErrorKind::NoRoot,
+        XmlErrorKind::Syntax,
+        XmlErrorKind::Refused,
+    ];
+
+    /// The stable machine spelling, and what the json envelope carries. Fixed
+    /// like a message ID: changing one is a breaking change.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            XmlErrorKind::XmlDeclarationMisplaced => "xml_declaration_misplaced",
+            XmlErrorKind::DuplicateAttribute => "duplicate_attribute",
+            XmlErrorKind::UnknownPrefix => "unknown_prefix",
+            XmlErrorKind::EndTagMismatch => "end_tag_mismatch",
+            XmlErrorKind::VoidElementUnclosed => "void_element_unclosed",
+            XmlErrorKind::InvalidComment => "invalid_comment",
+            XmlErrorKind::EntityReference => "entity_reference",
+            XmlErrorKind::ReservedNamespace => "reserved_namespace",
+            XmlErrorKind::UnexpectedEnd => "unexpected_end",
+            XmlErrorKind::NoRoot => "no_root",
+            XmlErrorKind::Syntax => "syntax",
+            XmlErrorKind::Refused => "refused",
+        }
+    }
+}
+
+impl fmt::Display for XmlErrorKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 impl fmt::Display for ViolationKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
@@ -451,6 +554,37 @@ pub struct Message {
     /// no-namespace `html` and a real one. The message can say so (#84); the
     /// key cannot represent it.
     pub violation_kind: Option<ViolationKind>,
+    /// Which [`XmlErrorKind`] a document that is not well-formed XML has, for
+    /// a consumer that repairs or groups these without parsing `text`
+    /// (epubsana, 2026-12-09).
+    ///
+    /// **`None` is a statement about the rule, never about the finding**, as
+    /// with [`violation_kind`](Message::violation_kind). Every finding of a
+    /// `*.malformed_xml` rule sets it, since the mapping from the parser's
+    /// errors is a total `match`, and no other rule does.
+    ///
+    /// ## What `params` carries when this is `Some`
+    ///
+    /// Only names, as the document spells them, and only for these kinds:
+    ///
+    /// - [`DuplicateAttribute`](XmlErrorKind::DuplicateAttribute): `[name]`,
+    ///   the repeated attribute's qualified name as written (`xml:lang`,
+    ///   `xmlns:a`, `xmlns`). **`position` points at the second occurrence**,
+    ///   the one the parser refused; the first stands earlier in the same tag.
+    /// - [`UnknownPrefix`](XmlErrorKind::UnknownPrefix): `[prefix]`.
+    /// - [`EndTagMismatch`](XmlErrorKind::EndTagMismatch): `[expected, found]`,
+    ///   the qualified name of the element still open and of the end tag that
+    ///   arrived instead. `position` points at that end tag.
+    /// - [`VoidElementUnclosed`](XmlErrorKind::VoidElementUnclosed): `[name]`,
+    ///   the void element's qualified name.
+    /// - [`EntityReference`](XmlErrorKind::EntityReference): `[name]` for a
+    ///   reference to an undeclared entity, nothing for the other entity
+    ///   faults.
+    ///
+    /// Every other kind carries no params. Until 0.57.0 the `ocf.*` rules
+    /// carried the English detail in `params` instead; it is in `text` alone
+    /// now.
+    pub xml_error: Option<XmlErrorKind>,
 }
 
 impl Message {
@@ -519,6 +653,7 @@ impl Report {
             params: Vec::new(),
             element_path: None,
             violation_kind: None,
+            xml_error: None,
         });
     }
 
@@ -539,6 +674,7 @@ impl Report {
             params: Vec::new(),
             element_path: None,
             violation_kind: None,
+            xml_error: None,
         });
     }
 
@@ -562,6 +698,7 @@ impl Report {
             params: Vec::new(),
             element_path: None,
             violation_kind: None,
+            xml_error: None,
         });
     }
 
@@ -588,6 +725,7 @@ impl Report {
             params,
             element_path: None,
             violation_kind: None,
+            xml_error: None,
         });
     }
 
@@ -615,6 +753,7 @@ impl Report {
             params,
             element_path: None,
             violation_kind: None,
+            xml_error: None,
         });
     }
 
@@ -644,6 +783,7 @@ impl Report {
             params,
             element_path: None,
             violation_kind: None,
+            xml_error: None,
         });
     }
 
@@ -675,6 +815,7 @@ impl Report {
             params,
             element_path: Some(element_path),
             violation_kind: None,
+            xml_error: None,
         });
     }
 
@@ -703,6 +844,7 @@ impl Report {
             params,
             element_path: Some(crate::xmlext::node_path(node)),
             violation_kind: None,
+            xml_error: None,
         });
     }
 
@@ -758,6 +900,7 @@ impl Report {
             params,
             element_path: Some(crate::xmlext::node_path_attr(node, attr)),
             violation_kind: None,
+            xml_error: None,
         });
     }
 
@@ -778,6 +921,41 @@ impl Report {
         if let Some(m) = self.messages.last_mut() {
             m.violation_kind = Some(kind);
         }
+    }
+
+    /// Push the finding for a document that is not well-formed XML: the one
+    /// way every `*.malformed_xml` rule reports, so each carries its
+    /// [`XmlErrorKind`] and the names [`Message::xml_error`] documents, and
+    /// none can forget them.
+    ///
+    /// `source` is the text that was parsed, which the names are read from.
+    /// `xhtml` says whether it is an XHTML document, the one place
+    /// [`XmlErrorKind::VoidElementUnclosed`] can be true.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn push_malformed_xml(
+        &mut self,
+        id: &'static str,
+        severity: Severity,
+        text: impl Into<String>,
+        location: impl Into<String>,
+        err: &crate::ocf::XmlError,
+        source: &str,
+        xhtml: bool,
+        rule: &'static str,
+    ) {
+        let (kind, params) = err.kind(source, xhtml);
+        self.messages.push(Message {
+            id,
+            severity,
+            text: text.into(),
+            location: Some(location.into()),
+            position: Some(Position::of_parse_error(err)),
+            rule: Some(rule),
+            params,
+            element_path: None,
+            violation_kind: None,
+            xml_error: Some(kind),
+        });
     }
 
     fn count(&self, sev: Severity) -> usize {

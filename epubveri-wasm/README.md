@@ -62,6 +62,7 @@ interface Item {
     namespaces: Map<string, string>;  // bindings that resolve element_path — a Map, see below
     advisory_basis?: string;     // "spec-silent", on ADV-* only
     violation_kind?: string;     // which of six kinds a schema violation is
+    xml_error?: string;          // which way a document is not well-formed XML
   };
 }
 

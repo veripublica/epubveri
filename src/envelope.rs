@@ -494,18 +494,22 @@ impl Item<Data> {
             m.text.clone(),
             {
                 let basis = crate::ids::advisory_basis(m.id);
-                (!m.params.is_empty() || m.element_path.is_some() || basis.is_some()).then(|| {
-                    Data {
-                        params: m.params.clone(),
-                        element_path: m.element_path.as_ref().map(|p| p.path.clone()),
-                        namespaces: m
-                            .element_path
-                            .as_ref()
-                            .map(|p| p.namespaces.clone())
-                            .unwrap_or_default(),
-                        advisory_basis: basis.map(|b| b.as_str()),
-                        violation_kind: m.violation_kind.map(|k| k.as_str()),
-                    }
+                (!m.params.is_empty()
+                    || m.element_path.is_some()
+                    || basis.is_some()
+                    || m.violation_kind.is_some()
+                    || m.xml_error.is_some())
+                .then(|| Data {
+                    params: m.params.clone(),
+                    element_path: m.element_path.as_ref().map(|p| p.path.clone()),
+                    namespaces: m
+                        .element_path
+                        .as_ref()
+                        .map(|p| p.namespaces.clone())
+                        .unwrap_or_default(),
+                    advisory_basis: basis.map(|b| b.as_str()),
+                    violation_kind: m.violation_kind.map(|k| k.as_str()),
+                    xml_error: m.xml_error.map(|k| k.as_str()),
                 })
             },
         )
@@ -557,6 +561,13 @@ pub struct Data {
     /// engine, which no other tool in the family has.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub violation_kind: Option<&'static str>,
+    /// Which [`XmlErrorKind`](crate::report::XmlErrorKind) a document that is
+    /// not well-formed XML has, as its stable machine spelling. Present on
+    /// every `*.malformed_xml` finding and on no other; see
+    /// [`Message::xml_error`](crate::report::Message::xml_error), which also
+    /// documents what `params` holds alongside it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub xml_error: Option<&'static str>,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -780,6 +791,7 @@ mod tests {
             params,
             element_path,
             violation_kind: None,
+            xml_error: None,
         }
     }
 

@@ -11,7 +11,7 @@
 
 use crate::ids::*;
 use crate::ocf::{Ocf, parse_error_detail, parse_xml};
-use crate::report::{Position, Report, Severity};
+use crate::report::{Report, Severity};
 use crate::xmlext::NodeExt;
 use crate::xmlext::XmlTokens;
 
@@ -62,17 +62,18 @@ fn check_metadata_file(ocf: &mut Ocf, report: &mut Report) {
             // meant a malformed metadata.xml was indistinguishable from a
             // correct one - including from the `dcterms:modified` check just
             // below, which then never ran.
-            report.push_full(
+            report.push_malformed_xml(
                 RSC_016,
                 Severity::Fatal,
                 format!(
                     "{METADATA} is not well-formed XML: {}",
-                    parse_error_detail(&text, &e)
+                    parse_error_detail(&text, &e, false)
                 ),
                 METADATA,
-                Position::of_parse_error(&e),
+                &e,
+                &text,
+                false,
                 "renditions.metadata_malformed_xml",
-                Vec::new(),
             );
             return;
         }
@@ -246,17 +247,20 @@ fn check_mapping_document(ocf: &mut Ocf, container_doc: &roxmltree::Document, re
                     && m.rule.is_some_and(|r| r.ends_with("malformed_xml"))
             });
             if !already_reported {
-                report.push_full(
+                // The mapping document is XHTML (EPUB Multiple-Rendition
+                // Publications 1.1 § 4.2).
+                report.push_malformed_xml(
                     RSC_016,
                     Severity::Fatal,
                     format!(
                         "rendition mapping document is not well-formed XML: {}",
-                        parse_error_detail(&text, &e)
+                        parse_error_detail(&text, &e, true)
                     ),
                     href,
-                    Position::of_parse_error(&e),
+                    &e,
+                    &text,
+                    true,
                     "renditions.mapping_malformed_xml",
-                    Vec::new(),
                 );
             }
             return;

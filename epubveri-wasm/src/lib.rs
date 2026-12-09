@@ -148,6 +148,11 @@ pub struct Data {
     /// could not be determined.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub violation_kind: Option<String>,
+    /// Which way a document is not well-formed XML (`duplicate_attribute`,
+    /// `end_tag_mismatch`, …), on every `*.malformed_xml` finding. `None` says
+    /// the rule is not one of those, never that the kind is unknown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub xml_error: Option<String>,
 }
 
 /// Validate raw EPUB bytes and return the typed [`Report`] (an envelope
@@ -235,7 +240,8 @@ fn report(
                     (!m.params.is_empty()
                         || m.element_path.is_some()
                         || basis.is_some()
-                        || m.violation_kind.is_some())
+                        || m.violation_kind.is_some()
+                        || m.xml_error.is_some())
                     .then(|| Data {
                         params: m.params.clone(),
                         element_path: m.element_path.as_ref().map(|p| p.path.clone()),
@@ -246,6 +252,7 @@ fn report(
                             .unwrap_or_default(),
                         advisory_basis: basis.map(|b| b.as_str().to_string()),
                         violation_kind: m.violation_kind.map(|k| k.as_str().to_string()),
+                        xml_error: m.xml_error.map(|k| k.as_str().to_string()),
                     })
                 },
             })

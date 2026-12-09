@@ -60,17 +60,18 @@ pub(crate) fn check(
             // character entities at all, so a `&nbsp;` in an NCX is malformed
             // there too - unlike an XHTML content document, this file has no
             // DTD-declared entity set to be lenient about.
-            report.push_full(
+            report.push_malformed_xml(
                 RSC_016,
                 Severity::Fatal,
                 format!(
                     "NCX is not well-formed XML: {}",
-                    crate::ocf::parse_error_detail(ncx_xml, &e)
+                    crate::ocf::parse_error_detail(ncx_xml, &e, false)
                 ),
                 ncx_path,
-                Position::of_parse_error(&e),
+                &e,
+                ncx_xml,
+                false,
                 "ncx.malformed_xml",
-                Vec::new(),
             );
             return;
         }

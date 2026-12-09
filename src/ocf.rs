@@ -7,7 +7,7 @@ use std::io::{Cursor, Read};
 use zip::ZipArchive;
 
 use crate::ids::*;
-use crate::report::{Position, Report, Severity};
+use crate::report::{Position, Report, Severity, XmlErrorKind};
 use crate::xmlext::NodeExt;
 use crate::xmlguard;
 
@@ -44,6 +44,83 @@ impl std::fmt::Display for XmlError {
 }
 
 impl XmlError {
+    /// Which [`XmlErrorKind`] this is, and the names
+    /// [`Message::xml_error`](crate::report::Message::xml_error) documents for
+    /// it, read from `text`, the source that was parsed.
+    ///
+    /// **A wildcard-free `match` over every roxmltree variant, on purpose.** A
+    /// variant a new roxmltree adds then fails to compile here instead of
+    /// landing in some kind unread; roxmltree's `Error` is not
+    /// `#[non_exhaustive]`, which is what makes this possible.
+    ///
+    /// `xhtml` gates [`XmlErrorKind::VoidElementUnclosed`]: an OPF or NCX
+    /// `<meta>` left open is an element with content, not a void one.
+    pub(crate) fn kind(&self, text: &str, xhtml: bool) -> (XmlErrorKind, Vec<String>) {
+        use roxmltree::Error as E;
+        let none = Vec::new;
+        match self {
+            XmlError::Refused(_) => (XmlErrorKind::Refused, none()),
+            XmlError::RepeatedXmlns(_) => (XmlErrorKind::DuplicateAttribute, vec!["xmlns".into()]),
+            XmlError::Parse(e) => match e {
+                E::UnexpectedDeclaration(_) => (XmlErrorKind::XmlDeclarationMisplaced, none()),
+                // The parser keeps the local name only (`lang` for a repeated
+                // `xml:lang`); `params` carries the name as written, read at
+                // the position, which is the repeated attribute's start.
+                E::DuplicatedAttribute(local, pos) | E::DuplicatedNamespace(local, pos) => {
+                    let name = name_at(text, *pos)
+                        .filter(|n| n.rsplit(':').next() == Some(local.as_str()))
+                        .unwrap_or(local);
+                    (XmlErrorKind::DuplicateAttribute, vec![name.to_string()])
+                }
+                E::UnknownNamespace(prefix, _) => {
+                    (XmlErrorKind::UnknownPrefix, vec![prefix.clone()])
+                }
+                E::UnexpectedCloseTag(expected, found, _) => {
+                    let local = expected.rsplit(':').next().unwrap_or(expected);
+                    if xhtml && VOID_ELEMENTS.contains(&local) {
+                        (XmlErrorKind::VoidElementUnclosed, vec![expected.clone()])
+                    } else {
+                        (
+                            XmlErrorKind::EndTagMismatch,
+                            vec![expected.clone(), found.clone()],
+                        )
+                    }
+                }
+                E::InvalidComment(_) => (XmlErrorKind::InvalidComment, none()),
+                E::UnknownEntityReference(name, _) => {
+                    (XmlErrorKind::EntityReference, vec![name.clone()])
+                }
+                E::UnexpectedEntityCloseTag(_)
+                | E::MalformedEntityReference(_)
+                | E::EntityReferenceLoop(_)
+                | E::EntityResolver(..) => (XmlErrorKind::EntityReference, none()),
+                E::InvalidXmlPrefixUri(_)
+                | E::UnexpectedXmlUri(_)
+                | E::UnexpectedXmlnsUri(_)
+                | E::InvalidElementNamePrefix(_) => (XmlErrorKind::ReservedNamespace, none()),
+                E::UnclosedRootNode | E::UnexpectedEndOfStream => {
+                    (XmlErrorKind::UnexpectedEnd, none())
+                }
+                E::NoRootNode => (XmlErrorKind::NoRoot, none()),
+                E::InvalidAttributeValue(_)
+                | E::InvalidName(_)
+                | E::NonXmlChar(..)
+                | E::InvalidChar(..)
+                | E::InvalidChar2(..)
+                | E::InvalidString(..)
+                | E::InvalidExternalID(_)
+                | E::InvalidCharacterData(_)
+                | E::UnknownToken(_) => (XmlErrorKind::Syntax, none()),
+                // `parse_xml` allows a DTD, so the first cannot arrive; the
+                // limits are the parser's. Neither says the file is malformed.
+                E::DtdDetected
+                | E::NodesLimitReached
+                | E::AttributesLimitReached
+                | E::NamespacesLimitReached => (XmlErrorKind::Refused, none()),
+            },
+        }
+    }
+
     /// Whether the parser ran out of input rather than meeting a bad token:
     /// a root that never closed, or a stream that ended mid-construct. Both
     /// report position 1:1 in roxmltree, so a caller looking for "how far did
@@ -144,6 +221,20 @@ fn second_xmlns(tag: &[u8]) -> Option<usize> {
     None
 }
 
+/// The XML name that begins at `pos` in `text`, as written: up to the first
+/// character that cannot be part of one. roxmltree counts rows by `\n` and
+/// columns in characters, from 1. `None` when the position is not inside
+/// `text` or no name starts there.
+fn name_at(text: &str, pos: roxmltree::TextPos) -> Option<&str> {
+    let line = text.split('\n').nth(pos.row.checked_sub(1)? as usize)?;
+    let start = line.char_indices().nth(pos.col.checked_sub(1)? as usize)?.0;
+    let rest = &line[start..];
+    let end = rest
+        .find(|c: char| c.is_whitespace() || matches!(c, '=' | '>' | '/' | '"' | '\''))
+        .unwrap_or(rest.len());
+    (end > 0).then(|| &rest[..end])
+}
+
 /// Whether a `roxmltree` parse error is an entity-reference problem — an
 /// undeclared named entity (`&nbsp;` with no DTD declaration), a malformed
 /// one (missing `;`), or a malformed *numeric* character reference (`&#0;`,
@@ -204,7 +295,11 @@ const VOID_ELEMENTS: &[&str] = &[
 /// legitimately nested pair earlier in the file cannot be mistaken for the
 /// culprit; the unmatched one left on the stack is it. The opener clause is
 /// dropped rather than guessed at when the scan cannot find one.
-pub(crate) fn unterminated_element_message(text: &str, err: &XmlError) -> Option<String> {
+pub(crate) fn unterminated_element_message(
+    text: &str,
+    err: &XmlError,
+    xhtml: bool,
+) -> Option<String> {
     let XmlError::Parse(roxmltree::Error::UnexpectedCloseTag(expected, actual, _)) = err else {
         return None;
     };
@@ -252,7 +347,8 @@ pub(crate) fn unterminated_element_message(text: &str, err: &XmlError) -> Option
     // For a void element the close tag is a red herring: the author did not
     // forget `</hr>`, they wrote HTML in an XHTML document, and there is
     // exactly one fix. Everywhere else the mismatched pair *is* the diagnosis.
-    let problem = if VOID_ELEMENTS.contains(&name) {
+    // Only in XHTML: an OPF's or NCX's `meta` left open has content to close.
+    let problem = if xhtml && VOID_ELEMENTS.contains(&name) {
         format!("XHTML requires <{expected}/>")
     } else {
         format!("expected </{expected}> but found </{actual}>")
@@ -267,8 +363,8 @@ pub(crate) fn unterminated_element_message(text: &str, err: &XmlError) -> Option
 /// an unclosed element is not a content-document defect: it happens in an OPF,
 /// an NCX or a `container.xml` just as readily, and a reader who met the clear
 /// sentence once should not meet the backwards one next time.
-pub(crate) fn parse_error_detail(text: &str, err: &XmlError) -> String {
-    unterminated_element_message(text, err).unwrap_or_else(|| err.to_string())
+pub(crate) fn parse_error_detail(text: &str, err: &XmlError, xhtml: bool) -> String {
+    unterminated_element_message(text, err, xhtml).unwrap_or_else(|| err.to_string())
 }
 
 /// Manually scans the ZIP's raw bytes for a genuine exact-duplicate entry
@@ -1593,17 +1689,18 @@ pub fn find_rootfiles(ocf: &mut Ocf, report: &mut Report) -> Vec<String> {
     let doc = match parse_xml(&text) {
         Ok(d) => d,
         Err(e) => {
-            report.push_full(
+            report.push_malformed_xml(
                 RSC_005,
                 Severity::Error,
                 format!(
                     "META-INF/container.xml is not well-formed XML: {}",
-                    parse_error_detail(&text, &e)
+                    parse_error_detail(&text, &e, false)
                 ),
                 CONTAINER,
-                Position::of_parse_error(&e),
+                &e,
+                &text,
+                false,
                 "ocf.container.malformed_xml",
-                vec![parse_error_detail(&text, &e).to_string()],
             );
             return Vec::new();
         }
@@ -1796,17 +1893,18 @@ pub fn check_encryption(
     let doc = match parse_xml(&text) {
         Ok(d) => d,
         Err(e) => {
-            report.push_full(
+            report.push_malformed_xml(
                 RSC_005,
                 Severity::Error,
                 format!(
                     "META-INF/encryption.xml is not well-formed XML: {}",
-                    parse_error_detail(&text, &e)
+                    parse_error_detail(&text, &e, false)
                 ),
                 ENC,
-                Position::of_parse_error(&e),
+                &e,
+                &text,
+                false,
                 "ocf.encryption.malformed_xml",
-                vec![parse_error_detail(&text, &e).to_string()],
             );
             return;
         }
@@ -2263,17 +2361,18 @@ pub fn check_ocf2_meta_files(ocf: &mut Ocf, validated_as_3: bool, report: &mut R
         let doc = match parse_xml(&text) {
             Ok(d) => d,
             Err(e) => {
-                report.push_full(
+                report.push_malformed_xml(
                     RSC_005,
                     Severity::Error,
                     format!(
                         "{name} is not well-formed XML: {}",
-                        parse_error_detail(&text, &e)
+                        parse_error_detail(&text, &e, false)
                     ),
                     name,
-                    Position::of_parse_error(&e),
+                    &e,
+                    &text,
+                    false,
                     "ocf.meta_inf.malformed_xml",
-                    vec![name.to_string(), parse_error_detail(&text, &e).to_string()],
                 );
                 continue;
             }
@@ -2328,17 +2427,18 @@ pub fn check_signatures(ocf: &mut Ocf, report: &mut Report) {
     let doc = match parse_xml(&text) {
         Ok(d) => d,
         Err(e) => {
-            report.push_full(
+            report.push_malformed_xml(
                 RSC_005,
                 Severity::Error,
                 format!(
                     "META-INF/signatures.xml is not well-formed XML: {}",
-                    parse_error_detail(&text, &e)
+                    parse_error_detail(&text, &e, false)
                 ),
                 SIG,
-                Position::of_parse_error(&e),
+                &e,
+                &text,
+                false,
                 "ocf.signatures.malformed_xml",
-                vec![parse_error_detail(&text, &e).to_string()],
             );
             return;
         }
@@ -2634,7 +2734,7 @@ mod unterminated_tag_tests {
              <head><title>t</title></head>\n<body>\n{body}\n</body></html>"
         );
         let err = parse_xml(&xml).expect_err("must not parse");
-        unterminated_element_message(&xml, &err)
+        unterminated_element_message(&xml, &err, true)
     }
 
     /// JSWolf, MobileRead #174: one unterminated `<hr>` at line 81 drew 74
@@ -2687,8 +2787,146 @@ mod unterminated_tag_tests {
         let xml = "<html xmlns=\"http://www.w3.org/1999/xhtml\">\n\
                    <head><title>t</title></head>\n<body></p>\n</body></html>";
         let err = parse_xml(xml).expect_err("must not parse");
-        let h = unterminated_element_message(xml, &err).expect("a message");
+        let h = unterminated_element_message(xml, &err, true).expect("a message");
         assert_eq!(h, "expected </body> but found </p>");
+    }
+
+    /// An OPF's or NCX's `<meta>` left open has content to close: it is no
+    /// void element there, and "XHTML requires <meta/>" would name the wrong
+    /// language and the wrong repair.
+    #[test]
+    fn a_meta_left_open_outside_xhtml_gets_no_xhtml_advice() {
+        let xml = "<ncx xmlns=\"http://www.daisy.org/z3986/2005/ncx/\">\n\
+                   <head><meta name=\"dtb:uid\" content=\"x\">\n</head></ncx>";
+        let err = parse_xml(xml).expect_err("must not parse");
+        let h = unterminated_element_message(xml, &err, false).expect("a message");
+        assert!(h.ends_with("expected </meta> but found </head>"), "got {h}");
+        assert!(!h.contains("XHTML"), "got {h}");
+    }
+}
+
+#[cfg(test)]
+mod xml_error_kind_tests {
+    use super::parse_xml;
+    use crate::report::XmlErrorKind as K;
+
+    fn kind(xml: &str, xhtml: bool) -> (K, Vec<String>) {
+        let err = parse_xml(xml).expect_err("must not parse");
+        err.kind(xml, xhtml)
+    }
+
+    fn xhtml(body: &str) -> String {
+        format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+             <html xmlns=\"http://www.w3.org/1999/xhtml\">\n\
+             <head><title>t</title></head>\n<body>\n{body}\n</body></html>"
+        )
+    }
+
+    fn names(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// The six shapes epubsana asked about (2026-12-05), each to its kind
+    /// and names.
+    #[test]
+    fn the_six_shapes_epubsana_measured() {
+        let lead = format!("\n{}", xhtml("<p>a</p>"));
+        assert_eq!(kind(&lead, true), (K::XmlDeclarationMisplaced, vec![]));
+
+        let twice = "<html xmlns=\"http://www.w3.org/1999/xhtml\" \
+                     xmlns=\"http://www.w3.org/1999/xhtml\"><head/></html>";
+        assert_eq!(
+            kind(twice, true),
+            (K::DuplicateAttribute, names(&["xmlns"]))
+        );
+
+        assert_eq!(
+            kind(&xhtml("<div>a</p></div>"), true),
+            (K::EndTagMismatch, names(&["div", "p"]))
+        );
+        assert_eq!(
+            kind(&xhtml("<p><i><b>X</i></b></p>"), true),
+            (K::EndTagMismatch, names(&["b", "i"]))
+        );
+        assert_eq!(
+            kind(&xhtml("<!-- a -- b --><p>a</p>"), true),
+            (K::InvalidComment, vec![])
+        );
+        let opf = "<package xmlns=\"http://www.idpf.org/2007/opf\">\
+                   <ns0:metadata/></package>";
+        assert_eq!(kind(opf, false), (K::UnknownPrefix, names(&["ns0"])));
+    }
+
+    /// epubsana's first ask: an unclosed void element is its own kind in
+    /// XHTML, so the void list stays here, and only in XHTML.
+    #[test]
+    fn a_void_element_left_open_is_its_own_kind_in_xhtml_only() {
+        assert_eq!(
+            kind(&xhtml("<p>a<hr>b</p>"), true),
+            (K::VoidElementUnclosed, names(&["hr"]))
+        );
+        let ncx = "<ncx xmlns=\"http://www.daisy.org/z3986/2005/ncx/\">\
+                   <head><meta name=\"a\" content=\"b\"></head></ncx>";
+        assert_eq!(
+            kind(ncx, false),
+            (K::EndTagMismatch, names(&["meta", "head"]))
+        );
+    }
+
+    /// The parser keeps only `lang` for a repeated `xml:lang`; the name as
+    /// written is read at the position, which is the second occurrence.
+    #[test]
+    fn a_repeated_attribute_is_named_as_written() {
+        let xml = xhtml("<p xml:lang=\"en\" class=\"a\" xml:lang=\"en\">a</p>");
+        assert_eq!(
+            kind(&xml, true),
+            (K::DuplicateAttribute, names(&["xml:lang"]))
+        );
+
+        let xml = xhtml("<p class=\"a\"\n   class=\"b\">ü</p>");
+        let err = parse_xml(&xml).expect_err("must not parse");
+        assert_eq!(
+            err.kind(&xml, true),
+            (K::DuplicateAttribute, names(&["class"]))
+        );
+        // The position is the second `class`, on the line after the first.
+        assert_eq!((err.pos().row, err.pos().col), (6, 4));
+
+        let xml = "<a xmlns:x=\"u\" xmlns:x=\"v\"/>";
+        assert_eq!(
+            kind(xml, false),
+            (K::DuplicateAttribute, names(&["xmlns:x"]))
+        );
+    }
+
+    #[test]
+    fn the_remaining_kinds() {
+        assert_eq!(kind("<a>", false), (K::UnexpectedEnd, vec![]));
+        assert_eq!(kind("", false), (K::NoRoot, vec![]));
+        assert_eq!(kind("<a b=\"<\"/>", false), (K::Syntax, vec![]));
+        assert_eq!(
+            kind("<a>&foo;</a>", false),
+            (K::EntityReference, names(&["foo"]))
+        );
+        assert_eq!(kind("<a>&#0;</a>", false), (K::EntityReference, vec![]));
+        assert_eq!(
+            kind("<a xmlns:xml=\"http://example.com/\"/>", false),
+            (K::ReservedNamespace, vec![])
+        );
+        let deep = "<a>".repeat(crate::xmlguard::MAX_XML_DEPTH + 10);
+        assert_eq!(kind(&deep, false), (K::Refused, vec![]));
+    }
+
+    /// The spellings are a contract, and `ALL` holds each kind once.
+    #[test]
+    fn every_kind_has_one_distinct_spelling() {
+        let mut seen: Vec<&str> = K::ALL.iter().map(|k| k.as_str()).collect();
+        let n = seen.len();
+        seen.sort_unstable();
+        seen.dedup();
+        assert_eq!(seen.len(), n);
+        assert_eq!(n, 12);
     }
 }
 
