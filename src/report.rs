@@ -378,7 +378,7 @@ impl ViolationKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum XmlErrorKind {
     /// An XML declaration (`<?xml `) anywhere but at the very start: after
-    /// whitespace, or a second one inside the document. XML 1.0 [22] puts
+    /// whitespace, or a second one inside the document. XML 1.0 production 22 puts
     /// `XMLDecl` first in the prolog.
     XmlDeclarationMisplaced,
     /// One start tag gives the same attribute twice, `xmlns` and `xmlns:a`
@@ -395,7 +395,7 @@ pub enum XmlErrorKind {
     /// XHTML requires `<hr/>`: the one repair. Never given outside XHTML, where
     /// an element of the same name (`meta` in an OPF or NCX) has content.
     VoidElementUnclosed,
-    /// A comment holding `--`, which XML 1.0 [15] forbids (`--->` included).
+    /// A comment holding `--`, which XML 1.0 production 15 forbids (`--->` included).
     InvalidComment,
     /// An entity reference that is undeclared, malformed, recursive, or
     /// expands to an unbalanced tag; numeric character references included.
