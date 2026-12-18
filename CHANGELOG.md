@@ -27,8 +27,8 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
   0.21.3, `zlib-rs` 0.6.10. roxmltree now rejects a repeated `xmlns` itself,
   so epubveri's own check for it is removed. The finding is unchanged: same
   message, position, `xml_error` (`duplicate_attribute`) and `params`
-  (`["xmlns"]`). On 571 shelf books, both builds give the same findings,
-  book for book (39,544 ids each).
+  (`["xmlns"]`). On 612 shelf books, both builds give the same findings,
+  book for book (52,896 ids each).
 
 ## [0.58.0] - 2026-12-09
 
