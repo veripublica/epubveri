@@ -33633,8 +33633,8 @@ mod tests {
         assert_eq!(faults(" a1  a1 "), 0);
     }
 
-    /// Two `xmlns` on one start tag break XML 1.0's "Unique Att Spec", which
-    /// roxmltree does not check for that one name.
+    /// Two `xmlns` on one start tag break XML 1.0's "Unique Att Spec". The
+    /// parser checks it since roxmltree 0.21.3; before, a scan of ours did.
     #[test]
     fn a_repeated_default_namespace_is_not_well_formed() {
         let fatal = |doc: &str| {

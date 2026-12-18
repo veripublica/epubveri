@@ -24,21 +24,20 @@ pub(crate) enum XmlError {
     Parse(roxmltree::Error),
     /// Declined by [`xmlguard::check`] before the parser saw it.
     Refused(xmlguard::Refusal),
-    /// One start tag declares the default namespace twice, at this position.
-    /// roxmltree refuses a repeated `xmlns:a` and any other repeated
-    /// attribute, but not a repeated `xmlns` (0.21.2); see
-    /// [`repeated_default_namespace`].
-    RepeatedXmlns(roxmltree::TextPos),
 }
 
 impl std::fmt::Display for XmlError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            XmlError::Parse(e) => write!(f, "{e}"),
-            XmlError::Refused(r) => write!(f, "{r}"),
-            XmlError::RepeatedXmlns(pos) => {
+            // A repeated `xmlns` keeps the wording it had before roxmltree
+            // 0.21.3 caught it as an empty-named namespace.
+            XmlError::Parse(roxmltree::Error::DuplicatedNamespace(name, pos))
+                if name.is_empty() =>
+            {
                 write!(f, "attribute 'xmlns' at {pos} is already defined")
             }
+            XmlError::Parse(e) => write!(f, "{e}"),
+            XmlError::Refused(r) => write!(f, "{r}"),
         }
     }
 }
@@ -60,12 +59,16 @@ impl XmlError {
         let none = Vec::new;
         match self {
             XmlError::Refused(_) => (XmlErrorKind::Refused, none()),
-            XmlError::RepeatedXmlns(_) => (XmlErrorKind::DuplicateAttribute, vec!["xmlns".into()]),
             XmlError::Parse(e) => match e {
                 E::UnexpectedDeclaration(_) => (XmlErrorKind::XmlDeclarationMisplaced, none()),
                 // The parser keeps the local name only (`lang` for a repeated
                 // `xml:lang`); `params` carries the name as written, read at
-                // the position, which is the repeated attribute's start.
+                // the position, which is the repeated attribute's start. A
+                // repeated default namespace comes with an empty name and is
+                // written `xmlns`.
+                E::DuplicatedNamespace(local, _) if local.is_empty() => {
+                    (XmlErrorKind::DuplicateAttribute, vec!["xmlns".into()])
+                }
                 E::DuplicatedAttribute(local, pos) | E::DuplicatedNamespace(local, pos) => {
                     let name = name_at(text, *pos)
                         .filter(|n| n.rsplit(':').next() == Some(local.as_str()))
@@ -143,7 +146,6 @@ impl XmlError {
         match self {
             XmlError::Parse(e) => e.pos(),
             XmlError::Refused(_) => roxmltree::TextPos::new(1, 1),
-            XmlError::RepeatedXmlns(pos) => *pos,
         }
     }
 }
@@ -166,59 +168,7 @@ pub(crate) fn parse_xml(text: &str) -> Result<roxmltree::Document<'_>, XmlError>
         allow_dtd: true,
         ..Default::default()
     };
-    let doc = roxmltree::Document::parse_with_options(text, opts).map_err(XmlError::Parse)?;
-    match repeated_default_namespace(&doc) {
-        Some(at) => Err(XmlError::RepeatedXmlns(doc.text_pos_at(at))),
-        None => Ok(doc),
-    }
-}
-
-/// The offset of the second `xmlns` in the first start tag that has two,
-/// whatever their values. XML 1.0 § 3.1, well-formedness constraint "Unique
-/// Att Spec": "An attribute name MUST NOT appear more than once in the same
-/// start-tag or empty-element tag".
-///
-/// Read from the source because the tree keeps declarations, not attributes.
-/// Only tags the parser accepted are read, so outside quotes a name is
-/// followed by `=` and nothing else has to be placed.
-fn repeated_default_namespace(doc: &roxmltree::Document) -> Option<usize> {
-    let text = doc.input_text();
-    // Nearly every document declares it once, on the root.
-    text.match_indices("xmlns").nth(1)?;
-    doc.descendants().filter(|n| n.is_element()).find_map(|n| {
-        let start = n.range().start;
-        second_xmlns(&text.as_bytes()[start..]).map(|at| start + at)
-    })
-}
-
-/// The offset of the second `xmlns` attribute in the start tag `tag` opens
-/// with.
-fn second_xmlns(tag: &[u8]) -> Option<usize> {
-    let (mut quote, mut seen) = (0u8, false);
-    for (i, &c) in tag.iter().enumerate() {
-        if quote != 0 {
-            if c == quote {
-                quote = 0;
-            }
-        } else if c == b'"' || c == b'\'' {
-            quote = c;
-        } else if c == b'>' {
-            return None;
-        } else if c == b'x'
-            && i > 0
-            && tag[i - 1].is_ascii_whitespace()
-            && let Some(rest) = tag[i..].strip_prefix(b"xmlns")
-            && rest
-                .first()
-                .is_some_and(|&c| c == b'=' || c.is_ascii_whitespace())
-        {
-            if seen {
-                return Some(i);
-            }
-            seen = true;
-        }
-    }
-    None
+    roxmltree::Document::parse_with_options(text, opts).map_err(XmlError::Parse)
 }
 
 /// The XML name that begins at `pos` in `text`, as written: up to the first
@@ -2825,6 +2775,29 @@ mod xml_error_kind_tests {
 
     fn names(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// XML 1.0's "Legal Character" constraint and `PITarget`, enforced by
+    /// roxmltree since 0.21.3. Before that, all five parsed, and the book was
+    /// called valid. A repeated `xmlns` keeps the wording of the scan that
+    /// preceded the parser's own check.
+    #[test]
+    fn illegal_character_references_and_xml_pi_targets_do_not_parse() {
+        for r in ["&#xD800;", "&#57343;", "&#x110000;"] {
+            let doc = xhtml(&format!("<p>{r}</p>"));
+            assert_eq!(kind(&doc, true), (K::EntityReference, vec![]), "{r}");
+        }
+        for pi in ["<?XML a?>", "<?XmL a?>"] {
+            let doc = xhtml(&format!("<p>x{pi}</p>"));
+            assert_eq!(kind(&doc, true).0, K::Syntax, "{pi}");
+        }
+        assert!(parse_xml(&xhtml("<p>x<?xml-foo a?></p>")).is_ok());
+        let twice = "<html xmlns=\"urn:a\" xmlns=\"urn:a\"/>";
+        let err = parse_xml(twice).expect_err("must not parse");
+        assert_eq!(
+            err.to_string(),
+            "attribute 'xmlns' at 1:21 is already defined"
+        );
     }
 
     /// The six shapes epubsana asked about (2026-12-05), each to its kind

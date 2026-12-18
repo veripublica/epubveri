@@ -8,6 +8,28 @@ epubveri is pre-1.0, so breaking changes land as minor-version bumps
 (`0.x.0`), per [Cargo's SemVer compatibility
 rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 
+## [0.59.0] - 2026-12-18
+
+### Fixed
+
+- **Five kinds of malformed XML that passed are now fatal (RSC-016), as XML
+  1.0 requires.** A character reference to a surrogate or to a value above
+  `U+10FFFF` (`&#xD800;`, `&#57343;`, `&#x110000;`) breaks the "Legal
+  Character" constraint; a processing instruction whose target is `xml` in
+  any case (`<?XML ?>`, `<?XmL ?>`) breaks `PITarget`. Each is reported as
+  `*.malformed_xml` with `xml_error` `entity_reference` (the references) or
+  `syntax` (the targets). epubcheck 5.4.0 reports all five as RSC-016 fatal
+  too. They come from roxmltree 0.21.3.
+
+### Changed
+
+- **Dependency update round of 2026-12-17:** `indexmap` 2.15.0, `roxmltree`
+  0.21.3, `zlib-rs` 0.6.10. roxmltree now rejects a repeated `xmlns` itself,
+  so epubveri's own check for it is removed. The finding is unchanged: same
+  message, position, `xml_error` (`duplicate_attribute`) and `params`
+  (`["xmlns"]`). On 571 shelf books, both builds give the same findings,
+  book for book (39,544 ids each).
+
 ## [0.58.0] - 2026-12-09
 
 ### Added
