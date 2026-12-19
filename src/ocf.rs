@@ -1691,6 +1691,24 @@ pub fn find_rootfiles(ocf: &mut Ocf, report: &mut Report) -> Vec<String> {
                 "ocf.rootfile.empty_full_path",
                 vec![],
             ),
+            // EPUB 3.3 § 4.2.6.3.1, a "path-relative-scheme-less-URL string"
+            // relative to the root, and OCF 2.0.1 § 3.5.1's RFC 3986
+            // path-rootless: neither starts with `/`. Parsed against the
+            // container root URL (§ 4.2.6.2) it still names the file, so the
+            // package is read on, as epubcheck does (RSC-026). Saying "not
+            // found" was false (epub-test-books
+            // `rootfile-full-path-absolute`, `rootfile-absolute-path`).
+            Some(p) if is_root_absolute(p) => report.push_node(
+                RSC_026,
+                Severity::Error,
+                format!(
+                    "full-path '{p}' starts with '/'; it must be a path relative to the container root"
+                ),
+                CONTAINER,
+                rf,
+                "ocf.rootfile.path_absolute",
+                vec![p.to_string()],
+            ),
             Some(_) => {}
         }
     }
@@ -1707,7 +1725,13 @@ pub fn find_rootfiles(ocf: &mut Ocf, report: &mut Report) -> Vec<String> {
         })
         .filter_map(|n| n.attr_no_ns("full-path"))
         .filter(|p| !p.trim().is_empty())
-        .map(String::from)
+        .map(|p| {
+            if is_root_absolute(p) {
+                p[1..].to_string()
+            } else {
+                p.to_string()
+            }
+        })
         .collect();
 
     if paths.is_empty() {
@@ -1724,6 +1748,12 @@ pub fn find_rootfiles(ocf: &mut Ocf, report: &mut Report) -> Vec<String> {
     }
 
     paths
+}
+
+/// A `full-path` that starts with one `/`: path-absolute, resolved against
+/// the container root URL to the same file without it. `//` starts a host.
+pub(crate) fn is_root_absolute(p: &str) -> bool {
+    p.starts_with('/') && !p.starts_with("//")
 }
 
 /// A container-namespace element named `name` that survives the removal both
@@ -3127,6 +3157,23 @@ mod container_document_tests {
 
     fn c(attrs: &str, body: &str) -> String {
         format!("<?xml version=\"1.0\"?><container {attrs} {NS}>{body}</container>")
+    }
+
+    /// A `full-path` starting with `/` is RSC-026, and the package it names
+    /// from the container root is still read: "not found" was false
+    /// (epub-test-books `rootfile-full-path-absolute`, `rootfile-absolute-path`).
+    #[test]
+    fn a_root_absolute_full_path_is_rsc026_and_read_on() {
+        let x = c(
+            "version=\"1.0\"",
+            &format!(
+                "<rootfiles>{}</rootfiles>",
+                RF.replace("full-path=\"", "full-path=\"/")
+            ),
+        );
+        for version in ["2.0", "3.0"] {
+            assert_eq!(ids(version, &x, &[]), ["RSC-026"], "{version}");
+        }
     }
 
     #[test]

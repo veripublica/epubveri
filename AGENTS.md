@@ -330,6 +330,24 @@ Each line is a place where epubveri follows the specification and epubcheck
 - **EPUB 3: one `media:duration` per publication and per overlay, and
   `media:active-class` is a class name, not a selector** (D.8.2 with D.2;
   § 9.3.4). epubcheck 5.4.0 checks neither ([w3c/epubcheck#1778](https://github.com/w3c/epubcheck/issues/1778)).
+- **SPEC-010 to SPEC-016: seven EPUB 2 sentences** — an XML island item
+  without `required-namespace` (OPF 2.0.1 § 2.3.1.2), an XHTML `ops:case`
+  using an Extended Module without `required-modules` (OPS 2.0.1
+  § 2.6.3.1.2.2), a CSS2 `@font-face` descriptor outside OPS's six (§ 3.4),
+  inline SVG or `ops:switch` in DTBook (§§ 2.5.1, 1.4.1.1), a second `.opf`
+  file (OPF 2.0.1 § 1.4.1.2), a guide `type` neither listed nor `other.`
+  (§ 2.6), and an NCX with no meta carrying the unique identifier (§ 2.4.2;
+  epubcheck's own minimal EPUB 2 fixtures lack it). epubcheck 5.4.0 checks
+  none of them.
+- **EPUB 2: an XML island with `fallback-style` and no `fallback` passes.**
+  OPF 2.0.1 § 2.3.1.2 allows either; epubcheck 5.4.0 reports OPF-043.
+- **EPUB 3: `alternate-script` in the language of the property it refines,
+  and a `srcset` width that is not the image's natural width, are RSC-005**
+  (EPUB 3.3 sec-alternate-script; HTML 4.8.4.2.1). epubcheck 5.4.0 checks
+  neither.
+- **A remote stylesheet does not draw OPF-018.** EPUB 3.3 D.6.4's
+  "remote-resources" describes it; epubcheck 5.4.0 says the declared
+  property is not needed.
 
 ## What it declines to do
 
@@ -339,7 +357,8 @@ Each line is a place where epubveri follows the specification and epubcheck
   epubcheck's `-mode exp` has no equivalent. A directory gets exit code 2.
 - **It does not validate DTBook,** so OPF-021, which fires only inside DTBook
   content, will never be implemented. That is the one gap in
-  `docs/COVERAGE.md`.
+  `docs/COVERAGE.md`. SPEC-013 asks only whether a DTBook document holds
+  inline SVG or an `ops:switch`, which OPS forbids there.
 - **It adds no OEBPS 1.2 support** beyond what exists.
 - **It reads no network and no other file.** Any such access is a security
   defect (`SECURITY.md`).

@@ -191,7 +191,7 @@ pub const CSS_029: &str = "CSS-029"; // well-known media-overlay class used but 
 // verdict. **No specification requires these; the book is still wrong.** They
 // never graduate: there is nobody to hand them to. See the module note.
 pub const ADV_001: &str = "ADV-001"; // a declaration uses a property CSS does not define (usage)
-pub const ADV_002: &str = "ADV-002"; // an at-rule uses a descriptor it does not define, or one EPUB 2 tells authors not to use (usage)
+pub const ADV_002: &str = "ADV-002"; // an at-rule uses a descriptor it does not define (usage); in EPUB 2 a CSS2 descriptor outside OPS's six is SPEC-012
 // ADV-003 is reserved for the unknown-type-selector advisory (#28), deferred.
 pub const ADV_003: &str = "ADV-003"; // a CSS type selector names an element no vocabulary defines (usage, #28)
 pub const ADV_004: &str = "ADV-004"; // an EPUB 2 package document is written in EPUB 3 (usage, #62)
@@ -461,6 +461,32 @@ pub const SPEC_008: &str = "SPEC-008"; // ZIP APPNOTE §4.3.2 via EPUB 3.3 §4.3
 // required that Unicode Normalization Form C (NFC) be used". EPUB 3 has no such
 // rule. epubcheck 5.4.0 has no check.
 pub const SPEC_009: &str = "SPEC-009"; // OPS 2.0.1 §1.3.6, OPF 2.0.1 §1.3.4: EPUB 2 text is not in NFC (error)
+// SPEC-010: an EPUB 2 Out-Of-Line XML Island item (an XML document outside
+// OPS's types, in the spine or with `fallback-style`) has no
+// `required-namespace`. OPF 2.0.1 § 2.3.1.2. epubcheck 5.4.0 has no check.
+pub const SPEC_010: &str = "SPEC-010"; // OPF 2.0.1 §2.3.1.2: an XML island item has no required-namespace (error)
+// SPEC-011: an EPUB 2 XHTML `ops:case` uses an Extended Module (ruby, forms,
+// server-side image map, intrinsic events) with no `required-modules`.
+// OPS 2.0.1 § 2.6.3.1.2.2. epubcheck 5.4.0 has no check.
+pub const SPEC_011: &str = "SPEC-011"; // OPS 2.0.1 §2.6.3.1.2.2: an XHTML ops:case uses an Extended Module without required-modules (error)
+// SPEC-012: an EPUB 2 `@font-face` uses a CSS2 descriptor outside the six
+// OPS lists. OPS 2.0.1 § 3.4, "authors must not use any other descriptors".
+// epubcheck 5.4.0 has no check.
+pub const SPEC_012: &str = "SPEC-012"; // OPS 2.0.1 §3.4: an @font-face descriptor outside OPS's six (error)
+// SPEC-013: an EPUB 2 DTBook document holds inline SVG or an `ops:switch`.
+// OPS 2.0.1 §§ 2.5.1 and 1.4.1.1. Not DTBook validation. epubcheck 5.4.0 has
+// no check.
+pub const SPEC_013: &str = "SPEC-013"; // OPS 2.0.1 §2.5.1, §1.4.1.1: a DTBook document uses inline SVG or an XML island (error)
+// SPEC-014: an EPUB 2 manifest item other than the package document uses
+// the `.opf` extension. OPF 2.0.1 § 1.4.1.2. epubcheck 5.4.0 has no check.
+pub const SPEC_014: &str = "SPEC-014"; // OPF 2.0.1 §1.4.1.2: a file other than the package document uses .opf (error)
+// SPEC-015: an EPUB 2 guide `reference` `type` is neither one of OPF 2.0.1's
+// list (case-sensitive) nor begins with `other.`. OPF 2.0.1 § 2.6.
+// epubcheck 5.4.0 has no check.
+pub const SPEC_015: &str = "SPEC-015"; // OPF 2.0.1 §2.6: a guide type is unlisted and not "other." (error)
+// SPEC-016: an EPUB 2 NCX `head` has no `dtb:uid` (or `dtb:id`) meta.
+// OPF 2.0.1 § 2.4.2. epubcheck 5.4.0 has no check.
+pub const SPEC_016: &str = "SPEC-016"; // OPF 2.0.1 §2.4.2: the NCX has no dtb:uid meta (error)
 
 // --- Resource limits (epubveri-owned; see the module note) ---
 //

@@ -91,10 +91,14 @@
   </pattern>
 
   <!-- dcterms:modified is an EPUB 3 requirement only; EPUB 2 packages don't
-       have (or need) it, so this is scoped to version="3.*" packages. -->
+       have (or need) it, so this is scoped to version="3.*" packages. Only the
+       publication's own counts: EPUB 3.3 sec-metadata-last-modified lets more
+       modified properties stand when "they require a refines attribute"
+       (epub-test-books `modified-refines-item`; epubcheck's `package-30.sch`
+       has the same `not(@refines)`). -->
   <pattern id="opf-dcterms-modified-count">
     <rule context="opf:package[starts-with(@version, '3')]/opf:metadata">
-      <assert test="count(opf:meta[normalize-space(@property) = 'dcterms:modified']) = 1"
+      <assert test="count(opf:meta[normalize-space(@property) = 'dcterms:modified'][not(@refines)]) = 1"
         >package metadata must have exactly one dcterms:modified meta element</assert>
     </rule>
   </pattern>

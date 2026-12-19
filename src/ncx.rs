@@ -131,6 +131,40 @@ pub(crate) fn check(
         }
     }
 
+    // SPEC-016 (EPUB 2): OPF 2.0.1 § 2.4.2, "the only required meta is that
+    // which contains a content reference to the OPF unique ID". The same
+    // paragraph says its name "remains dtb:id" while every NCX and the NCX
+    // specification write `dtb:uid`, so either name counts, and so does a
+    // meta under another name whose content is the identifier: that one
+    // "contains a content reference to the OPF unique ID". A wrong value is
+    // NCX-001 above; this is a head with none of them (epub-test-books
+    // `ncx-no-uid`; on the shelf, `name="uid"` holding another GUID).
+    // epubcheck 5.4.0 does not require the meta.
+    if !is_epub3
+        && let Some(head) = root
+            .children()
+            .find(|n| n.is_element() && n.tag_name().name() == "head")
+        && !head.children().any(|n| {
+            n.is_element()
+                && n.tag_name().name() == "meta"
+                && (matches!(n.attr_no_ns("name"), Some("dtb:uid" | "dtb:id"))
+                    || n.attr_no_ns("content").is_some_and(|c| {
+                        let c = crate::xmlext::trim_xml_space(c);
+                        !c.is_empty() && c == crate::xmlext::trim_xml_space(package_uid)
+                    }))
+        })
+    {
+        report.push_node(
+            crate::ids::SPEC_016,
+            Severity::Error,
+            "the NCX head has no dtb:uid meta; OPF 2.0.1 requires one carrying the package's unique identifier",
+            ncx_path,
+            head,
+            "ncx.uid.missing",
+            Vec::new(),
+        );
+    }
+
     if let Some(doc_title) = root
         .children()
         .find(|n| n.is_element() && n.tag_name().name() == "docTitle")

@@ -33,7 +33,7 @@ A per-message-ID transparency matrix: for every epubcheck message ID, does epubv
 | OBS | 1 | 0 | 0 | 0 | 1 | 1/1 | first-pass |
 | **All** | **213** | **3** | **2** | **105** | **218** | **216/218** | |
 
-**epubveri implements 216 of 218 live epubcheck checks (~99%)** — 213 fully, 3 partially — plus 30 checks of its own (`ADV-*` and viewport/data-* extras). 105 epubcheck IDs are suppressed or non-checks and don't count.
+**epubveri implements 216 of 218 live epubcheck checks (~99%)** — 213 fully, 3 partially — plus 37 checks of its own (`ADV-*` and viewport/data-* extras). 105 epubcheck IDs are suppressed or non-checks and don't count.
 
 ## Per-ID detail
 
@@ -438,7 +438,7 @@ A per-message-ID transparency matrix: for every epubcheck message ID, does epubv
 | ID | Checks | epubcheck | epubveri |
 |---|---|:---:|:---:|
 | ADV-001 | a declaration uses a property CSS does not define (usage) | — | Y |
-| ADV-002 | an at-rule uses a descriptor it does not define, or one EPUB 2 tells authors not to use (usage) | — | Y |
+| ADV-002 | an at-rule uses a descriptor it does not define (usage); in EPUB 2 a CSS2 descriptor outside OPS's six is SPEC-012 | — | Y |
 | ADV-003 | a CSS type selector names an element no vocabulary defines (usage, #28) | — | Y |
 | ADV-004 | an EPUB 2 package document is written in EPUB 3 (usage, #62) | — | Y |
 | ADV-009 | two sibling nav entries land on one document, no fragment (usage, MobileRead #195) | — | Y |
@@ -467,3 +467,10 @@ A per-message-ID transparency matrix: for every epubcheck message ID, does epubv
 | SPEC-007 | ZIP APPNOTE §4.3.9.1 via EPUB 3.3 §4.3.2: bit 3 set, no data descriptor (error) | — | Y |
 | SPEC-008 | ZIP APPNOTE §4.3.2 via EPUB 3.3 §4.3.2: a central directory header points at no local header (error) | — | Y |
 | SPEC-009 | OPS 2.0.1 §1.3.6, OPF 2.0.1 §1.3.4: EPUB 2 text is not in NFC (error) | — | Y |
+| SPEC-010 | OPF 2.0.1 §2.3.1.2: an XML island item has no required-namespace (error) | — | Y |
+| SPEC-011 | OPS 2.0.1 §2.6.3.1.2.2: an XHTML ops:case uses an Extended Module without required-modules (error) | — | Y |
+| SPEC-012 | OPS 2.0.1 §3.4: an @font-face descriptor outside OPS's six (error) | — | Y |
+| SPEC-013 | OPS 2.0.1 §2.5.1, §1.4.1.1: a DTBook document uses inline SVG or an XML island (error) | — | Y |
+| SPEC-014 | OPF 2.0.1 §1.4.1.2: a file other than the package document uses .opf (error) | — | Y |
+| SPEC-015 | OPF 2.0.1 §2.6: a guide type is unlisted and not "other." (error) | — | Y |
+| SPEC-016 | OPF 2.0.1 §2.4.2: the NCX has no dtb:uid meta (error) | — | Y |

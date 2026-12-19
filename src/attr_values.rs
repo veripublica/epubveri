@@ -174,6 +174,9 @@ pub(crate) struct Srcset {
     pub(crate) has_widths: bool,
     /// An image with no width descriptor.
     pub(crate) has_others: bool,
+    /// Each image with a width descriptor: its URL as written and the width.
+    /// A width too large for `u64` is left out.
+    pub(crate) widths: Vec<(String, u64)>,
 }
 
 /// HTML 4.8.4.2.1. The error says what is wrong.
@@ -217,6 +220,9 @@ pub(crate) fn srcset(v: &str) -> Result<Srcset, String> {
         let key = match (width, density) {
             (Some(w), _) => {
                 found.has_widths = true;
+                if let Ok(n) = w.parse::<u64>() {
+                    found.widths.push((url.to_string(), n));
+                }
                 format!("{w}w")
             }
             (None, Some(d)) => {

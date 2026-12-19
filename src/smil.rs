@@ -447,6 +447,11 @@ fn check_container(
     // epub-test-books, `sec-smil-par-elem/par-two-audio`).
     let mut text_seen = 0;
     let mut audio_seen = 0;
+    // Whether a child of this container was reported: then its own
+    // completeness says nothing new (a `text` loose in a `seq` is one
+    // fault, not also a `seq` without a `par`), as epubcheck's fixture
+    // `seq-with-direct-media-children-error` expects.
+    let mut flagged = false;
     for child in node.children().filter(|n| n.is_element()) {
         match (is_par, child.tag_name().name()) {
             (false, "seq") | (false, "par") => {
@@ -472,6 +477,7 @@ fn check_container(
                         "smil.container.multiple_text_in_par",
                         Vec::new(),
                     );
+                    flagged = true;
                 } else {
                     check_text(
                         child,
@@ -496,6 +502,7 @@ fn check_container(
                         "smil.container.multiple_audio_in_par",
                         Vec::new(),
                     );
+                    flagged = true;
                 } else {
                     check_audio(
                         child,
@@ -518,6 +525,7 @@ fn check_container(
                     "smil.container.nested_seq_or_par_in_par",
                     Vec::new(),
                 );
+                flagged = true;
             }
             (false, "text") | (false, "audio") => {
                 report.push_node(
@@ -529,6 +537,7 @@ fn check_container(
                     "smil.container.media_clip_outside_par",
                     Vec::new(),
                 );
+                flagged = true;
             }
             // 9.2.1: a Media Overlay Document "MUST be valid to the media
             // overlays schema", whose `body`, `seq` and `par` hold nothing
@@ -545,9 +554,47 @@ fn check_container(
                     "smil.container.unknown_element",
                     vec![name.to_string()],
                 );
+                flagged = true;
             }
             _ => {}
         }
+    }
+    // 9.2.2.4 and 9.2.2.5: a `body` or `seq` "MUST include at least one par
+    // or seq"; 9.2.2.6: a `par` holds "text [exactly 1]", in any order with
+    // its audio (epub-test-books, `sec-smil-body-elem/body-empty` and
+    // `sec-smil-par-elem/par-no-text`). The container is the fault, so the
+    // finding points at it.
+    if flagged {
+        return;
+    }
+    let has = |names: &[&str]| {
+        node.children().any(|c| {
+            c.is_element()
+                && c.tag_name().namespace().is_none_or(|ns| ns == SMIL_NS)
+                && names.contains(&c.tag_name().name())
+        })
+    };
+    let name = node.tag_name().name();
+    if is_par && text_seen == 0 {
+        report.push_node(
+            RSC_005,
+            Severity::Error,
+            "element \"par\" has no \"text\" child; a <par> must contain exactly one",
+            smil_path,
+            node,
+            "smil.par.missing_text",
+            Vec::new(),
+        );
+    } else if !is_par && !has(&["par", "seq"]) {
+        report.push_node(
+            RSC_005,
+            Severity::Error,
+            format!("element \"{name}\" holds no <par> or <seq>; it must contain at least one"),
+            smil_path,
+            node,
+            "smil.container.no_par_or_seq",
+            vec![name.to_string()],
+        );
     }
 }
 
@@ -1088,6 +1135,25 @@ mod tests {
         );
         // Another namespace's element is left alone: not measured.
         assert!(rules(v, &par(&format!(r#"{text}<x:y xmlns:x="urn:x"/>"#))).is_empty());
+        // 9.2.2.4: body-empty; 9.2.2.5: the same for a seq.
+        assert_eq!(rules(v, ""), [(RSC_005, "smil.container.no_par_or_seq")]);
+        assert_eq!(
+            rules(v, r#"<seq id="s1" epub:textref="chapter1.xhtml"/>"#),
+            [(RSC_005, "smil.container.no_par_or_seq")]
+        );
+        // 9.2.2.6: par-no-text, and "in any order" lets audio come first.
+        assert_eq!(
+            rules(
+                v,
+                &format!(
+                    "{}{}",
+                    par(audio),
+                    r#"<par id="p2">"#.to_owned() + text + "</par>"
+                )
+            ),
+            [(RSC_005, "smil.par.missing_text")]
+        );
+        assert!(rules(v, &par(&format!("{audio}{text}"))).is_empty());
     }
 
     #[test]

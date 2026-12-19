@@ -438,6 +438,18 @@ fn has_epubcfi_fragment(href: &str) -> bool {
 }
 
 /// `(t|xywh|track|id|xyn|xyr)=[^&]+(&[^&=]+=[^&]+)*`, matched whole.
+/// An XML media type, by RFC 7303: `application/xml`, `text/xml` or a
+/// `+xml` structured syntax suffix. Parameters and case are ignored.
+fn is_xml_media_type(mt: &str) -> bool {
+    let essence = mt
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    essence == "application/xml" || essence == "text/xml" || essence.ends_with("+xml")
+}
+
 fn is_media_fragment(f: &str) -> bool {
     let mut parts = f.split('&');
     let first_ok = parts
@@ -4495,6 +4507,292 @@ fn extract_xml_declared_encoding(text: &str) -> Option<String> {
 /// `normalize-space` is spelled the way the engine spells it, for the same
 /// reason [`check_duplicate_ids`] gives: identical output is what keeps the
 /// corpus a real check on a rule that has moved.
+/// SPEC-010 (EPUB 2): OPF 2.0.1 §2.3.1.2, "The namespace of an Out-Of-Line
+/// XML Island item must be specified with the required-namespace
+/// attribute". An item is taken as an island when it is an XML document
+/// outside OPS's own types and stands as content: in the spine (§2.4.3), or
+/// with a `fallback-style`, which only an island has. epubcheck 5.4.0 does
+/// not check the attribute (epub-test-books `island-no-required-namespace`).
+fn check_epub2_island_namespaces(doc: &roxmltree::Document, opf_path: &str, report: &mut Report) {
+    let opf = |n: &roxmltree::Node, name: &str| {
+        n.is_element()
+            && n.tag_name().name() == name
+            && n.tag_name().namespace() == Some(OPF_PKG_NS)
+    };
+    let in_spine: HashSet<&str> = doc
+        .descendants()
+        .filter(|n| opf(n, "itemref"))
+        .filter_map(|n| n.attr_no_ns("idref"))
+        .map(crate::xmlext::trim_xml_space)
+        .collect();
+    for item in doc.descendants().filter(|n| opf(n, "item")) {
+        let mt = item.attr_no_ns("media-type").unwrap_or("");
+        let id = item
+            .attr_no_ns("id")
+            .map(crate::xmlext::trim_xml_space)
+            .unwrap_or("");
+        let ops_type = matches!(
+            mt.trim().to_ascii_lowercase().as_str(),
+            "application/xhtml+xml"
+                | "application/x-dtbook+xml"
+                | "application/x-dtbncx+xml"
+                | "image/svg+xml"
+        );
+        if !is_xml_media_type(mt)
+            || ops_type
+            || !(in_spine.contains(id) || item.attr_no_ns("fallback-style").is_some())
+            || item.attr_no_ns("required-namespace").is_some()
+        {
+            continue;
+        }
+        report.push_node(
+            crate::ids::SPEC_010,
+            Severity::Error,
+            format!(
+                "manifest item '{id}' is an XML island ('{mt}') with no required-namespace attribute; OPF 2.0.1 requires one"
+            ),
+            opf_path,
+            item,
+            "opf.manifest_item.island_missing_required_namespace",
+            vec![id.to_string(), mt.to_string()],
+        );
+    }
+}
+
+/// RSC-005 (EPUB 3): EPUB 3.3 sec-alternate-script, "The language tags of
+/// the alternate-script property and its associated property — as
+/// expressed by their respective in-scope xml:lang attributes — MUST NOT be
+/// the same" (epub-test-books `alternate-script-same-lang`). Language tags
+/// compare without regard to case (BCP 47 § 2.1.1). Silent when either has
+/// no in-scope language, or the `refines` names no element here.
+/// epubcheck 5.4.0 does not compare them.
+fn check_alternate_script_lang(doc: &roxmltree::Document, opf_path: &str, report: &mut Report) {
+    fn lang<'a>(n: roxmltree::Node<'a, '_>) -> Option<&'a str> {
+        n.ancestors()
+            .find_map(|a| a.attribute((XML_NS, "lang")))
+            .map(crate::xmlext::trim_xml_space)
+    }
+    for meta in doc.descendants().filter(|n| {
+        n.is_element()
+            && n.tag_name().name() == "meta"
+            && n.tag_name().namespace() == Some(OPF_PKG_NS)
+            && n.attr_no_ns("property").map(crate::xmlext::trim_xml_space)
+                == Some("alternate-script")
+    }) {
+        let Some(target_id) = meta
+            .attr_no_ns("refines")
+            .map(crate::xmlext::trim_xml_space)
+            .and_then(|r| r.strip_prefix('#'))
+        else {
+            continue;
+        };
+        let Some(target) = doc.descendants().find(|n| {
+            n.is_element()
+                && n.attr_no_ns("id").map(crate::xmlext::trim_xml_space) == Some(target_id)
+        }) else {
+            continue;
+        };
+        if let (Some(a), Some(b)) = (lang(meta), lang(target))
+            && a.eq_ignore_ascii_case(b)
+        {
+            report.push_node(
+                RSC_005,
+                Severity::Error,
+                format!(
+                    "alternate-script has the same language ('{a}') as the property it refines; it must be in another language"
+                ),
+                opf_path,
+                meta,
+                "opf.metadata.alternate_script_same_lang",
+                vec![a.to_string(), target_id.to_string()],
+            );
+        }
+    }
+}
+
+/// SPEC-015 (EPUB 2): OPF 2.0.1 § 2.6, guide `type` values "must be
+/// selected from the list defined below when applicable. Other types ...
+/// must begin with the string other.", and "The value for the type
+/// attribute is case-sensitive" (epub-test-books `guide-type-unlisted`).
+/// epubcheck 5.4.0 does not check the value.
+fn check_epub2_guide_types(doc: &roxmltree::Document, opf_path: &str, report: &mut Report) {
+    const TYPES: &[&str] = &[
+        "cover",
+        "title-page",
+        "toc",
+        "index",
+        "glossary",
+        "acknowledgements",
+        "bibliography",
+        "colophon",
+        "copyright-page",
+        "dedication",
+        "epigraph",
+        "foreword",
+        "loi",
+        "lot",
+        "notes",
+        "preface",
+        "text",
+    ];
+    for r in doc.descendants().filter(|n| {
+        n.is_element()
+            && n.tag_name().name() == "reference"
+            && n.tag_name().namespace() == Some(OPF_PKG_NS)
+            && n.parent_element()
+                .is_some_and(|p| p.tag_name().name() == "guide")
+    }) {
+        // A missing `type` is the grammar's to report.
+        let Some(t) = r.attr_no_ns("type") else {
+            continue;
+        };
+        let t = crate::xmlext::trim_xml_space(t);
+        if TYPES.contains(&t) || t.starts_with("other.") {
+            continue;
+        }
+        report.push_node(
+            crate::ids::SPEC_015,
+            Severity::Error,
+            format!(
+                "guide reference type '{t}' is not one of OPF 2.0.1's types and does not begin with 'other.'"
+            ),
+            opf_path,
+            r,
+            "opf.guide.unlisted_type",
+            vec![t.to_string()],
+        );
+    }
+}
+
+/// SPEC-014 (EPUB 2): OPF 2.0.1 § 1.4.1.2, "only one file in the
+/// Publication may use the file extension .opf. If such a file is present,
+/// it must be the "root file" of the OPF Package Document" (epub-test-books
+/// `stylesheet-opf-extension`). A file in the Publication is a manifest
+/// item; another rendition's package named only in `container.xml` is not
+/// one. External hrefs are not container files. epubcheck 5.4.0 does not
+/// check the extension.
+fn check_epub2_opf_extension(doc: &roxmltree::Document, opf_path: &str, report: &mut Report) {
+    let base_dir = parent_dir(opf_path);
+    for item in doc.descendants().filter(|n| {
+        n.is_element()
+            && n.tag_name().name() == "item"
+            && n.tag_name().namespace() == Some(OPF_PKG_NS)
+    }) {
+        let Some(href) = item.attr_no_ns("href") else {
+            continue;
+        };
+        if is_external(href) {
+            continue;
+        }
+        let path = resolve(&base_dir, href);
+        if !path.ends_with(".opf") || nfc(&path) == nfc(opf_path) {
+            continue;
+        }
+        report.push_node(
+            crate::ids::SPEC_014,
+            Severity::Error,
+            format!(
+                "manifest item '{path}' uses the .opf extension, which only the package document may use"
+            ),
+            opf_path,
+            item,
+            "opf.manifest_item.opf_extension",
+            vec![path.clone()],
+        );
+    }
+}
+
+/// SPEC-011 (EPUB 2): OPS 2.0.1 § 2.6.3.1.2.2, an island in a Preferred
+/// Vocabulary "by definition incorporates use of Extended Modules. In this
+/// case ... the required-modules attribute must be present along with the
+/// required-namespace attribute", and "For XHTML ... the Extended Modules
+/// include ruby, forms, server-side-image-map, and intrinsic-events"
+/// (epub-test-books `case-ruby-no-required-modules`). Reported only for an
+/// XHTML `ops:case` whose content uses one of the four, which is true on
+/// either reading of "by definition". epubcheck 5.4.0 does not check it.
+fn check_epub2_case_required_modules(
+    d: &roxmltree::Document,
+    path: &str,
+    is_epub3: bool,
+    report: &mut Report,
+) {
+    const OPS_NS: &str = "http://www.idpf.org/2007/ops";
+    const XHTML_NS: &str = "http://www.w3.org/1999/xhtml";
+    const RUBY: &[&str] = &["ruby", "rbc", "rtc", "rb", "rt", "rp"];
+    const FORMS: &[&str] = &[
+        "form", "input", "select", "optgroup", "option", "textarea", "button", "label", "fieldset",
+        "legend",
+    ];
+    const EVENTS: &[&str] = &[
+        "onload",
+        "onunload",
+        "onclick",
+        "ondblclick",
+        "onmousedown",
+        "onmouseup",
+        "onmouseover",
+        "onmousemove",
+        "onmouseout",
+        "onkeypress",
+        "onkeydown",
+        "onkeyup",
+        "onfocus",
+        "onblur",
+        "onsubmit",
+        "onreset",
+        "onselect",
+        "onchange",
+    ];
+    if is_epub3 {
+        return;
+    }
+    for case in d.descendants().filter(|n| {
+        n.is_element()
+            && n.tag_name().name() == "case"
+            && n.tag_name().namespace() == Some(OPS_NS)
+            && n.attr_no_ns("required-namespace")
+                .map(crate::xmlext::trim_xml_space)
+                == Some(XHTML_NS)
+            && n.attr_no_ns("required-modules").is_none()
+    }) {
+        let module = case
+            .descendants()
+            .skip(1)
+            .filter(|n| n.is_element() && n.tag_name().namespace() == Some(XHTML_NS))
+            .find_map(|n| {
+                let name = n.tag_name().name();
+                if RUBY.contains(&name) {
+                    Some("ruby")
+                } else if FORMS.contains(&name) {
+                    Some("forms")
+                } else if n.attr_no_ns("ismap").is_some() {
+                    Some("server-side-image-map")
+                } else if n
+                    .attributes()
+                    .any(|a| a.namespace().is_none() && EVENTS.contains(&a.name()))
+                {
+                    Some("intrinsic-events")
+                } else {
+                    None
+                }
+            });
+        let Some(module) = module else {
+            continue;
+        };
+        report.push_node(
+            crate::ids::SPEC_011,
+            Severity::Error,
+            format!(
+                "ops:case uses the XHTML {module} module but has no required-modules attribute; OPS 2.0.1 requires one"
+            ),
+            path,
+            case,
+            "opf.content_document.case_missing_required_modules",
+            vec![module.to_string()],
+        );
+    }
+}
+
 fn check_identifier_not_empty(doc: &roxmltree::Document, opf_path: &str, report: &mut Report) {
     for n in doc.descendants().filter(|n| {
         n.is_element()
@@ -5072,7 +5370,14 @@ fn container_rootfiles_silently(ocf: &mut Ocf) -> Vec<String> {
     doc.descendants()
         .filter(|n| n.is_element() && n.tag_name().name() == "rootfile")
         .filter_map(|n| n.attr_no_ns("full-path"))
-        .map(|p| nfc(p.trim()))
+        .map(|p| p.trim())
+        .map(|p| {
+            nfc(if crate::ocf::is_root_absolute(p) {
+                &p[1..]
+            } else {
+                p
+            })
+        })
         .filter(|p| !p.is_empty())
         .collect()
 }
@@ -6096,6 +6401,14 @@ fn check_text(
     // Schematron output now gets line/column too (previously it was the
     // one documented family that couldn't).
     check_duplicate_ids(&doc, opf_path, report);
+    if !is_epub3 && !is_oeb12 {
+        check_epub2_island_namespaces(&doc, opf_path, report);
+        check_epub2_guide_types(&doc, opf_path, report);
+        check_epub2_opf_extension(&doc, opf_path, report);
+    }
+    if is_epub3 {
+        check_alternate_script_lang(&doc, opf_path, report);
+    }
     check_identifier_not_empty(&doc, opf_path, report);
     check_dc_values_not_empty(&doc, opf_path, is_epub3, report);
     // **EPUB 3 only.** See the header of `schemas/package.sch`: that file is
@@ -6745,13 +7058,16 @@ fn check_text(
         // regex this was originally deferred as needing (EPUB3-only,
         // matching where the existing "must be defined" RSC-005 check for
         // this same property is already scoped).
-        if is_epub3
-            && let Some(modified) = md.children().find(|n| {
-                n.is_element()
-                    && n.tag_name().name() == "meta"
-                    && n.attr_no_ns("property") == Some("dcterms:modified")
-            })
-        {
+        //
+        // Every one, not the first: a refined `dcterms:modified` written
+        // before the publication's own used to hide it from this check
+        // (epubcheck's `opf.dcterms.modified.syntax` matches each meta).
+        for modified in md.children().filter(|n| {
+            is_epub3
+                && n.is_element()
+                && n.tag_name().name() == "meta"
+                && n.attr_no_ns("property") == Some("dcterms:modified")
+        }) {
             let text: String = modified
                 .descendants()
                 .filter(|t| t.is_text())
@@ -8529,6 +8845,25 @@ fn check_text(
                                 covered = is_core(next_mt);
                                 cur = next.as_str();
                                 hops += 1;
+                            }
+                            // OPF 2.0.1 §2.3.1.2: an Out-Of-Line XML Island's
+                            // "fallback must be identified with either a
+                            // fallback attribute ... or by providing CSS
+                            // styling ... via the fallback-style attribute",
+                            // and §2.4.3 lets it stand in the spine
+                            // (epub-test-books `island-fallback-style`).
+                            // epubcheck 5.4.0 counts only `fallback`.
+                            if !covered
+                                && !is_epub3
+                                && is_xml_media_type(mt)
+                                && fallback_style_map
+                                    .get(idref)
+                                    .and_then(|t| items.get(t.as_str()))
+                                    .is_some_and(|(_, t_mt)| {
+                                        matches!(t_mt.as_str(), "text/css" | "text/x-oeb1-css")
+                                    })
+                            {
+                                covered = true;
                             }
                             if !covered {
                                 if fallback_map.contains_key(idref) {
@@ -10786,7 +11121,62 @@ fn check_text(
             );
         }
 
+        check_epub2_case_required_modules(&d, &path, is_epub3, report);
+
         let dir = parent_dir(&path);
+
+        // HTML 4.8.4.2.1: "The specified width in an image candidate
+        // string's width descriptor must match the natural width in the
+        // resource given by the image candidate string's URL, if it has a
+        // natural width" (epub-test-books `srcset-width-not-natural`). An
+        // image whose natural width is not certain from its header says
+        // nothing (`image::natural_width`). EPUB 3 holds XHTML to HTML;
+        // EPUB 2's XHTML 1.1 has no `srcset`. epubcheck 5.4.0 does not read
+        // the width.
+        if is_epub3 {
+            for n in d.descendants().filter(|n| {
+                n.is_element()
+                    && n.tag_name().namespace() == Some(XHTML_NS)
+                    && (n.tag_name().name() == "img"
+                        || (n.tag_name().name() == "source"
+                            && n.parent_element()
+                                .is_some_and(|p| p.tag_name().name() == "picture")))
+            }) {
+                let Some(Ok(set)) = n.attr_no_ns("srcset").map(crate::attr_values::srcset) else {
+                    continue;
+                };
+                for (url, width) in &set.widths {
+                    if is_external(url) || url.starts_with("data:") {
+                        continue;
+                    }
+                    let target = nfc(&resolve(&dir, url));
+                    let Some(orig) = name_index.get(&target).cloned() else {
+                        continue;
+                    };
+                    let Some(b) = ocf.read_content(&orig) else {
+                        continue;
+                    };
+                    let Some(natural) = crate::image::sniff_image_type(&b)
+                        .and_then(|f| crate::image::natural_width(f, &b))
+                    else {
+                        continue;
+                    };
+                    if u64::from(natural) != *width {
+                        report.push_node(
+                            RSC_005,
+                            Severity::Error,
+                            format!(
+                                "srcset gives '{url}' the width {width}w, but the image is {natural} pixels wide; a width descriptor must match the image's natural width"
+                            ),
+                            path.clone(),
+                            n,
+                            "htm.srcset.width_not_natural",
+                            vec![url.clone(), width.to_string(), natural.to_string()],
+                        );
+                    }
+                }
+            }
+        }
 
         // OPF-013 (warning): an explicit `type` attribute on `<object>`/
         // `<embed>`/a `<picture><source>` doesn't match the resource's own
@@ -11638,6 +12028,7 @@ fn check_text(
         // OPF-014 points at. See the report site below for why the root
         // element was the wrong anchor.
         let mut has_remote = None;
+        let mut remote_link_stylesheet = false;
         let mut has_script = None;
         let mut has_svg = None;
         // Distinct from `has_svg`: epubcheck separates a property that is
@@ -12156,6 +12547,13 @@ fn check_text(
                             // they are left as they are.
                             if tag != "link" {
                                 has_remote.get_or_insert(node);
+                            } else {
+                                // Not required, but described by the
+                                // property (D.6.4), so declaring it is not
+                                // "unneeded" (epub-test-books
+                                // `remote-stylesheet`; epubcheck 5.4.0
+                                // warns OPF-018 there).
+                                remote_link_stylesheet = true;
                             }
                             // `embed@src`/`input@src` were once missing from
                             // this set, and the omission cost twice over — no
@@ -12873,7 +13271,7 @@ fn check_text(
             for (required, allowed, name, unused_id, unused_sev) in [
                 (
                     has_remote,
-                    has_remote.is_some(),
+                    has_remote.is_some() || remote_link_stylesheet,
                     "remote-resources",
                     OPF_018,
                     Severity::Warning,
@@ -13245,6 +13643,61 @@ fn check_text(
         crate::edupub::check_page_list(has_pagination_source, has_page_list_nav, opf_path, report);
         // NAV-004..008: nav-completeness vs content-doc features.
         nav_completeness.check(opf_path, report);
+    }
+
+    // SPEC-013 (EPUB 2): OPS 2.0.1 § 2.5.1, "Inline SVG ... must not be used
+    // within DTBook documents", and § 1.4.1.1, a DTBook document "must not
+    // use OPS-specific content extensions such as Inline XML Islands or
+    // Inline SVG" (epub-test-books `dtbook-inline-svg`). Not DTBook
+    // validation, which stays out of scope: only whether an SVG element or
+    // an `ops:switch` occurs. A document that does not parse says nothing
+    // here. epubcheck 5.4.0 does not check it.
+    if !is_epub3 && !is_oeb12 {
+        let mut seen = HashSet::new();
+        for (path, _) in manifest_order.iter().filter(|(p, _)| {
+            items
+                .values()
+                .any(|(ip, mt)| ip == p && mt == "application/x-dtbook+xml")
+        }) {
+            let doc_path = nfc(path);
+            if !seen.insert(doc_path.clone()) {
+                continue;
+            }
+            let Some(orig) = name_index.get(&doc_path).cloned() else {
+                continue;
+            };
+            let Some(b) = ocf.read_content(&orig) else {
+                continue;
+            };
+            let text = crate::encoding::decode_xml(&b);
+            let Ok(d) = parse_xml(&text) else { continue };
+            const SVG_NS: &str = "http://www.w3.org/2000/svg";
+            const OPS_NS: &str = "http://www.idpf.org/2007/ops";
+            let found = d.descendants().find(|n| {
+                n.is_element()
+                    && (n.tag_name().namespace() == Some(SVG_NS)
+                        || (n.tag_name().namespace() == Some(OPS_NS)
+                            && n.tag_name().name() == "switch"))
+            });
+            if let Some(n) = found {
+                let what = if n.tag_name().namespace() == Some(SVG_NS) {
+                    "inline SVG"
+                } else {
+                    "an inline XML island (ops:switch)"
+                };
+                report.push_node(
+                    crate::ids::SPEC_013,
+                    Severity::Error,
+                    format!(
+                        "DTBook document holds {what}; OPS 2.0.1 allows it in XHTML documents only"
+                    ),
+                    doc_path.clone(),
+                    n,
+                    "opf.content_document.dtbook_ops_extension",
+                    vec![n.tag_name().name().to_string()],
+                );
+            }
+        }
     }
 
     // SVG top-level content documents that declare a media-overlay also
@@ -13918,6 +14371,17 @@ fn check_text(
         };
         let css_text = crate::css::decode_bytes(&b);
         let dir = parent_dir(&path);
+        // An EPUB 2 island's `fallback-style` styles the island's own
+        // vocabulary, and the advisory pass reads every selector against
+        // XHTML's: "'note' is not an element in any vocabulary" was false on
+        // `island-fallback-style` (epub-test-books). Its advisories are left
+        // out, a gap rather than a false finding; the default checks run.
+        let island_style = !is_epub3
+            && fallback_style_map.values().any(|t| {
+                items
+                    .get(t.as_str())
+                    .is_some_and(|(p, _)| nfc(p) == nfc(&path))
+            });
         crate::css::check(
             &css_text,
             &path,
@@ -13925,7 +14389,7 @@ fn check_text(
             &name_index,
             &manifest_paths,
             crate::css::CssOrigin::File { bytes: Some(&b) },
-            advisory,
+            advisory && !island_style,
             is_epub3,
             !is_epub3,
             report,
@@ -13998,6 +14462,7 @@ fn check_text(
                 .map(|s| s.node)
                 .collect();
         let mut css_has_remote = false;
+        let mut css_remote_import = false;
         for crate::css::CssUrl {
             url: u,
             nested,
@@ -14139,8 +14604,17 @@ fn check_text(
                         path.clone(),
                         at(),
                         "opf.content_document.remote_resource_restricted_context",
-                        vec![bare],
+                        vec![bare.clone()],
                     );
+                    // It is still a reference to the remote item: no second
+                    // RSC-006 and no OPF-097 for the manifest entry
+                    // (epub-test-books `import-remote`; epubcheck gives the
+                    // one RSC-006 too), and the "remote-resources" property
+                    // describes it (below).
+                    if is_remote_url(&u) {
+                        remote_resource_refs.insert(bare);
+                        css_remote_import = true;
+                    }
                 }
                 continue;
             }
@@ -14268,7 +14742,14 @@ fn check_text(
         // Probed in all three combinations, one book each: remote URL with no
         // property is OPF-014, local URL with the property is OPF-018, and
         // remote URL with the property is clean from both tools.
-        if declares_remote && !css_has_remote {
+        //
+        // A remote `@import` is RSC-006 and does not ask for the property,
+        // but EPUB 3.3 D.6.4 describes it ("contains one or more internal
+        // references to other publication resources that are located
+        // outside of the EPUB container"), so "uses no remote resource"
+        // would be false (epub-test-books `import-remote`). epubcheck 5.4.0
+        // warns there.
+        if declares_remote && !css_has_remote && !css_remote_import {
             report.push_at_rule(
                 OPF_018,
                 Severity::Warning,
@@ -14666,6 +15147,12 @@ fn check_text(
                         .map(crate::xmlext::trim_xml_space)
                         .is_some_and(|id| fallbacks_in_use.contains(id))
                 {
+                    continue;
+                }
+                // Nor for a hyperlink target: following the link loads it.
+                // Outside the spine that is RSC-011 already (epub-test-books
+                // `linked-not-in-spine`).
+                if !is_epub3 && hyperlink_targets.contains(&resolved) {
                     continue;
                 }
                 if is_epub3 {
@@ -17901,6 +18388,93 @@ mod tests {
         );
     }
 
+    /// EPUB 3.3 sec-alternate-script: the two in-scope languages "MUST NOT be
+    /// the same", compared without case; inherited from `package` counts
+    /// (epub-test-books `alternate-script-same-lang`).
+    #[test]
+    fn alternate_script_needs_another_language() {
+        let rules = |pkg_lang: &str, meta_lang: &str| -> Vec<&'static str> {
+            let opf = format!(
+                r##"<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"{pkg_lang}>
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="id">urn:uuid:12345678-1234-1234-1234-123456789abc</dc:identifier>
+    <dc:title id="t">T</dc:title><dc:language>en</dc:language>
+    <meta refines="#t" property="alternate-script"{meta_lang}>T</meta>
+    <meta property="dcterms:modified">2020-01-01T00:00:00Z</meta>
+  </metadata>
+  <manifest>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine><itemref idref="ch1"/></spine>
+</package>"##
+            );
+            const CH1: &str = "<?xml version=\"1.0\"?><html xmlns=\"http://www.w3.org/1999/xhtml\">\
+                               <head><title>t</title></head><body><p>x</p></body></html>";
+            crate::validate_bytes(epub_with_opf(Some(&opf), CH1))
+                .messages
+                .iter()
+                .filter_map(|m| m.rule)
+                .filter(|r| *r == "opf.metadata.alternate_script_same_lang")
+                .collect()
+        };
+        assert_eq!(rules(r#" xml:lang="en""#, "").len(), 1, "both inherit en");
+        assert_eq!(rules(r#" xml:lang="en""#, r#" xml:lang="EN""#).len(), 1);
+        assert!(rules(r#" xml:lang="en""#, r#" xml:lang="ja""#).is_empty());
+        assert!(rules("", "").is_empty(), "no language on either side");
+    }
+
+    /// EPUB 3.3 sec-metadata-last-modified: exactly one `dcterms:modified`
+    /// for the publication, and more only when "they require a refines
+    /// attribute" (epub-test-books `modified-refines-item`). The syntax rule
+    /// holds for each of them, so a refined one written first must not hide
+    /// a bad publication date.
+    #[test]
+    fn a_refined_dcterms_modified_is_not_a_second_one() {
+        let rules = |meta: &str| -> Vec<&'static str> {
+            let opf = format!(
+                r#"<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="id">urn:uuid:12345678-1234-1234-1234-123456789abc</dc:identifier>
+    <dc:title>T</dc:title><dc:language>en</dc:language>{meta}
+  </metadata>
+  <manifest>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine><itemref idref="ch1"/></spine>
+</package>"#
+            );
+            const CH1: &str = "<?xml version=\"1.0\"?><html xmlns=\"http://www.w3.org/1999/xhtml\">\
+                               <head><title>t</title></head><body><p>x</p></body></html>";
+            crate::validate_bytes(epub_with_opf(Some(&opf), CH1))
+                .messages
+                .iter()
+                .filter(|m| m.id == crate::ids::RSC_005)
+                .filter_map(|m| m.rule)
+                .collect()
+        };
+        let pubdate = r#"<meta property="dcterms:modified">2020-01-01T00:00:00Z</meta>"#;
+        let refined =
+            r##"<meta property="dcterms:modified" refines="#ch1">2019-01-01T00:00:00Z</meta>"##;
+        assert!(rules(&format!("{pubdate}{refined}")).is_empty());
+        assert!(rules(&format!("{refined}{pubdate}")).is_empty());
+        assert_eq!(
+            rules(&format!("{pubdate}{pubdate}")).len(),
+            1,
+            "two for the publication"
+        );
+        assert_eq!(rules(refined).len(), 1, "a refined one alone leaves none");
+        assert_eq!(
+            rules(&format!(
+                r#"{refined}<meta property="dcterms:modified">2020-01-01</meta>"#
+            )),
+            ["opf.metadata.invalid_dcterms_modified"]
+        );
+    }
+
     /// Two spine questions compared with epubcheck 5.4.0 on 2026-09-25.
     ///
     /// An itemref naming no manifest item is OPF-049 from the Java side and
@@ -18303,8 +18877,8 @@ mod tests {
         };
 
         const BAD: &str =
-            r#"<guide><referen/><reference type="start" title="S" href="ch1.xhtml"/></guide>"#;
-        const OK: &str = r#"<guide><reference type="start" title="S" href="ch1.xhtml"/></guide>"#;
+            r#"<guide><referen/><reference type="text" title="S" href="ch1.xhtml"/></guide>"#;
+        const OK: &str = r#"<guide><reference type="text" title="S" href="ch1.xhtml"/></guide>"#;
 
         for version in ["2.0", "3.0"] {
             assert_eq!(
@@ -29077,6 +29651,180 @@ mod tests {
         // An empty url: CSS-002 at the top level only.
         assert!(ids("p { background: url(\"\") }", "", "", "").contains(&CSS_002));
         assert!(!ids(&nested("\"\""), "", "", "").contains(&CSS_002));
+    }
+
+    /// The EPUB 2 sentences epubcheck does not check (SPEC-010, 011, 013,
+    /// 014, 015, 016), one shape each beside its valid twin, from the
+    /// epub-test-books sets of 2026-12-19.
+    #[test]
+    fn epub2_spec_rules_fire_on_their_shape_only() {
+        const UID: &str = "urn:uuid:12345678-1234-1234-1234-123456789abc";
+        let book = |items: &str,
+                    spine: &str,
+                    guide: &str,
+                    ncx_head: &str,
+                    ch: &str,
+                    extra: &[(&str, &str)]| {
+            let opf = format!(
+                r#"<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="id">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="id">{UID}</dc:identifier><dc:title>T</dc:title><dc:language>en</dc:language>
+  </metadata>
+  <manifest>
+    <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+    <item id="ch" href="ch.xhtml" media-type="application/xhtml+xml"/>{items}
+  </manifest>
+  <spine toc="ncx"><itemref idref="ch"/>{spine}</spine>{guide}
+</package>"#
+            );
+            let ncx = format!(
+                r#"<?xml version="1.0" encoding="utf-8"?>
+<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head>{ncx_head}</head>
+<docTitle><text>T</text></docTitle><navMap><navPoint id="n" playOrder="1"><navLabel><text>c</text></navLabel><content src="ch.xhtml"/></navPoint></navMap></ncx>"#
+            );
+            let ch = format!(
+                r#"<?xml version="1.0" encoding="utf-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml"><head><title>t</title></head><body><p>{ch}</p></body></html>"#
+            );
+            let mut files = vec![
+                ("content.opf", opf.as_str()),
+                ("toc.ncx", ncx.as_str()),
+                ("ch.xhtml", ch.as_str()),
+            ];
+            files.extend_from_slice(extra);
+            let mut ids: Vec<&'static str> = crate::validate_bytes(zip_book(&files))
+                .messages
+                .iter()
+                .map(|m| m.id)
+                .filter(|id| id.starts_with("SPEC-01") || *id == crate::ids::OPF_043)
+                .collect();
+            ids.sort();
+            ids
+        };
+        let uid = format!(r#"<meta name="dtb:uid" content="{UID}"/>"#);
+        let ok = |items: &str, spine: &str, guide: &str, ch: &str, extra: &[(&str, &str)]| {
+            book(items, spine, guide, &uid, ch, extra)
+        };
+        assert!(ok("", "", "", "x", &[]).is_empty(), "the control");
+
+        // SPEC-016: no meta holds the identifier; another name holding it is fine.
+        assert_eq!(
+            book(
+                "",
+                "",
+                "",
+                r#"<meta name="dtb:depth" content="1"/>"#,
+                "x",
+                &[]
+            ),
+            [crate::ids::SPEC_016]
+        );
+        assert!(
+            book(
+                "",
+                "",
+                "",
+                &format!(r#"<meta name="uid" content="{UID}"/>"#),
+                "x",
+                &[]
+            )
+            .is_empty()
+        );
+
+        // SPEC-015: listed types and `other.` pass; the list is case-sensitive.
+        let guide = |t: &str| {
+            format!(r#"<guide><reference type="{t}" title="x" href="ch.xhtml"/></guide>"#)
+        };
+        assert!(ok("", "", &guide("text"), "x", &[]).is_empty());
+        assert!(ok("", "", &guide("other.intro"), "x", &[]).is_empty());
+        assert_eq!(
+            ok("", "", &guide("intro"), "x", &[]),
+            [crate::ids::SPEC_015]
+        );
+        assert_eq!(ok("", "", &guide("Text"), "x", &[]), [crate::ids::SPEC_015]);
+
+        // SPEC-014: a second file with the .opf extension.
+        let css = [("s.opf", "p { margin: 0 }")];
+        assert_eq!(
+            ok(
+                r#"<item id="s" href="s.opf" media-type="text/css"/>"#,
+                "",
+                "",
+                "x",
+                &css
+            ),
+            [crate::ids::SPEC_014]
+        );
+
+        // SPEC-010 and OPF-043: `fallback-style` is a fallback for an island;
+        // `required-namespace` is required on it.
+        let island = [
+            ("n.xml", "<note xmlns=\"urn:n\">x</note>"),
+            ("n.css", "note { display: block }"),
+        ];
+        let items = |ns: &str| {
+            format!(
+                r#"<item id="n" href="n.xml" media-type="application/x-note+xml" fallback-style="c"{ns}/><item id="c" href="n.css" media-type="text/css"/>"#
+            )
+        };
+        let spine = r#"<itemref idref="n"/>"#;
+        assert!(
+            ok(
+                &items(r#" required-namespace="urn:n""#),
+                spine,
+                "",
+                "x",
+                &island
+            )
+            .is_empty()
+        );
+        assert_eq!(
+            ok(&items(""), spine, "", "x", &island),
+            [crate::ids::SPEC_010]
+        );
+
+        // SPEC-011: an XHTML case using ruby needs required-modules.
+        let case = |modules: &str| {
+            format!(
+                r#"<ops:switch xmlns:ops="http://www.idpf.org/2007/ops"><ops:case required-namespace="http://www.w3.org/1999/xhtml"{modules}><ruby><rb>a</rb><rt>b</rt></ruby></ops:case><ops:default>a</ops:default></ops:switch>"#
+            )
+        };
+        assert!(
+            !ok("", "", "", &case(r#" required-modules="ruby""#), &[])
+                .contains(&crate::ids::SPEC_011)
+        );
+        assert!(ok("", "", "", &case(""), &[]).contains(&crate::ids::SPEC_011));
+
+        // SPEC-013: inline SVG in a DTBook document.
+        let dtbook = |body: &str| {
+            format!(
+                r#"<?xml version="1.0" encoding="utf-8"?><dtbook xmlns="http://www.daisy.org/z3986/2005/dtbook/" version="2005-2"><book><bodymatter><level1><p>x</p>{body}</level1></bodymatter></book></dtbook>"#
+            )
+        };
+        let svg = dtbook(r#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>"#);
+        let plain = dtbook("");
+        let d = r#"<item id="d" href="d.xml" media-type="application/x-dtbook+xml"/>"#;
+        assert!(
+            !ok(
+                d,
+                r#"<itemref idref="d"/>"#,
+                "",
+                "x",
+                &[("d.xml", plain.as_str())]
+            )
+            .contains(&crate::ids::SPEC_013)
+        );
+        assert!(
+            ok(
+                d,
+                r#"<itemref idref="d"/>"#,
+                "",
+                "x",
+                &[("d.xml", svg.as_str())]
+            )
+            .contains(&crate::ids::SPEC_013)
+        );
     }
 
     /// A zip from `(name, body)` pairs, `mimetype` first and stored. The

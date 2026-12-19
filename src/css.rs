@@ -736,7 +736,7 @@ fn is_known_element_name(name: &str) -> bool {
 }
 
 /// The `@font-face` descriptors OPS 2.0.1 §3.4 says must be supported.
-const OPS_FONT_DESCRIPTORS: [&str; 6] = [
+pub(crate) const OPS_FONT_DESCRIPTORS: [&str; 6] = [
     "font-family",
     "font-style",
     "font-variant",
@@ -3440,6 +3440,24 @@ mod tests {
         assert_eq!(m.params, vec!["color".to_string(), "font-face".to_string()]);
     }
 
+    /// Run `check` without the advisory pass, as a book that is not EPUB 3.
+    fn run_epub2(css: &str) -> Report {
+        let mut report = Report::new();
+        check(
+            css,
+            "style.css",
+            "OEBPS",
+            &empty_index(),
+            &HashSet::new(),
+            CssOrigin::File { bytes: None },
+            false,
+            false,
+            true,
+            &mut report,
+        );
+        report
+    }
+
     /// Run `check` with the advisory pass enabled, as a book that is not EPUB 3.
     fn run_advisory_epub2(css: &str) -> Report {
         let mut report = Report::new();
@@ -3478,24 +3496,37 @@ mod tests {
         }
     }
 
-    /// CSS2 defines it and OPS 2.0.1 §3.4 tells authors not to use it, so the
-    /// finding stays with a reason that is true. Only the text differs: epubsana
-    /// reads the key and the params.
+    /// CSS2 defines it and OPS 2.0.1 §3.4 says "authors must not use any other
+    /// descriptors", so in EPUB 2 it is an error (SPEC-012, in the default
+    /// output), and the advisory says nothing more on the same name. In EPUB 3
+    /// it stays ADV-002, "not a recognized" descriptor.
     #[test]
-    fn a_css2_descriptor_ops_forbids_says_so_in_epub2() {
+    fn a_css2_descriptor_ops_forbids_is_an_error_in_epub2() {
         let css = "@font-face { font-family: F; panose-1: 1 2 3 4 5 6 7 8 9 0 }";
-        let report = run_advisory_epub2(css);
-        let m = report
-            .messages
-            .iter()
-            .find(|m| m.id == ADV_002)
-            .expect("ADV-002");
-        assert_eq!(m.severity, Severity::Usage);
-        assert_eq!(m.rule, Some("css.descriptor.unknown"));
         let params = vec!["panose-1".to_string(), "font-face".to_string()];
-        assert_eq!(m.params, params);
-        assert!(m.text.contains("OPS 2.0.1"), "{}", m.text);
-        assert!(!m.text.contains("not a recognized"), "{}", m.text);
+        for report in [run_epub2(css), run_advisory_epub2(css)] {
+            let m = report
+                .messages
+                .iter()
+                .find(|m| m.id == crate::ids::SPEC_012)
+                .expect("SPEC-012");
+            assert_eq!(m.severity, Severity::Error);
+            assert_eq!(m.rule, Some("css.css2.font_face_descriptor"));
+            assert_eq!(m.params, vec!["panose-1".to_string()]);
+            assert_eq!(count(&report, ADV_002), 0, "{:?}", report.messages);
+        }
+        // Once per name and file; OPS's own six and a name CSS2 lacks
+        // (CSS-008 already) are not it.
+        let twice = "@font-face { font-family: F; panose-1: 1 }\n\
+                     @media print { @font-face { font-family: G; PANOSE-1: 2; src: url(a.ttf) } }";
+        assert_eq!(count(&run_epub2(twice), crate::ids::SPEC_012), 1);
+        assert_eq!(
+            count(
+                &run_epub2("@font-face { font-family: F; font-display: swap }"),
+                crate::ids::SPEC_012
+            ),
+            0
+        );
 
         let report = run_advisory(css);
         let m = report
@@ -3506,6 +3537,7 @@ mod tests {
         assert_eq!(m.rule, Some("css.descriptor.unknown"));
         assert_eq!(m.params, params);
         assert!(m.text.contains("not a recognized"), "EPUB 3: {}", m.text);
+        assert_eq!(count(&report, crate::ids::SPEC_012), 0, "EPUB 3");
     }
 
     /// A property CSS2 had: OPS 2.0.1 §1.3.5 lets a reading system support it and

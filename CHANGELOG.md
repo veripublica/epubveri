@@ -8,6 +8,94 @@ epubveri is pre-1.0, so breaking changes land as minor-version bumps
 (`0.x.0`), per [Cargo's SemVer compatibility
 rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **Two Media Overlay content-model errors that passed are now reported
+  (RSC-005), as EPUB 3.3 requires.** A `body` or `seq` with no `par` or
+  `seq` child breaks §9.2.2.4 and §9.2.2.5 ("MUST include at least one par
+  or seq"), reported as `smil.container.no_par_or_seq` with the element
+  name in `params`. A `par` with no `text` breaks §9.2.2.6 ("text [exactly
+  1]"), reported as `smil.par.missing_text`. Each points at the container.
+  Neither fires when a child of the same container is already reported, so
+  a `text` loose in a `seq` stays one finding. A `par` whose `audio` comes
+  before its `text` stays valid: the content model is "in any order".
+  epubcheck 5.4.0 reports both shapes as RSC-005 too (epub-test-books
+  `sec-smil-body-elem/body-empty`, `sec-smil-par-elem/par-no-text` and
+  `sec-smil-seq-elem/seq-empty`).
+- **A second `dcterms:modified` with `refines` is no longer an error.** EPUB
+  3.3 sec-metadata-last-modified allows more modified properties when "they
+  require a refines attribute"; only the publication's own is counted now,
+  as epubcheck's own Schematron does. The date syntax is checked on every
+  `dcterms:modified`, so a refined one written first no longer hides a bad
+  publication date (`modified-refines-item`).
+- **EPUB 2: an Out-Of-Line XML Island with `fallback-style` is no longer
+  OPF-043.** OPF 2.0.1 § 2.3.1.2 gives `fallback-style` as one of the two
+  fallbacks, and § 2.4.3 lets the island stand in the spine. epubcheck 5.4.0
+  counts only `fallback` (`island-fallback-style`).
+- **A `full-path` starting with `/` is RSC-026, and the book is validated
+  on.** It used to be FATAL OPF-002 "not found", which was false: parsed
+  against the container root URL it names the package document. epubcheck
+  reports the same RSC-026 (`rootfile-full-path-absolute`,
+  `rootfile-absolute-path`).
+- **A remote stylesheet no longer makes "remote-resources" look unneeded
+  (OPF-018).** EPUB 3.3 D.6.4 describes a reference to a resource outside the
+  container, which a remote `<link rel="stylesheet">` or `@import` is; both
+  stay RSC-006. A remote `@import` also counts as a reference to its
+  manifest item, so the second RSC-006 and the OPF-097 for that item are
+  gone; epubcheck gives the one RSC-006 too (`remote-stylesheet`,
+  `import-remote`).
+- **Advisories that were false:** ADV-010 for an EPUB 2 document reached by
+  a hyperlink (`linked-not-in-spine`), and ADV-003 in the `fallback-style`
+  stylesheet of an EPUB 2 island, which styles the island's own vocabulary
+  (`island-fallback-style`). The island stylesheet gets no advisory pass.
+
+### Added
+
+Each from an epub-test-books set of 2026-12-19, and each a rule epubcheck
+5.4.0 does not check:
+
+- **SPEC-010 (EPUB 2): an Out-Of-Line XML Island item with no
+  `required-namespace`,** OPF 2.0.1 § 2.3.1.2. An island is an XML document
+  outside OPS's types in the spine or with `fallback-style`
+  (`island-no-required-namespace`).
+- **SPEC-011 (EPUB 2): an XHTML `ops:case` using an Extended Module (ruby,
+  forms, server-side image map, intrinsic events) with no
+  `required-modules`,** OPS 2.0.1 § 2.6.3.1.2.2
+  (`case-ruby-no-required-modules`).
+- **SPEC-012 (EPUB 2): a CSS2 `@font-face` descriptor outside the six OPS
+  lists,** OPS 2.0.1 § 3.4, "authors must not use any other descriptors"
+  (`font-face-unicode-range`). This was ADV-002 (`css.descriptor.unknown`)
+  under `--advisory`; it is now an error in the default output, key
+  `css.css2.font_face_descriptor`, once per name and file. On the shelf:
+  `panose-1` and `font-stretch`, one book each.
+- **SPEC-013 (EPUB 2): inline SVG or an `ops:switch` in a DTBook
+  document,** OPS 2.0.1 §§ 2.5.1 and 1.4.1.1 (`dtbook-inline-svg`). DTBook
+  itself is still not validated.
+- **SPEC-014 (EPUB 2): a manifest item other than the package document with
+  the `.opf` extension,** OPF 2.0.1 § 1.4.1.2 (`stylesheet-opf-extension`).
+- **SPEC-015 (EPUB 2): a guide `type` neither in OPF 2.0.1's list nor
+  beginning with `other.`,** § 2.6, which also makes the value
+  case-sensitive (`guide-type-unlisted`). On the shelf: `start` and
+  `titlepage`, one book each.
+- **SPEC-016 (EPUB 2): an NCX `head` with no meta carrying the package's
+  unique identifier,** OPF 2.0.1 § 2.4.2, "the only required meta is that
+  which contains a content reference to the OPF unique ID". `dtb:uid`,
+  `dtb:id` or any meta whose content is the identifier satisfies it
+  (`ncx-no-uid`). On the shelf: 12 books, nine of them with a `name="uid"`
+  meta holding another GUID. epubcheck's own minimal EPUB 2 fixtures have no
+  such meta, so 11 of its valid EPUB 2 fixtures are invalid here.
+- **EPUB 3: `alternate-script` in the same language as the property it
+  refines is RSC-005** (`opf.metadata.alternate_script_same_lang`), EPUB 3.3
+  sec-alternate-script, comparing the in-scope `xml:lang` of both without
+  case (`alternate-script-same-lang`).
+- **EPUB 3: a `srcset` width descriptor that differs from the image's
+  natural width is RSC-005** (`htm.srcset.width_not_natural`), HTML
+  4.8.4.2.1. JPEG, PNG and GIF only, and never for a file carrying EXIF,
+  since HTML corrects the natural size for its orientation and resolution
+  (`srcset-width-not-natural`).
+
 ## [0.59.0] - 2026-12-18
 
 ### Fixed

@@ -290,7 +290,90 @@ pub(crate) fn report(
             params,
         );
     }
+    ops_font_descriptors(sheet, css, css_path, origin, quiet, &mut spans, report);
     spans
+}
+
+/// SPEC-012: OPS 2.0.1 § 3.4 lists six `@font-face` descriptors and says
+/// "For portability, authors must not use any other descriptors"
+/// (epub-test-books `font-face-unicode-range`). A name CSS2 lacks is
+/// CSS-008 above already, so this reports only a CSS2 descriptor outside
+/// the six (`unicode-range`, `panose-1`, …), once per name and file, in an
+/// `@font-face` wherever it sits. epubcheck 5.4.0 does not check it.
+fn ops_font_descriptors(
+    sheet: &Stylesheet,
+    css: &str,
+    css_path: &str,
+    origin: CssOrigin,
+    quiet: &[Span],
+    spans: &mut Vec<(Part, Span)>,
+    report: &mut Report,
+) {
+    fn font_faces<'s, 'a>(rules: Vec<&'s Rule<'a>>, out: &mut Vec<&'s styloria::Block<'a>>) {
+        for r in rules {
+            let Rule::At(a) = r else { continue };
+            let Some(block) = &a.block else { continue };
+            if a.name.eq_ignore_ascii_case("font-face") {
+                out.push(block);
+            } else {
+                let inner = block
+                    .node
+                    .iter()
+                    .filter_map(|i| match i {
+                        styloria::BlockItem::Rule(r) => Some(&r.node),
+                        _ => None,
+                    })
+                    .collect();
+                font_faces(inner, out);
+            }
+        }
+    }
+    let mut blocks = Vec::new();
+    font_faces(sheet.rules.iter().map(|r| &r.node).collect(), &mut blocks);
+    for d in blocks
+        .iter()
+        .flat_map(|b| b.node.iter())
+        .filter_map(|i| match i {
+            styloria::BlockItem::Declaration(d) => Some(d),
+            _ => None,
+        })
+    {
+        let name = d.node.name.to_ascii_lowercase();
+        let at = d.node.name_span;
+        let end = at.end.max(at.start + 1);
+        if crate::css::OPS_FONT_DESCRIPTORS.contains(&name.as_str())
+            || quiet
+                .iter()
+                .any(|q| q.start <= at.start && at.start < q.end)
+            || spans
+                .iter()
+                .any(|(p, s)| *p == Part::Name && s.start < end && at.start < s.end)
+        {
+            continue;
+        }
+        spans.push((Part::Name, at));
+        let params = vec![name.clone()];
+        let seen = report.messages.iter().any(|m| {
+            m.id == crate::ids::SPEC_012
+                && m.location.as_deref() == Some(css_path)
+                && m.params == params
+        });
+        if seen {
+            continue;
+        }
+        report.push_full(
+            crate::ids::SPEC_012,
+            Severity::Error,
+            format!(
+                "'{name}' is a CSS2 @font-face descriptor, but OPS 2.0.1 §3.4 allows only \
+                 font-family, font-style, font-variant, font-weight, font-size and src"
+            ),
+            css_path,
+            origin.position(css, at.start),
+            "css.css2.font_face_descriptor",
+            params,
+        );
+    }
 }
 
 /// OPS 2.0.1 § 3.3's own property (note 13).

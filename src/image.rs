@@ -196,9 +196,125 @@ fn gif_header(b: &[u8], short: Header) -> Header {
     }
 }
 
+/// An image's natural width in CSS pixels, as HTML's `srcset` width
+/// descriptor must match it (HTML 4.8.4.2.1), or `None` when that is not
+/// certain from the bytes. HTML corrects the natural size for EXIF
+/// orientation and resolution ("density-corrected natural width"), so a file
+/// carrying EXIF answers `None`, as do every format but JPEG, PNG and GIF and
+/// every header this does not read to the end.
+pub(crate) fn natural_width(format: &str, b: &[u8]) -> Option<u32> {
+    match format {
+        "image/jpeg" => {
+            // The segment chain from SOI to the first SOF; EXIF must come
+            // before it (APP1).
+            if b.get(..2)? != [0xFF, 0xD8] {
+                return None;
+            }
+            let mut i = 2;
+            loop {
+                if *b.get(i)? != 0xFF {
+                    return None;
+                }
+                let marker = *b.get(i + 1)?;
+                if marker == 0xFF {
+                    i += 1;
+                    continue;
+                }
+                let len = usize::from(u16::from_be_bytes([*b.get(i + 2)?, *b.get(i + 3)?]));
+                if len < 2 {
+                    return None;
+                }
+                let body = b.get(i + 4..i + 2 + len)?;
+                match marker {
+                    0xE1 if body.starts_with(b"Exif\0") => return None,
+                    0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF => {
+                        let w = u16::from_be_bytes([*body.get(3)?, *body.get(4)?]);
+                        return (w > 0).then_some(u32::from(w));
+                    }
+                    // Standalone markers have no length; none may sit here.
+                    0xD8 | 0xD9 | 0xDA | 0x01 | 0xD0..=0xD7 => return None,
+                    _ => i += 2 + len,
+                }
+            }
+        }
+        "image/png" => {
+            if b.get(..8)? != b"\x89PNG\r\n\x1a\n" || b.get(12..16)? != b"IHDR" {
+                return None;
+            }
+            let w = u32::from_be_bytes(b.get(16..20)?.try_into().ok()?);
+            // An eXIf chunk may stand anywhere before IDAT.
+            let mut i = 8;
+            loop {
+                let len = u32::from_be_bytes(b.get(i..i + 4)?.try_into().ok()?) as usize;
+                match b.get(i + 4..i + 8)? {
+                    b"eXIf" => return None,
+                    b"IDAT" | b"IEND" => break,
+                    _ => i = i.checked_add(12)?.checked_add(len)?,
+                }
+            }
+            (w > 0 && w <= i32::MAX as u32).then_some(w)
+        }
+        "image/gif" => {
+            if !matches!(b.get(..6)?, b"GIF87a" | b"GIF89a") {
+                return None;
+            }
+            let w = u16::from_le_bytes([*b.get(6)?, *b.get(7)?]);
+            (w > 0).then_some(u32::from(w))
+        }
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// HTML's natural width, only where the header settles it: JPEG's SOF,
+    /// PNG's IHDR, GIF's logical screen; EXIF (which HTML's density
+    /// correction and orientation read) and other formats answer `None`.
+    #[test]
+    fn natural_width_reads_only_what_is_certain() {
+        // SOI, APP0 (JFIF, 16 bytes), SOF0 with height 4, width 8.
+        let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10];
+        jpeg.extend_from_slice(b"JFIF\0\x01\x01\0\0\x01\0\x01\0\0");
+        let sof = [
+            0xFF, 0xC0, 0x00, 0x11, 0x08, 0x00, 0x04, 0x00, 0x08, 0x03, 1, 0x11, 0, 2, 0x11, 1, 3,
+            0x11, 1,
+        ];
+        let mut plain = jpeg.clone();
+        plain.extend_from_slice(&sof);
+        assert_eq!(natural_width("image/jpeg", &plain), Some(8));
+        let mut exif = jpeg.clone();
+        exif.extend_from_slice(&[0xFF, 0xE1, 0x00, 0x08]);
+        exif.extend_from_slice(b"Exif\0\0");
+        exif.extend_from_slice(&sof);
+        assert_eq!(
+            natural_width("image/jpeg", &exif),
+            None,
+            "EXIF may correct it"
+        );
+        assert_eq!(natural_width("image/jpeg", &jpeg), None, "no SOF");
+
+        let ihdr = |w: u32, extra: &[u8]| {
+            let mut b = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+            b.extend_from_slice(&w.to_be_bytes());
+            b.extend_from_slice(&[0, 0, 0, 4, 8, 2, 0, 0, 0, 0, 0, 0, 0]);
+            b.extend_from_slice(extra);
+            b.extend_from_slice(b"\0\0\0\0IDAT");
+            b
+        };
+        assert_eq!(natural_width("image/png", &ihdr(8, &[])), Some(8));
+        assert_eq!(
+            natural_width("image/png", &ihdr(8, b"\0\0\0\0eXIf\0\0\0\0")),
+            None
+        );
+
+        assert_eq!(
+            natural_width("image/gif", b"GIF89a\x10\x00\x04\x00"),
+            Some(16)
+        );
+        assert_eq!(natural_width("image/webp", b"RIFF\0\0\0\0WEBP"), None);
+    }
 
     #[test]
     fn sniffs_known_signatures() {
