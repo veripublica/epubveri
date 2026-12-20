@@ -333,8 +333,13 @@ else
     echo "        git clone --depth 1 https://github.com/w3c/epub-tests.git corpus/epub-tests"
   fi
 
+  # hostile runs whatever `release/epubveri` sits beside it, so build it from
+  # this tree first. Without the build it failed on a fresh target directory
+  # (0.61.0's first pre-flight), and worse, it would have passed against a
+  # stale binary left by an older build.
   check "hostile (no abort, panic or timeout)" \
-    cargo run --release -q -p epubveri-harness --bin hostile
+    bash -c 'cargo build --release -q --bin epubveri &&
+      cargo run --release -q -p epubveri-harness --bin hostile'
 
   # Same book, same binary, same bytes. Every other instrument compares id
   # sets or counts, which cannot see order, so two separate times a check
