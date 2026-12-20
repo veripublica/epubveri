@@ -13768,12 +13768,20 @@ fn check_text(
     // an `ops:switch` occurs. A document that does not parse says nothing
     // here. epubcheck 5.4.0 does not check it.
     if !is_epub3 && !is_oeb12 {
+        // The DTBook paths first: asking every manifest entry "is any item
+        // with this path DTBook?" walked the whole manifest per entry, and on
+        // a book with 2,600 images that was 25 ms of the run (pre-flight speed
+        // gate, 2026-12-20).
+        let dtbook: HashSet<&str> = items
+            .values()
+            .filter(|(_, mt)| mt == "application/x-dtbook+xml")
+            .map(|(ip, _)| ip.as_str())
+            .collect();
         let mut seen = HashSet::new();
-        for (path, _) in manifest_order.iter().filter(|(p, _)| {
-            items
-                .values()
-                .any(|(ip, mt)| ip == p && mt == "application/x-dtbook+xml")
-        }) {
+        for (path, _) in manifest_order
+            .iter()
+            .filter(|(p, _)| dtbook.contains(p.as_str()))
+        {
             let doc_path = nfc(path);
             if !seen.insert(doc_path.clone()) {
                 continue;
