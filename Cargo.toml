@@ -13,6 +13,9 @@ categories = ["parser-implementations", "command-line-utilities"]
 # file under src/bin/ into another one, which is how a dev tool (`spike`)
 # reached users' PATH through `cargo install epubveri`.
 autobins = false
+# The plugin release gate reads a private shelf and the plugins' Python; it
+# is a pre-flight tool, not part of the crate.
+exclude = ["scripts/plugin-ab.py", "scripts/plugin-ab-expected.txt"]
 
 # `harness/` is the epubcheck-corpus measurement tool (Rust port of the
 # former scripts/corpus.py) - kept as a separate workspace member so its

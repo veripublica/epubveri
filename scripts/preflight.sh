@@ -376,9 +376,14 @@ else
         echo "stable $f"
       }
       export -f one_book; export bin
-      n=$(find "$2" "$3" "$5" -name "*.epub" 2>/dev/null | wc -l | tr -d " ")
-      res=$(find "$2" "$3" "$5" -name "*.epub" -print0 2>/dev/null \
-        | xargs -0 -n 1 -P "$4" bash -c "one_book \"\$1\"" _)
+      # One list, counted and run: two `find`s let a folder that changed in
+      # between (iCloud conflict copies coming and going) fail the step with
+      # every book stable.
+      list=$(mktemp)
+      find "$2" "$3" "$5" -name "*.epub" -print0 2>/dev/null > "$list"
+      n=$(tr -cd "\0" < "$list" | wc -c | tr -d " ")
+      res=$(xargs -0 -n 1 -P "$4" bash -c "one_book \"\$1\"" _ < "$list")
+      rm -f "$list"
       stable=$(grep -c "^stable " <<< "$res" || true)
       grep "^noreport " <<< "$res" | sed "s/^noreport /no report for: /" || true
       grep "^unstable " <<< "$res" | sed "s/^unstable /differs between runs: /" || true

@@ -163,6 +163,27 @@ fn main() {
             }
         }
     }
+    // Only this run's books stay. The folder sits under iCloud, which left
+    // dozens of `name 2.epub` conflict copies here, and they came and went
+    // while the pre-flight's determinism step counted, failing it with every
+    // book stable (2026-12-20); a publication W3C removed would linger too.
+    let keep: std::collections::HashSet<&PathBuf> = books.iter().map(|(_, p)| p).collect();
+    let mut pruned = 0usize;
+    for e in fs::read_dir(&out)
+        .expect("the output folder is readable")
+        .flatten()
+    {
+        let p = e.path();
+        if p.extension().is_some_and(|x| x == "epub")
+            && !keep.contains(&p)
+            && fs::remove_file(&p).is_ok()
+        {
+            pruned += 1;
+        }
+    }
+    if pruned > 0 {
+        println!("removed {pruned} file(s) this run did not package");
+    }
     let shown = out.canonicalize().unwrap_or_else(|_| out.clone());
     println!(
         "packaged {} publications -> {}",
