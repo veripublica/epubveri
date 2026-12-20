@@ -1,0 +1,40 @@
+# The changes a release makes to what the editor plugins show, declared before
+# the tag. scripts/plugin-ab.py (run by scripts/preflight.sh) fails on any
+# change not listed here for the version being released, and on any line here
+# that does not happen. Books are the first 16 hex digits of their SHA-256 on
+# the shelf (manifest 2026-12-19), never titles: the shelf is private.
+#
+# <version> <sha16> <change>     change: +CODE severity | -CODE severity
+#                                  [advisory] | verdict A->B | status A->B
+
+# 0.60.0: SPEC-016, the NCX carries no meta with the unique identifier
+# (OPF 2.0.1 § 2.4.2); twelve books, all already invalid.
+0.60.0 ea0702a81cadcf5d +SPEC-016 error
+0.60.0 d4986d9198e694ba +SPEC-016 error
+0.60.0 fb29ef3c34239918 +SPEC-016 error
+0.60.0 c917c96f6b456aec +SPEC-016 error
+0.60.0 93f5c4ec682675f5 +SPEC-016 error
+0.60.0 2e53d703fdeed15e +SPEC-016 error
+0.60.0 2e6415cf31e06ed8 +SPEC-016 error
+0.60.0 1c6532e93c75f1b6 +SPEC-016 error
+0.60.0 abc403c624f77f42 +SPEC-016 error
+0.60.0 95efeb61e6155182 +SPEC-016 error
+0.60.0 1f1b670b2746b953 +SPEC-016 error
+0.60.0 1c7dd969426bfa67 +SPEC-016 error
+
+# 0.60.0: SPEC-015, a guide type neither listed nor "other." (OPF 2.0.1 § 2.6);
+# 'start' and 'titlepage', both books already invalid.
+0.60.0 5544f408495d7137 +SPEC-015 error
+0.60.0 a7b871c7ed2f8095 +SPEC-015 error
+
+# 0.60.0: SPEC-012, a CSS2 @font-face descriptor outside OPS's six (OPS 2.0.1
+# § 3.4). It was ADV-002 under --advisory; one book carries font-stretch
+# (already invalid), the other four panose-1 rules and becomes invalid.
+0.60.0 bea4a11dd6bfec1b +SPEC-012 error
+0.60.0 954dfcb2847deeec +SPEC-012 error
+0.60.0 954dfcb2847deeec -ADV-002 usage advisory
+0.60.0 954dfcb2847deeec -ADV-002 usage advisory
+0.60.0 954dfcb2847deeec -ADV-002 usage advisory
+0.60.0 954dfcb2847deeec -ADV-002 usage advisory
+0.60.0 954dfcb2847deeec status ok->problems
+0.60.0 954dfcb2847deeec verdict valid->invalid

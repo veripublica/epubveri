@@ -104,8 +104,8 @@ echo "        0.9.2 shipped with its biggest item (the hostile suite) unmentione
 
 # The plugin gate before the tag is a check now (see "Plugins" below). The one
 # after the tag cannot be: it needs the published assets.
-echo "  note: once the assets exist, run the plugin gate against them —"
-echo "        ../epubveri-plugins/scripts/verify-release.py --published"
+echo "  note: once the assets exist, scripts/release-verify.sh runs the plugin"
+echo "        gate against them (scripts/plugin-ab.py --published)"
 
 # ------------------------------------------------------------------ hygiene --
 head_ "Tree hygiene"
@@ -268,6 +268,27 @@ if [ "${SKIP_SLOW:-}" = "1" ]; then
 else
   head_ "Instruments"
 
+  # The shelf, as conventions keeps it (veripublica/PROTOCOL.md R1, FAMILY.md
+  # "Files"): locked on the Veripublica disk, read only through a fresh copy in
+  # an unsynced temporary folder whose MANIFEST checks, deleted afterwards. A
+  # disk that is not mounted fails the pre-flight: the shelf is the only
+  # instrument with real books, and its absence must never pass quietly.
+  CORPUS_ROOT="${VERIPUBLICA_CORPUS:-/Volumes/Veripublica/corpus}"
+  SHELF_COPY=""
+  if [ ! -d "$CORPUS_ROOT/ebook-shelf" ]; then
+    bad "shelf: $CORPUS_ROOT/ebook-shelf is not there — mount the Veripublica disk"
+  else
+    SHELF_COPY=$(mktemp -d "${TMPDIR:-/tmp}/epubveri-preflight-shelf.XXXXXX")
+    trap 'rm -rf "$SHELF_COPY"' EXIT
+    if cp -R "$CORPUS_ROOT/ebook-shelf/." "$SHELF_COPY/" \
+       && (cd "$SHELF_COPY" && shasum -a 256 -c MANIFEST.sha256 --quiet >/dev/null 2>&1); then
+      ok "shelf: copied and checked ($(find "$SHELF_COPY" -name '*.epub' | wc -l | tr -d ' ') books)"
+    else
+      bad "shelf: the copy does not match its MANIFEST.sha256"
+      SHELF_COPY=""
+    fi
+  fi
+
   # Non-empty is asserted, not assumed: an early "corpus identical before and
   # after" once compared two empty files.
   if CORPUS=$(cargo run --release -q -p epubveri-harness --bin corpus 2>&1) && [ -n "$CORPUS" ]; then
@@ -365,7 +386,7 @@ else
       echo "$n books, $unstable unstable, $4 workers"
       [ "$n" -gt 0 ] && [ "$stable" -eq "$n" ]
     ' _ "$(jq -r .target_directory <<< "$META")" "$DET_BOOKS" \
-      "${SHELF_DIR_FOR_DETERMINISM:-$HOME/Documents/Projects/ebook-shelf}" "$DET_JOBS" \
+      "${SHELF_DIR_FOR_DETERMINISM:-$SHELF_COPY}" "$DET_JOBS" \
       corpus/epub-tests-packaged
 
   # Mutation fuzzing, fixed seeds so the gate is deterministic. Two seeds of
@@ -375,32 +396,9 @@ else
   check "fuzz (seeds 1-2, 3,000 mutated books each, no panic)" \
     bash -c 'for s in 1 2; do cargo run --release -q -p epubveri-harness --bin fuzz -- --seed "$s" --books 3000 || exit 1; done'
 
-  # The shelf is local-only and machine-specific, so its absence is not a
-  # failure - but a silent absence would be, since it is the only instrument
-  # that sees real books.
-  # Shared with epubsana since 2026-08-05, hence the neutral name and the
-  # override: the shelf is one canonical corpus for both projects, and only
-  # this repo's scripts should assume where it sits.
-  SHELF="${SHELF:-$HOME/Documents/Projects/ebook-shelf/diff-shelf.sh}"
-  SHELF_BASE="${SHELF_BASE:-baseline}"
-  if [ -x "$SHELF" ]; then
-    cargo build --release --bin epubveri >/dev/null 2>&1
-    OUT=$("$SHELF" "$SHELF_BASE" 2>&1)
-    # A *missing* snapshot is a setup gap, not a regression. Failing the
-    # release for it would be wrong and would teach you to ignore the verdict;
-    # passing quietly would hide that the only real-book check never ran.
-    if grep -qi "no snapshot" <<< "$OUT"; then
-      skip "shelf: no '$SHELF_BASE' snapshot — run '$SHELF save' on the LAST"
-      echo "        released build, so the next release has something to diff against"
-    elif grep -q "no change" <<< "$OUT"; then
-      ok "shelf: no change per book vs '$SHELF_BASE'"
-    else
-      bad "shelf changed vs '$SHELF_BASE' — inspect per book"
-      printf '%s\n' "$OUT" | tail -20 | sed 's/^/        /'
-    fi
-  else
-    skip "shelf not on this machine ($SHELF) — the only real-book check is absent"
-  fi
+  # The per-book shelf diff is `plugin-ab.py` in the Plugins section: it runs
+  # this build and the published one on every book, so it needs no snapshot,
+  # and every change must be declared in scripts/plugin-ab-expected.txt.
 
   # Per-book speed against the PREVIOUS RELEASE binary. 0.19.0's notes said
   # "no book got slower", measured against a build that already held its own
@@ -408,8 +406,8 @@ else
   # 0.11 s -> 0.37 s) while the shelf total went down 9% and hid them. So the
   # baseline is the published binary, not a local build, and each book is
   # judged alone. Before the tag, releases/latest *is* the previous release.
-  SHELF_DIR="$(dirname "$SHELF")"
-  if [ ! -d "$SHELF_DIR" ]; then
+  SHELF_DIR="$SHELF_COPY"
+  if [ -z "$SHELF_DIR" ]; then
     skip "speed vs previous release: no shelf ($SHELF_DIR)"
   elif ! command -v gh >/dev/null; then
     skip "speed vs previous release: needs gh to fetch the previous binary"
@@ -473,13 +471,15 @@ fi
 
 # ----------------------------------------------------------------- plugins --
 # An epubveri release is a change to *running plugin code*: all three plugins
-# fetch the binary from our releases, and their three `client/binary.py` files
-# are byte-identical, so one break hits all three at once without a plugin
-# release. Two questions, one check each:
+# fetch the binary from our releases, so a release reaches every installed
+# copy at once without a plugin release. Two questions, one check each:
 #
-#   * verify-release --local: does anything a plugin READS differ between the
-#     published binary and this build, on real books? The suites cannot see
-#     this - they build their own envelope fixtures.
+#   * plugin A/B (scripts/plugin-ab.py): what does each plugin SHOW, per shelf
+#     book, with the published binary and with this build, read through the
+#     plugin's own envelope parser? Every change must be declared for this
+#     version in scripts/plugin-ab-expected.txt, so a release with new checks
+#     can be READY while an undeclared change still fails it. The suites
+#     cannot see this - they build their own envelope fixtures.
 #   * the plugins' own suites, run against this build. These used to be a note
 #     here, and a note is something a release can walk past: the Sigil suite
 #     failed against every release from 0.15.0 to 0.17.0 (RSC-036 on its test
@@ -487,14 +487,13 @@ fi
 #
 # A skipped test is a failure too: each suite skips only when it has no binary,
 # and we hand it one, so a skip means the suite checked less than it says.
-# A missing repository or calibre is a setup gap and is said out loud, like the
-# shelf above.
+# A missing plugin repository fails; a missing Sigil or calibre is said out
+# loud.
 head_ "Plugins"
 
-PLUGINS="${PLUGINS_DIR:-$ROOT/../epubveri-plugins}"
 # The plugins moved out of epubveri-plugins in November 2026: Sigil's to
 # sigil-plugins (from 0.3.5), both calibre ones to calibre-plugins (from 0.4.6
-# and 0.5.4). epubveri-plugins keeps only verify-release.py; its plugin folders
+# and 0.5.4). Nothing here reads epubveri-plugins any more: its plugin folders
 # are the old copies and must not stand in for what users run.
 SIGIL_PLUGINS="${SIGIL_PLUGINS_DIR:-$ROOT/../sigil-plugins}"
 CALIBRE_PLUGINS="${CALIBRE_PLUGINS_DIR:-$ROOT/../calibre-plugins}"
@@ -519,15 +518,24 @@ suite() {
   fi
 }
 
-if [ ! -d "$PLUGINS/plugins" ]; then
-  skip "plugins repository not found ($PLUGINS) - the plugin gate did not run"
+if [ ! -d "$SIGIL_PLUGINS" ] && [ ! -d "$CALIBRE_PLUGINS" ]; then
+  bad "neither sigil-plugins nor calibre-plugins found - the plugin gate did not run"
 else
   cargo build --release --bin epubveri >/dev/null 2>&1
   if [ ! -x "$BIN" ]; then
     bad "no release binary at $BIN to hand the plugins"
   else
-    check "verify-release --local (what the plugins read, on real books)" \
-      "$PLUGINS/scripts/verify-release.py" --local "$BIN"
+    # What the three plugins show, per shelf book, published vs this build;
+    # each change must be declared for this version (scripts/plugin-ab.py).
+    if [ -z "$SHELF_COPY" ]; then
+      bad "plugin A/B: no shelf copy to run on"
+    elif [ -z "${PREV_BIN:-}" ] || [ ! -x "${PREV_BIN:-}" ]; then
+      bad "plugin A/B: no published binary (the speed step fetches it)"
+    else
+      check "plugin A/B: every change the plugins would show is declared for $VERSION" \
+        python3 -I "$ROOT/scripts/plugin-ab.py" --local "$BIN" --old "$PREV_BIN" \
+          --version "$VERSION" --shelf "$SHELF_COPY"
+    fi
     if [ -d "$SIGIL_PLUGINS/epubveri/tests" ]; then
       suite "Sigil plugin suite (sigil-plugins)" python3 "$SIGIL_PLUGINS/epubveri/tests/test_plugin.py"
       # The same plugin through Sigil's own launcher.py: the result XML Sigil

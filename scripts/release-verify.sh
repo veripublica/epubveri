@@ -17,7 +17,6 @@ cd "$(dirname "$0")/.."
 
 V="${1:?usage: scripts/release-verify.sh X.Y.Z}"
 REPO=veripublica/epubveri
-PLUGINS="${PLUGINS:-../epubveri-plugins}"
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 PASS=0; FAIL=0
@@ -82,15 +81,13 @@ fi
 
 # ------------------------------------------------------------------ plugins
 # A release is a change to running plugin code: all three fetch `latest`.
-if [ -f "$PLUGINS/scripts/verify-release.py" ]; then
-  if OUT=$(python3 -I "$PLUGINS/scripts/verify-release.py" --published 2>&1); then
-    ok "plugins: $(printf '%s\n' "$OUT" | tail -1 | sed $'s/\x1b\\[[0-9;]*m//g')"
-  else
-    bad "plugins: verify-release.py --published failed"
-    printf '%s\n' "$OUT" | tail -15 | sed 's/^/        /'
-  fi
+# Each plugin's own downloader (sigil-plugins, calibre-plugins) at
+# releases/latest, then one public book through it.
+if OUT=$(python3 -I scripts/plugin-ab.py --published --shelf ../epub-test-books/books/templates 2>&1); then
+  ok "plugins: $(printf '%s\n' "$OUT" | tail -1 | sed $'s/\x1b\\[[0-9;]*m//g')"
 else
-  bad "plugins: $PLUGINS/scripts/verify-release.py not found — the plugin check did not run"
+  bad "plugins: plugin-ab.py --published failed"
+  printf '%s\n' "$OUT" | tail -15 | sed 's/^/        /'
 fi
 
 echo
