@@ -8,7 +8,7 @@ epubveri is pre-1.0, so breaking changes land as minor-version bumps
 (`0.x.0`), per [Cargo's SemVer compatibility
 rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 
-## [Unreleased]
+## [0.60.0] - 2026-12-20
 
 ### Fixed
 
@@ -102,6 +102,12 @@ Each from an epub-test-books set of 2026-12-19, and each a rule epubcheck
   4.8.4.2.1. JPEG, PNG and GIF only, and never for a file carrying EXIF,
   since HTML corrects the natural size for its orientation and resolution
   (`srcset-width-not-natural`).
+
+### Changed
+
+- **Dependency update round of 2026-12-20:** `styloria` 0.26.0 (above),
+  `zip` 9.10.0, and with it `windows-sys` and `windows-link` 0.101.0, which
+  only the Windows builds link.
 
 ## [0.59.0] - 2026-12-18
 

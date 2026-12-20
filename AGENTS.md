@@ -512,28 +512,30 @@ use out of proportion to the input counts as a security problem (`SECURITY.md`).
 
 ## Measurements
 
-**epubcheck's own test suite,** epubveri 0.54.0 against epubcheck 5.4.0, 1086
+**epubcheck's own test suite,** epubveri 0.60.0 against epubcheck 5.4.0, 1086
 scenarios (each run prints what it skips, and why):
 
 | | |
 |---|---|
-| Should-error cases flagged | 539 of 547 |
+| Should-error cases flagged | 540 of 547 |
 | Exact message ID | 683 of 686 |
-| False positives on should-be-clean cases | 3 of 369 |
+| False positives on should-be-clean cases | 14 of 369 |
 | Wrong severity | 6 of 723 |
 
 Every miss and every gap above is a deliberate difference listed under "Known
 differences from epubcheck": a CSS parse error is CSS-008 at usage in EPUB 3
 (four misses, five severities), a second package document in EPUB 2 is a PKG-013
 warning (one miss, one severity), and CSS-030 is the advisory ADV-026 (three misses,
-the three IDs). The three clean cases hold markup HTML forbids, such as `<bdo dir="auto">`
+the three IDs). Eleven of the clean cases are minimal EPUB 2 books whose NCX
+carries no meta with the unique identifier, which OPF 2.0.1 § 2.4.2 requires
+(SPEC-016). The other three hold markup HTML forbids, such as `<bdo dir="auto">`
 and subtitles with no `srclang`, an `itemprop` that belongs to no item, and a `data:`
 URL with line breaks in `srcset`. These fixtures are synthetic and say
 nothing about real books. One scenario is a partial hit: epubcheck adds CHK-008
 there, announcing a failure of its own checker
 ([w3c/epubcheck#1735](https://github.com/w3c/epubcheck/issues/1735)).
 
-**Real books,** the same versions, 574 books on a private shelf, compared by
+**Real books,** epubveri 0.54.0 against epubcheck 5.4.0, 574 books on a private shelf, compared by
 message ID with `-u`:
 
 - 496 books report exactly the same set of IDs.
