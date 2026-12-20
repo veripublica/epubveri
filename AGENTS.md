@@ -518,7 +518,7 @@ use out of proportion to the input counts as a security problem (`SECURITY.md`).
 
 ## Measurements
 
-**epubcheck's own test suite,** epubveri 0.60.0 against epubcheck 5.4.0, 1086
+**epubcheck's own test suite,** epubveri 0.61.0 against epubcheck 5.4.0, 1086
 scenarios (each run prints what it skips, and why):
 
 | | |
