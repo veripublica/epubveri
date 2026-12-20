@@ -938,7 +938,7 @@ mod tests {
             ),
             (r#"<button is="a"/>"#, "htm.is.custom_element_name"),
             (r#"<iframe allow="a, b"/>"#, "htm.iframe.allow"),
-            (r#"<style media="screen,"/>"#, "htm.media.query"),
+            (r#"<style media="screen,,print"/>"#, "htm.media.query"),
             (
                 r#"<time datetime="January"/>"#,
                 "opf.content_document.invalid_html5_datetime",

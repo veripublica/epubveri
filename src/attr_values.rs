@@ -332,11 +332,14 @@ mod tests {
                 "amzn-kf8",
                 "(prefers-color-scheme: dark)",
                 "screen /* x */ and (color)",
+                // CSS Syntax 3 §5.4.10: one trailing comma adds no entry.
+                "screen,",
+                "screen, ",
             ],
             &[
                 "a b",
-                "screen,",
                 "screen,,print",
+                "screen,,",
                 "screen (color)",
                 "screen and",
                 "and (color)",

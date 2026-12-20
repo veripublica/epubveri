@@ -24,6 +24,13 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
   epubcheck 5.4.0 reports both shapes as RSC-005 too (epub-test-books
   `sec-smil-body-elem/body-empty`, `sec-smil-par-elem/par-no-text` and
   `sec-smil-seq-elem/seq-empty`).
+- **styloria 0.26.0: two CSS grammar corrections.** A `media` list ending in
+  one comma (`media="screen,"`) is no longer RSC-005: CSS Syntax 3 § 5.4.10
+  gives a trailing comma no entry (`style-media-trailing-comma`). An empty
+  `@layer` statement after an `@import` or `@namespace` makes the later
+  `@import` one a browser ignores (CSS Cascade 5 § 2, § 6.4.4.2), so its
+  missing target is no longer RSC-007; `--advisory` says it is ignored
+  (ADV-021) (`import-after-layer-between-missing`).
 - **A second `dcterms:modified` with `refines` is no longer an error.** EPUB
   3.3 sec-metadata-last-modified allows more modified properties when "they
   require a refines attribute"; only the publication's own is counted now,
