@@ -492,6 +492,12 @@ fi
 head_ "Plugins"
 
 PLUGINS="${PLUGINS_DIR:-$ROOT/../epubveri-plugins}"
+# The plugins moved out of epubveri-plugins in November 2026: Sigil's to
+# sigil-plugins (from 0.3.5), both calibre ones to calibre-plugins (from 0.4.6
+# and 0.5.4). epubveri-plugins keeps only verify-release.py; its plugin folders
+# are the old copies and must not stand in for what users run.
+SIGIL_PLUGINS="${SIGIL_PLUGINS_DIR:-$ROOT/../sigil-plugins}"
+CALIBRE_PLUGINS="${CALIBRE_PLUGINS_DIR:-$ROOT/../calibre-plugins}"
 CALIBRE_DEBUG="${CALIBRE_DEBUG:-/Applications/calibre.app/Contents/MacOS/calibre-debug}"
 SIGIL_APP="${SIGIL_APP:-/Applications/Sigil.app/Contents}"
 BIN="$(jq -r .target_directory <<< "$META")/release/epubveri"
@@ -522,24 +528,30 @@ else
   else
     check "verify-release --local (what the plugins read, on real books)" \
       "$PLUGINS/scripts/verify-release.py" --local "$BIN"
-    suite "Sigil plugin suite" python3 "$PLUGINS/plugins/sigil/tests/test_plugin.py"
-    # The same plugin through Sigil's own launcher.py: the result XML Sigil
-    # parses, container-relative bookpaths, absolute charoffsets. The suite
-    # above calls plugin.run() on a container of its own making and cannot see
-    # any of these. It skips without Sigil, which `suite` reads as a failure,
-    # so a missing Sigil is said here instead (suggested at 0.27.0, added
-    # 2026-10-14).
-    if [ -d "$SIGIL_APP" ]; then
-      SIGIL_APP="$SIGIL_APP" suite "Sigil in-app suite (launcher.py)" \
-        python3 "$PLUGINS/plugins/sigil/tests/test_in_sigil.py"
+    if [ -d "$SIGIL_PLUGINS/epubveri/tests" ]; then
+      suite "Sigil plugin suite (sigil-plugins)" python3 "$SIGIL_PLUGINS/epubveri/tests/test_plugin.py"
+      # The same plugin through Sigil's own launcher.py: the result XML Sigil
+      # parses, container-relative bookpaths, absolute charoffsets. The suite
+      # above calls plugin.run() on a container of its own making and cannot see
+      # any of these. It skips without Sigil, which `suite` reads as a failure,
+      # so a missing Sigil is said here instead (suggested at 0.27.0, added
+      # 2026-10-14).
+      if [ -d "$SIGIL_APP" ]; then
+        SIGIL_APP="$SIGIL_APP" suite "Sigil in-app suite (launcher.py)" \
+          python3 "$SIGIL_PLUGINS/epubveri/tests/test_in_sigil.py"
+      else
+        skip "Sigil not installed ($SIGIL_APP) - the in-app Sigil suite did not run"
+      fi
     else
-      skip "Sigil not installed ($SIGIL_APP) - the in-app Sigil suite did not run"
+      bad "sigil-plugins not found ($SIGIL_PLUGINS) - the Sigil suites did not run"
     fi
-    if [ -x "$CALIBRE_DEBUG" ]; then
-      suite "calibre editor plugin suite" \
-        "$CALIBRE_DEBUG" "$PLUGINS/plugins/calibre/tests/test_plugin.py"
-      suite "calibre library plugin suite" \
-        "$CALIBRE_DEBUG" "$PLUGINS/plugins/calibre-library/tests/test_plugin.py"
+    if [ ! -d "$CALIBRE_PLUGINS/epubveri/tests" ]; then
+      bad "calibre-plugins not found ($CALIBRE_PLUGINS) - the calibre suites did not run"
+    elif [ -x "$CALIBRE_DEBUG" ]; then
+      suite "calibre editor plugin suite (calibre-plugins)" \
+        "$CALIBRE_DEBUG" "$CALIBRE_PLUGINS/epubveri/tests/test_plugin.py"
+      suite "calibre library plugin suite (calibre-plugins)" \
+        "$CALIBRE_DEBUG" "$CALIBRE_PLUGINS/epubveri-library/tests/test_plugin.py"
     else
       skip "calibre not installed ($CALIBRE_DEBUG) - two of the three plugin suites did not run"
     fi
