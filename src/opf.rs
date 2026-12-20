@@ -9929,13 +9929,10 @@ fn check_text(
                     .iter()
                     .any(|m| m.rule.is_some_and(|r| r.starts_with("htm.entity.")));
                 if !(crate::ocf::is_entity_reference_error(&e) && entity_reported) {
-                    // roxmltree's wording for an unexpected close tag reads
-                    // backwards and points at the close tag rather than the
-                    // element the author left open, so we say it ourselves.
-                    // Every other parse error keeps the library's wording.
-                    // See `unterminated_element_message`.
-                    let detail = crate::ocf::unterminated_element_message(&t, &e, true)
-                        .unwrap_or_else(|| e.to_string());
+                    // Where roxmltree's wording misleads (an unexpected close
+                    // tag, an illegal character reference, a reserved PI
+                    // target) we say it ourselves; see `parse_error_detail`.
+                    let detail = crate::ocf::parse_error_detail(&t, &e, true);
                     report.push_malformed_xml(
                         RSC_016,
                         Severity::Fatal,
@@ -13898,7 +13895,10 @@ fn check_text(
                 report.push_malformed_xml(
                     RSC_016,
                     Severity::Fatal,
-                    format!("SVG document is not well-formed XML: {e}"),
+                    format!(
+                        "SVG document is not well-formed XML: {}",
+                        crate::ocf::parse_error_detail(&raw, &e, false)
+                    ),
                     doc_path.clone(),
                     &e,
                     &raw,

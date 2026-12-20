@@ -8,6 +8,24 @@ epubveri is pre-1.0, so breaking changes land as minor-version bumps
 (`0.x.0`), per [Cargo's SemVer compatibility
 rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 
+## [Unreleased]
+
+### Changed
+
+- **RSC-016 names what is wrong in two well-formedness errors** the parser
+  described misleadingly (epub-test-books' `charref-*` and
+  `pi-target-xml-*` sets). A character reference that is well formed but
+  names a code point outside XML's `Char` (XML 1.0 § 2.2: a surrogate, a
+  control character, U+FFFE/U+FFFF, or past U+10FFFF) said "malformed entity
+  reference"; it now quotes the reference and gives the code point and the
+  reason. A processing instruction whose target is `xml` in another case
+  (`<?XML ?>`, production [17]) said "invalid name token"; it now says the
+  target is reserved. Verdict, severity, position, rule key and `params` are
+  unchanged; a reference that really is malformed (`&#zz;`, `&#38` with no
+  `;`) keeps the parser's wording. Content documents and standalone SVG now
+  share the message helper every other parsed file already used, so an SVG
+  element left unclosed gets the same "unclosed <x> at line N" sentence.
+
 ## [0.60.0] - 2026-12-20
 
 ### Fixed

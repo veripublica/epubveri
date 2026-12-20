@@ -314,7 +314,86 @@ pub(crate) fn unterminated_element_message(
 /// an NCX or a `container.xml` just as readily, and a reader who met the clear
 /// sentence once should not meet the backwards one next time.
 pub(crate) fn parse_error_detail(text: &str, err: &XmlError, xhtml: bool) -> String {
-    unterminated_element_message(text, err, xhtml).unwrap_or_else(|| err.to_string())
+    unterminated_element_message(text, err, xhtml)
+        .or_else(|| illegal_char_reference_message(text, err))
+        .or_else(|| reserved_pi_target_message(text, err))
+        .unwrap_or_else(|| err.to_string())
+}
+
+/// The line holding `pos`, split there: what comes before it and what starts
+/// at it. `None` when `pos` is not inside `text`. roxmltree counts rows by
+/// `\n` and columns in characters, from 1.
+fn line_split_at(text: &str, pos: roxmltree::TextPos) -> Option<(&str, &str)> {
+    let line = text.split('\n').nth(pos.row.checked_sub(1)? as usize)?;
+    let start = line.char_indices().nth(pos.col.checked_sub(1)? as usize)?.0;
+    Some(line.split_at(start))
+}
+
+/// Our wording for a character reference that is well formed but names a
+/// code point outside XML's `Char` production (XML 1.0 § 2.2; WFC Legal
+/// Character, § 4.1). roxmltree reports it as a *malformed entity
+/// reference*, which points at the syntax and calls a character reference
+/// an entity reference; what the author has to fix is the code point.
+///
+/// `None` for a reference that really is malformed (`&#zz;`, `&#;`, `&#38`
+/// with no `;`), where the library's wording is right.
+fn illegal_char_reference_message(text: &str, err: &XmlError) -> Option<String> {
+    let XmlError::Parse(roxmltree::Error::MalformedEntityReference(pos)) = err else {
+        return None;
+    };
+    let rest = line_split_at(text, *pos)?.1.strip_prefix("&#")?;
+    let (digits, radix) = match rest.strip_prefix('x') {
+        Some(hex) => (hex, 16),
+        None => (rest, 10),
+    };
+    let len = digits.find(';')?;
+    let digits = &digits[..len];
+    if digits.is_empty() || !digits.chars().all(|c| c.is_digit(radix)) {
+        return None;
+    }
+    let written = format!("&#{}{digits};", if radix == 16 { "x" } else { "" });
+    // Leading zeros are allowed and change nothing; past U+10FFFF the exact
+    // value does not matter, so overflow reads as "too large".
+    let value = u32::from_str_radix(digits, radix).ok();
+    let message = match value {
+        Some(cp) if cp <= 0x10_FFFF => {
+            let legal =
+                matches!(cp, 0x9 | 0xA | 0xD | 0x20..=0xD7FF | 0xE000..=0xFFFD | 0x1_0000..);
+            if legal {
+                return None;
+            }
+            let why = if (0xD800..=0xDFFF).contains(&cp) {
+                "a surrogate, which XML does not allow as a character"
+            } else {
+                "which XML does not allow as a character"
+            };
+            format!("character reference '{written}' names U+{cp:04X}, {why}")
+        }
+        _ => format!(
+            "character reference '{written}' is above U+10FFFF, the last Unicode code point"
+        ),
+    };
+    Some(message)
+}
+
+/// Our wording for a processing instruction whose target is `xml` in some
+/// other case (`<?XML ?>`, `<?XmL ?>`). XML 1.0 production [17] `PITarget`
+/// reserves the name in every mix of case; roxmltree reports it as an
+/// *invalid name token*, which sends the reader looking for a bad character
+/// in a name that has none.
+fn reserved_pi_target_message(text: &str, err: &XmlError) -> Option<String> {
+    let XmlError::Parse(roxmltree::Error::InvalidName(pos)) = err else {
+        return None;
+    };
+    let (before, rest) = line_split_at(text, *pos)?;
+    let target = rest.get(..3)?;
+    let ends = rest[3..]
+        .chars()
+        .next()
+        .is_none_or(|c| c.is_whitespace() || c == '?');
+    (before.ends_with("<?") && target.eq_ignore_ascii_case("xml") && ends).then(|| {
+        format!("processing instruction target '{target}' is reserved: XML forbids 'xml' in any case as a target")
+    })
 }
 
 /// Manually scans the ZIP's raw bytes for a genuine exact-duplicate entry
@@ -2819,6 +2898,82 @@ mod unterminated_tag_tests {
         let h = unterminated_element_message(xml, &err, false).expect("a message");
         assert!(h.ends_with("expected </meta> but found </head>"), "got {h}");
         assert!(!h.contains("XHTML"), "got {h}");
+    }
+}
+
+#[cfg(test)]
+mod parse_error_detail_tests {
+    use super::{parse_error_detail, parse_xml};
+
+    fn detail(body: &str) -> String {
+        let xml = format!(
+            "<html xmlns=\"http://www.w3.org/1999/xhtml\">\n\
+             <head><title>t</title></head>\n<body>\n{body}\n</body></html>"
+        );
+        let err = parse_xml(&xml).expect_err("must not parse");
+        parse_error_detail(&xml, &err, true)
+    }
+
+    /// epub-test-books' `charref-*` sets: the reference is well formed, the
+    /// code point is not a `Char` (XML 1.0 § 2.2). roxmltree calls it a
+    /// malformed *entity* reference; we name the reference and the reason.
+    #[test]
+    fn a_character_reference_to_an_illegal_code_point_is_named() {
+        assert_eq!(
+            detail("<p>A lone surrogate: &#xD800;</p>"),
+            "character reference '&#xD800;' names U+D800, a surrogate, which XML does not allow as a character"
+        );
+        assert_eq!(
+            detail("<p>&#57343;</p>"),
+            "character reference '&#57343;' names U+DFFF, a surrogate, which XML does not allow as a character"
+        );
+        assert_eq!(
+            detail("<p>&#x110000;</p>"),
+            "character reference '&#x110000;' is above U+10FFFF, the last Unicode code point"
+        );
+        assert_eq!(
+            detail("<p>&#99999999999999999999;</p>"),
+            "character reference '&#99999999999999999999;' is above U+10FFFF, the last Unicode code point"
+        );
+        assert_eq!(
+            detail("<p>&#0;</p>"),
+            "character reference '&#0;' names U+0000, which XML does not allow as a character"
+        );
+        assert_eq!(
+            detail("<p>&#xFFFE;</p>"),
+            "character reference '&#xFFFE;' names U+FFFE, which XML does not allow as a character"
+        );
+    }
+
+    /// A reference that really is malformed keeps the library's wording,
+    /// which is right for it.
+    #[test]
+    fn a_malformed_reference_keeps_the_library_wording() {
+        for body in ["<p>&#zz;</p>", "<p>&#;</p>", "<p>&#38</p>", "<p>&#X41;</p>"] {
+            let d = detail(body);
+            assert!(d.starts_with("malformed entity reference"), "{body}: {d}");
+        }
+    }
+
+    /// epub-test-books' `pi-target-xml-*` sets: XML 1.0 [17] reserves the
+    /// target in any case.
+    #[test]
+    fn a_reserved_processing_instruction_target_is_named() {
+        assert_eq!(
+            detail("<?XML ?>"),
+            "processing instruction target 'XML' is reserved: XML forbids 'xml' in any case as a target"
+        );
+        assert_eq!(
+            detail("<?XmL a?>"),
+            "processing instruction target 'XmL' is reserved: XML forbids 'xml' in any case as a target"
+        );
+    }
+
+    /// Any other bad name is not a reserved target.
+    #[test]
+    fn another_invalid_name_keeps_the_library_wording() {
+        let d = detail("<p 1a=\"x\">b</p>");
+        assert!(!d.contains("reserved"), "{d}");
     }
 }
 
