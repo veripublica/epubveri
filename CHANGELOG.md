@@ -93,6 +93,22 @@ Each from an epub-test-books set of 2026-12-19, and each a rule epubcheck
   (`ncx-no-uid`). On the shelf: 12 books, nine of them with a `name="uid"`
   meta holding another GUID. epubcheck's own minimal EPUB 2 fixtures have no
   such meta, so 11 of its valid EPUB 2 fixtures are invalid here.
+- **SPEC-017 (EPUB 2): a tour `site` whose `href` is not an OPS Content
+  Document in the manifest,** OPF 2.0.1 § 2.5 (`tours-site-css`). The guide's
+  version of the rule was already OPF-032.
+- **EPUB 3: a container `link` whose `href` starts with `/` or `//` or has a
+  scheme is RSC-005** (`ocf.container.link_href_not_path_relative`), EPUB 3.3
+  `sec-container.xml-link-elem`, "MUST be a path-relative-scheme-less-URL
+  string" (`container-link-href-absolute`).
+- **EPUB 3: a metadata `link` with `rel="alternate"` and `refines` is
+  RSC-005** (`opf.package.link_alternate_no_refines`), EPUB 3.3
+  `sec-alternate` (`link-alternate-refines`).
+- **EPUB 3: a manifest resource of an XML-based media type that no other
+  check parses is read, and FATAL RSC-016 when it is not well-formed**
+  (`resource.xml.malformed_xml`), EPUB 3.3 `sec-xml-constraints`: such as a
+  `+xml` data file a script fetches (`xml-data-not-well-formed`). Encrypted
+  entries are not read. On the shelf five resources are read this way, all
+  well-formed.
 - **EPUB 3: `alternate-script` in the same language as the property it
   refines is RSC-005** (`opf.metadata.alternate_script_same_lang`), EPUB 3.3
   sec-alternate-script, comparing the in-scope `xml:lang` of both without

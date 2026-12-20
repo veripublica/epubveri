@@ -1820,6 +1820,43 @@ pub fn check_container_schema(
     }
     if epub3 {
         crate::renditions::check_container_rules(&doc, report);
+        check_container_link_hrefs(&doc, report);
+    }
+}
+
+/// EPUB 3.3 `sec-container.xml-link-elem`: a container `link`'s `href` "MUST
+/// be a path-relative-scheme-less-URL string", so not `/OEBPS/…`, not
+/// `//host/…` and not a URL with a scheme. epubcheck 5.4.0 does not check it
+/// (epub-test-books `container-link-href-absolute`); the same value on a
+/// `rootfile` is RSC-026.
+fn check_container_link_hrefs(doc: &roxmltree::Document, report: &mut Report) {
+    const CONTAINER: &str = "META-INF/container.xml";
+    for link in doc
+        .descendants()
+        .filter(|n| is_container_element(n, "link"))
+    {
+        let Some(href) = link.attr_no_ns("href") else {
+            continue;
+        };
+        let h = href.trim_matches(crate::url::is_url_edge_space);
+        let why = if h.starts_with("//") {
+            "starts with '//'"
+        } else if is_root_absolute(h) {
+            "starts with '/'"
+        } else if crate::url::scheme(h).is_some() {
+            "has a scheme"
+        } else {
+            continue;
+        };
+        report.push_node(
+            RSC_005,
+            Severity::Error,
+            format!("link href '{href}' {why}; it must be a path-relative-scheme-less URL"),
+            CONTAINER,
+            link,
+            "ocf.container.link_href_not_path_relative",
+            vec![href.to_string()],
+        );
     }
 }
 
@@ -3173,6 +3210,34 @@ mod container_document_tests {
         );
         for version in ["2.0", "3.0"] {
             assert_eq!(ids(version, &x, &[]), ["RSC-026"], "{version}");
+        }
+    }
+
+    /// EPUB 3.3: a container `link` href must be a path-relative-scheme-less
+    /// URL (epub-test-books `container-link-href-absolute`).
+    #[test]
+    fn a_container_link_href_must_be_path_relative() {
+        let rules = |href: &str| -> Vec<&'static str> {
+            let x = c(
+                "version=\"1.0\"",
+                &format!(
+                    "<rootfiles>{RF}</rootfiles><links><link href=\"{href}\" rel=\"related\"/></links>"
+                ),
+            );
+            crate::validate_bytes(book("3.0", &x, &[]))
+                .messages
+                .iter()
+                .filter_map(|m| m.rule)
+                .filter(|r| *r == "ocf.container.link_href_not_path_relative")
+                .collect()
+        };
+        assert!(rules("OEBPS/p.opf").is_empty());
+        assert!(
+            rules("../x.xml").is_empty(),
+            "a path-relative URL, if one that leaves the root"
+        );
+        for bad in ["/OEBPS/p.opf", "//host/x", "http://example.com/x"] {
+            assert_eq!(rules(bad).len(), 1, "{bad}");
         }
     }
 

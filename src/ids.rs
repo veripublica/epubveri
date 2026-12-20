@@ -487,6 +487,9 @@ pub const SPEC_015: &str = "SPEC-015"; // OPF 2.0.1 §2.6: a guide type is unlis
 // SPEC-016: an EPUB 2 NCX `head` has no `dtb:uid` (or `dtb:id`) meta.
 // OPF 2.0.1 § 2.4.2. epubcheck 5.4.0 has no check.
 pub const SPEC_016: &str = "SPEC-016"; // OPF 2.0.1 §2.4.2: the NCX has no dtb:uid meta (error)
+// SPEC-017: an EPUB 2 `tours/tour/site` href that is not an OPS Content
+// Document in the manifest. OPF 2.0.1 § 2.5. epubcheck 5.4.0 has no check.
+pub const SPEC_017: &str = "SPEC-017"; // OPF 2.0.1 §2.5: a tour site does not refer to an OPS Content Document in the manifest (error)
 
 // --- Resource limits (epubveri-owned; see the module note) ---
 //

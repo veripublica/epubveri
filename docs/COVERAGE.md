@@ -33,7 +33,7 @@ A per-message-ID transparency matrix: for every epubcheck message ID, does epubv
 | OBS | 1 | 0 | 0 | 0 | 1 | 1/1 | first-pass |
 | **All** | **213** | **3** | **2** | **105** | **218** | **216/218** | |
 
-**epubveri implements 216 of 218 live epubcheck checks (~99%)** — 213 fully, 3 partially — plus 37 checks of its own (`ADV-*` and viewport/data-* extras). 105 epubcheck IDs are suppressed or non-checks and don't count.
+**epubveri implements 216 of 218 live epubcheck checks (~99%)** — 213 fully, 3 partially — plus 38 checks of its own (`ADV-*` and viewport/data-* extras). 105 epubcheck IDs are suppressed or non-checks and don't count.
 
 ## Per-ID detail
 
@@ -474,3 +474,4 @@ A per-message-ID transparency matrix: for every epubcheck message ID, does epubv
 | SPEC-014 | OPF 2.0.1 §1.4.1.2: a file other than the package document uses .opf (error) | — | Y |
 | SPEC-015 | OPF 2.0.1 §2.6: a guide type is unlisted and not "other." (error) | — | Y |
 | SPEC-016 | OPF 2.0.1 §2.4.2: the NCX has no dtb:uid meta (error) | — | Y |
+| SPEC-017 | OPF 2.0.1 §2.5: a tour site does not refer to an OPS Content Document in the manifest (error) | — | Y |

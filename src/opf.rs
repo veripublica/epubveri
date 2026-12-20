@@ -4615,6 +4615,62 @@ fn check_alternate_script_lang(doc: &roxmltree::Document, opf_path: &str, report
 /// must begin with the string other.", and "The value for the type
 /// attribute is case-sensitive" (epub-test-books `guide-type-unlisted`).
 /// epubcheck 5.4.0 does not check the value.
+/// SPEC-017, EPUB 2: OPF 2.0.1 § 2.5 says each `site` `href` of a tour "must
+/// refer to an OPS Content Document included in the manifest". The guide's
+/// twin rule is OPF-032 and OPF-031; epubcheck 5.4.0 checks none of the
+/// tours (epub-test-books `tours-site-css`). Deprecated content-document
+/// types pass, as they do for the guide. An external href is left alone; a
+/// fragment or query is cut before the lookup.
+fn check_epub2_tour_sites(
+    doc: &roxmltree::Document,
+    base_dir: &str,
+    items_by_path: &ItemsByPath,
+    opf_path: &str,
+    report: &mut Report,
+) {
+    for site in doc.descendants().filter(|n| {
+        n.is_element()
+            && n.tag_name().name() == "site"
+            && n.tag_name().namespace() == Some(OPF_PKG_NS)
+            && n.parent_element().is_some_and(|t| {
+                t.tag_name().name() == "tour"
+                    && t.parent_element()
+                        .is_some_and(|ts| ts.tag_name().name() == "tours")
+            })
+    }) {
+        let Some(href) = site.attr_no_ns("href") else {
+            continue;
+        };
+        if is_external(href) {
+            continue;
+        }
+        let path_part = href.split(['#', '?']).next().unwrap_or(href);
+        if path_part.is_empty() {
+            continue;
+        }
+        let resolved = nfc(&resolve(base_dir, path_part));
+        let why = match items_by_path.get(&resolved) {
+            None => "which is not declared in the manifest".to_string(),
+            Some((_, mt))
+                if !is_referenced_content_document_type(mt, false)
+                    && !is_deprecated_content_document_type(mt) =>
+            {
+                format!("a '{mt}' item, which is not an OPS Content Document")
+            }
+            Some(_) => continue,
+        };
+        report.push_node(
+            crate::ids::SPEC_017,
+            Severity::Error,
+            format!("tour site '{href}' refers to {why}; OPF 2.0.1 requires an OPS Content Document in the manifest"),
+            opf_path,
+            site,
+            "opf.tours.site_not_content_document",
+            vec![href.to_string()],
+        );
+    }
+}
+
 fn check_epub2_guide_types(doc: &roxmltree::Document, opf_path: &str, report: &mut Report) {
     const TYPES: &[&str] = &[
         "cover",
@@ -4671,6 +4727,59 @@ fn check_epub2_guide_types(doc: &roxmltree::Document, opf_path: &str, report: &m
 /// item; another rendition's package named only in `container.xml` is not
 /// one. External hrefs are not container files. epubcheck 5.4.0 does not
 /// check the extension.
+/// EPUB 3.3 `sec-xml-constraints`: every Publication Resource of an XML-based
+/// media type (`application/xml`, `text/xml` or a `+xml` suffix, RFC 7303
+/// § 9.6) "MUST be a conforming XML 1.0 document", so a well-formed one. The
+/// types other checks already parse are left to them; this reads the rest,
+/// such as a foreign data file a script fetches. Encrypted entries are not
+/// read. epubcheck 5.4.0 does not parse these (epub-test-books
+/// `xml-data-not-well-formed`).
+fn check_other_xml_resources(ocf: &mut Ocf, items: &ManifestItems, report: &mut Report) {
+    const PARSED_ELSEWHERE: &[&str] = &[
+        "application/xhtml+xml",
+        "image/svg+xml",
+        "application/x-dtbncx+xml",
+        "application/smil+xml",
+        "application/oebps-package+xml",
+    ];
+    let mut paths: Vec<String> = items
+        .values()
+        .filter(|(_, mt)| {
+            let essence = mt
+                .split(';')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase();
+            is_xml_media_type(mt) && !PARSED_ELSEWHERE.contains(&essence.as_str())
+        })
+        .map(|(p, _)| p.clone())
+        .collect();
+    paths.sort();
+    paths.dedup();
+    for path in paths {
+        let Some(bytes) = ocf.read_content(&path) else {
+            continue;
+        };
+        let text = crate::encoding::decode_xml(&bytes);
+        if let Err(e) = crate::ocf::parse_xml(&text) {
+            report.push_malformed_xml(
+                RSC_016,
+                Severity::Fatal,
+                format!(
+                    "XML resource is not well-formed: {}",
+                    crate::ocf::parse_error_detail(&text, &e, false)
+                ),
+                path.clone(),
+                &e,
+                &text,
+                false,
+                "resource.xml.malformed_xml",
+            );
+        }
+    }
+}
+
 fn check_epub2_opf_extension(doc: &roxmltree::Document, opf_path: &str, report: &mut Report) {
     let base_dir = parent_dir(opf_path);
     for item in doc.descendants().filter(|n| {
@@ -8071,6 +8180,12 @@ fn check_text(
         opf_path,
         report,
     );
+    if !is_epub3 && !is_oeb12 {
+        check_epub2_tour_sites(&doc, &base_dir, &items_by_path, opf_path, report);
+    }
+    if is_epub3 {
+        check_other_xml_resources(ocf, &items, report);
+    }
     check_collection_link_fragments(
         &pkg,
         &base_dir,
@@ -29796,6 +29911,24 @@ mod tests {
         );
         assert!(ok("", "", "", &case(""), &[]).contains(&crate::ids::SPEC_011));
 
+        // SPEC-017: a tour site must be an OPS Content Document in the manifest.
+        let tours = |href: &str| {
+            format!(
+                r#"<tours><tour id="t" title="T"><site title="s" href="{href}"/></tour></tours>"#
+            )
+        };
+        let css_item = r#"<item id="s" href="s.css" media-type="text/css"/>"#;
+        let css_file = [("s.css", "p { margin: 0 }")];
+        assert!(ok(css_item, "", &tours("ch.xhtml#x"), "x", &css_file).is_empty());
+        assert_eq!(
+            ok(css_item, "", &tours("s.css"), "x", &css_file),
+            [crate::ids::SPEC_017]
+        );
+        assert_eq!(
+            ok("", "", &tours("gone.xhtml"), "x", &[]),
+            [crate::ids::SPEC_017]
+        );
+
         // SPEC-013: inline SVG in a DTBook document.
         let dtbook = |body: &str| {
             format!(
@@ -29825,6 +29958,52 @@ mod tests {
             )
             .contains(&crate::ids::SPEC_013)
         );
+    }
+
+    /// The epub-test-books sets of 2026-12-20 (after v0.15.0): a metadata
+    /// `alternate` link with `refines`, and an `+xml` data file that is not
+    /// well-formed; each beside its valid twin.
+    #[test]
+    fn alternate_refines_and_malformed_xml_data() {
+        let nav = r#"<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>t</title></head><body><nav epub:type="toc"><ol><li><a href="nav.xhtml">c</a></li></ol></nav></body></html>"#;
+        let rules = |meta: &str, items: &str, extra: &[(&str, &str)]| -> Vec<&'static str> {
+            let opf = opf3(meta, items, r#"<itemref idref="nav"/>"#);
+            let mut files = vec![("content.opf", opf.as_str()), ("nav.xhtml", nav)];
+            files.extend_from_slice(extra);
+            let mut v: Vec<_> = crate::validate_bytes(zip_book(&files))
+                .messages
+                .iter()
+                .filter(|m| {
+                    matches!(
+                        m.severity,
+                        crate::report::Severity::Error | crate::report::Severity::Fatal
+                    )
+                })
+                .filter_map(|m| m.rule)
+                .collect();
+            v.sort_unstable();
+            v
+        };
+        let link = |refines: &str| {
+            format!(
+                r#"<link rel="alternate" href="x.mobi" media-type="application/x-mobipocket-ebook"{refines}/>"#
+            )
+        };
+        assert!(rules(&link(""), "", &[("x.mobi", "x")]).is_empty());
+        assert_eq!(
+            rules(&link(r##" refines="#id""##), "", &[("x.mobi", "x")]),
+            ["opf.package.link_alternate_no_refines"]
+        );
+
+        let item = r#"<item id="n" href="n.xml" media-type="application/vnd.example.note+xml"/>"#;
+        assert!(rules("", item, &[("n.xml", "<note>x</note>")]).is_empty());
+        assert_eq!(
+            rules("", item, &[("n.xml", "<note>x")]),
+            ["resource.xml.malformed_xml"]
+        );
+        // A type that is not XML-based is not parsed.
+        let txt = r#"<item id="n" href="n.xml" media-type="text/plain"/>"#;
+        assert!(rules("", txt, &[("n.xml", "<note>x")]).is_empty());
     }
 
     /// A zip from `(name, body)` pairs, `mimetype` first and stored. The

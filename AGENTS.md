@@ -345,6 +345,12 @@ Each line is a place where epubveri follows the specification and epubcheck
   and a `srcset` width that is not the image's natural width, are RSC-005**
   (EPUB 3.3 sec-alternate-script; HTML 4.8.4.2.1). epubcheck 5.4.0 checks
   neither.
+- **SPEC-017 (EPUB 2): a tour `site` must refer to an OPS Content Document
+  in the manifest** (OPF 2.0.1 § 2.5). **EPUB 3: a container `link` href
+  must be path-relative, an `alternate` link must not carry `refines`, and a
+  manifest resource of an XML-based type must be well-formed** (EPUB 3.3
+  `sec-container.xml-link-elem`, `sec-alternate`, `sec-xml-constraints`).
+  epubcheck 5.4.0 checks none of these.
 - **A remote stylesheet does not draw OPF-018.** EPUB 3.3 D.6.4's
   "remote-resources" describes it; epubcheck 5.4.0 says the declared
   property is not needed.

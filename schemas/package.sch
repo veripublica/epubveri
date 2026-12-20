@@ -463,6 +463,16 @@
     </rule>
   </pattern>
 
+  <!-- EPUB 3.3 sec-alternate: "MUST NOT be used when the refines attribute
+       is present". Not in epubcheck 5.4.0's package-30.sch (epub-test-books
+       link-alternate-refines). -->
+  <pattern id="link-alternate-no-refines">
+    <rule context="opf:link[contains(concat(' ', normalize-space(@rel), ' '), ' alternate ')]">
+      <assert test="not(@refines)"
+        >an "alternate" link must not have a "refines" attribute</assert>
+    </rule>
+  </pattern>
+
   <pattern id="link-voicing-needs-refines">
     <rule context="opf:link[contains(concat(' ', normalize-space(@rel), ' '), ' voicing ')]">
       <assert test="@refines"
