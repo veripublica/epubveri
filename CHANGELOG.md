@@ -23,7 +23,8 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
   and `opf.meta.refines_not_path_relative` (`/OEBPS/content.opf`, `urn:…`).
   The file need not be in the manifest, so `refines="content.opf"` passes. A
   property whose own "must refine" rule already rejects the value gets no
-  second finding. epubcheck 5.4.0 reports none of the three.
+  second finding. Of these, epubcheck 5.4.0 reports only a value with a
+  scheme.
 
 ## [0.61.0] - 2026-12-20
 
