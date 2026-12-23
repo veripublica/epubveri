@@ -25,6 +25,13 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
   property whose own "must refine" rule already rejects the value gets no
   second finding. Of these, epubcheck 5.4.0 reports only a value with a
   scheme.
+- **RSC-006, RSC-008 and RSC-031 on a remote resource in a content document
+  point at the element that refers to it** (`<link>`, `<img>`, `<audio>`,
+  the `<style>` that holds the CSS), where epubcheck points too. They
+  pointed at the document's root element. `element_path` moves with the
+  position. Which findings are reported, their text, rule keys and `params`
+  are unchanged; each URL is still one finding per document, now at its
+  first reference, so their order in the output can change.
 
 ## [0.61.0] - 2026-12-20
 

@@ -12322,7 +12322,9 @@ fn check_text(
         // `references_svg` does). Reported by Doitsu, MobileRead #138.
         let mut has_mathml = None;
         let mut has_switch = None;
-        let mut remote_refs: HashSet<String> = HashSet::new();
+        // Each URL with the first element that refers to it, which is where
+        // RSC-006, RSC-008 and RSC-031 below point.
+        let mut remote_refs: HashMap<String, roxmltree::Node> = HashMap::new();
         let mut remote_link_refs: HashSet<String> = HashSet::new();
         // Remote references EPUB 3 never allows regardless of manifest
         // declaration (§3.6): img/iframe/script are always restricted;
@@ -12330,7 +12332,11 @@ fn check_text(
         // it's audio/video/font, confirmed via `resources-remote-audio-
         // object-valid` vs `resources-remote-object-undeclared-error`).
         // Reported as RSC-006 instead of (not in addition to) RSC-008.
-        let mut restricted_remote_refs: HashSet<String> = HashSet::new();
+        //
+        // The element is the first *restricted* reference, kept apart from
+        // `remote_refs`: an allowed `<audio src>` may name the same URL
+        // before the `<img src>` that is the fault.
+        let mut restricted_remote_refs: HashMap<String, roxmltree::Node> = HashMap::new();
         for node in d.descendants().filter(|n| n.is_element()) {
             // <base href> sets a base URI for resolving *other* relative
             // references; it isn't itself a reference to an existing
@@ -12801,7 +12807,7 @@ fn check_text(
                         if (tag == "a" && attr == "href") || attr == "cite" {
                             remote_link_refs.insert(bare);
                         } else {
-                            remote_refs.insert(bare.clone());
+                            remote_refs.entry(bare.clone()).or_insert(node);
                             // A remote stylesheet does not ask for the
                             // "remote-resources" property. The property
                             // declares that the document fetches something
@@ -12834,7 +12840,7 @@ fn check_text(
                             // in its place, since the fallback question is
                             // only skipped for a reference the set names.
                             if is_restricted_remote_ref(tag, attr, node, &bare, &remote_manifest) {
-                                restricted_remote_refs.insert(bare);
+                                restricted_remote_refs.entry(bare).or_insert(node);
                             }
                         }
                     }
@@ -13318,7 +13324,9 @@ fn check_text(
                     crate::css::import_targets(&sheet).into_iter().collect();
                 for u in &imports {
                     if is_remote_url(u) || is_file_url(u) {
-                        restricted_remote_refs.insert(strip_url_fragment(u));
+                        restricted_remote_refs
+                            .entry(strip_url_fragment(u))
+                            .or_insert(node);
                     }
                 }
                 let inline_font_srcs: std::collections::HashSet<String> =
@@ -13366,7 +13374,7 @@ fn check_text(
                     // up (`if tag != "link"`), for exactly this reason.
                     if is_remote_url(&u) && !imports.contains(&u) {
                         has_remote.get_or_insert(node);
-                        remote_refs.insert(strip_url_fragment(&u));
+                        remote_refs.entry(strip_url_fragment(&u)).or_insert(node);
                     }
                     // Outside `@font-face` a `url()` is a GENERIC reference: see
                     // the linked-stylesheet walk.
@@ -13375,14 +13383,14 @@ fn check_text(
                         if is_file_url(&u) {
                             has_remote.get_or_insert(node);
                             if !items.values().any(|(ip, _)| same_file_url(ip, &u)) {
-                                restricted_remote_refs.insert(bare);
+                                restricted_remote_refs.entry(bare).or_insert(node);
                             }
                         } else if is_remote_url(&u)
                             && !remote_manifest
                                 .get(&bare)
                                 .is_some_and(|mt| crate::cmt::is_audio_video_or_font(mt))
                         {
-                            restricted_remote_refs.insert(bare);
+                            restricted_remote_refs.entry(bare).or_insert(node);
                         }
                     }
                 }
@@ -13669,7 +13677,9 @@ fn check_text(
         // - the scheme is beside the point when the resource may not be
         // remote at all.
         if !is_epub3 {
-            restricted_remote_refs.extend(remote_refs.iter().cloned());
+            for (r, n) in &remote_refs {
+                restricted_remote_refs.entry(r.clone()).or_insert(*n);
+            }
         }
 
         // RSC-032, and it runs **here** rather than where the rest of this
@@ -13681,13 +13691,14 @@ fn check_text(
         // half of it. The set is only complete at this point in the walk —
         // `@import` targets and the EPUB 2 widening above both add to it —
         // so moving the call is the fix rather than reading it early.
+        let restricted_urls: HashSet<String> = restricted_remote_refs.keys().cloned().collect();
         crate::foreign::check_content_doc(
             &d,
             &path,
             &dir,
             &crate::foreign::Refs {
                 status: &resource_status,
-                restricted_remote: &restricted_remote_refs,
+                restricted_remote: &restricted_urls,
                 is_epub3,
             },
             report,
@@ -13700,19 +13711,20 @@ fn check_text(
         // reference, which is always RSC-006 instead (declared or not;
         // confirmed via `resources-remote-iframe-undeclared-error` etc.,
         // where only RSC-006 is expected, never RSC-008 too).
-        remote_resource_refs.extend(remote_refs.iter().cloned());
-        // **Sorted before reporting.** These are `HashSet`s, whose iteration
-        // order is seeded per process, and every finding below sits at the
-        // same position (the root element), so nothing downstream restores an
-        // order: one W3C test publication printed its three RSC-006 in a
+        remote_resource_refs.extend(remote_refs.keys().cloned());
+        // **Sorted before reporting.** These are `HashMap`s, whose iteration
+        // order is seeded per process, and one element can hold several of the
+        // findings below (a `<style>` with two remote urls), so nothing
+        // downstream restores an order: one W3C test publication printed its three RSC-006 in a
         // different order on every run. Found while proving that a #137
         // speed-up changed no report.
-        let mut remote_sorted: Vec<&String> = remote_refs.iter().collect();
-        remote_sorted.sort();
-        let mut restricted_sorted: Vec<&String> = restricted_remote_refs.iter().collect();
-        restricted_sorted.sort();
-        for r in remote_sorted.iter().copied() {
-            if restricted_remote_refs.contains(r) {
+        let mut remote_sorted: Vec<(&String, &roxmltree::Node)> = remote_refs.iter().collect();
+        remote_sorted.sort_by_key(|(r, _)| *r);
+        let mut restricted_sorted: Vec<(&String, &roxmltree::Node)> =
+            restricted_remote_refs.iter().collect();
+        restricted_sorted.sort_by_key(|(r, _)| *r);
+        for (r, node) in remote_sorted.iter().copied() {
+            if restricted_remote_refs.contains_key(r) {
                 continue;
             }
             if !remote_manifest.contains_key(r) {
@@ -13721,7 +13733,7 @@ fn check_text(
                     Severity::Error,
                     format!("remote resource '{r}' is not declared in the manifest"),
                     path.clone(),
-                    d.root_element(),
+                    *node,
                     "opf.content_document.remote_resource_not_in_manifest",
                     vec![r.clone()],
                 );
@@ -13749,13 +13761,13 @@ fn check_text(
         // note further down.
         // RSC-006: img/iframe/script/stylesheet/non-exempt-object always
         // disallow a remote resource, regardless of manifest declaration.
-        for r in restricted_sorted {
+        for (r, node) in restricted_sorted {
             report.push_node(
                 RSC_006,
                 Severity::Error,
                 format!("remote resource '{r}' is not allowed in this context"),
                 path.clone(),
-                d.root_element(),
+                *node,
                 "opf.content_document.remote_resource_restricted_context",
                 vec![r.clone()],
             );
@@ -13771,18 +13783,18 @@ fn check_text(
         // on the `else` branch (`ResourceReferencesChecker`). Four corpus
         // scenarios expect RSC-006 "and no other errors or warnings"; we
         // were adding RSC-031 to every one (issue #26).
-        for r in remote_sorted
+        for (r, node) in remote_sorted
             .iter()
             .copied()
-            .filter(|r| !restricted_remote_refs.contains(*r))
+            .filter(|(r, _)| !restricted_remote_refs.contains_key(*r))
         {
             if crate::url::is_insecure_remote(r) {
-                report.push_full(
+                report.push_node(
                     RSC_031,
                     Severity::Warning,
                     format!("remote resource '{r}' should use https"),
                     path.clone(),
-                    Position::of(d.root_element()),
+                    *node,
                     "opf.content_document.remote_not_https",
                     vec![r.to_string()],
                 );
@@ -27155,6 +27167,77 @@ mod tests {
         assert_eq!(
             ids(r#"<meta refines="ch1.xhtml" property="file-as">x</meta>"#),
             ["RSC-017"]
+        );
+    }
+
+    /// RSC-006, RSC-008 and RSC-031 point at the element that refers to the
+    /// remote resource, not at the document's root. One finding per URL, at
+    /// the first reference the finding is about.
+    #[test]
+    fn a_remote_resource_finding_points_at_the_reference() {
+        let at = |head: &str, body: &str| -> Vec<(&'static str, u32, String)> {
+            let ch1 = format!(
+                "<?xml version=\"1.0\"?>\n<html xmlns=\"http://www.w3.org/1999/xhtml\">\n\
+                 <head><title>t</title>\n{head}</head>\n<body>\n{body}\n</body></html>"
+            );
+            crate::validate_bytes(epub_with_opf(None, &ch1))
+                .messages
+                .iter()
+                .filter(|m| {
+                    [
+                        crate::ids::RSC_006,
+                        crate::ids::RSC_008,
+                        crate::ids::RSC_031,
+                    ]
+                    .contains(&m.id)
+                })
+                .map(|m| {
+                    (
+                        m.id,
+                        m.position.unwrap().line,
+                        m.element_path.as_ref().unwrap().path.clone(),
+                    )
+                })
+                .collect()
+        };
+        let check = |got: Vec<(&'static str, u32, String)>, want: &[(&str, u32, &str)]| {
+            assert_eq!(got.len(), want.len(), "{got:?}");
+            for ((id, line, path), (wid, wline, tag)) in got.iter().zip(want) {
+                assert_eq!((id, line), (wid, wline), "{got:?}");
+                let last = path.rsplit('/').next().unwrap();
+                assert!(last.contains(tag), "{path} should end at {tag}");
+            }
+        };
+        check(
+            at(
+                r#"<link rel="stylesheet" href="https://e.org/a.css"/>"#,
+                "<p>x</p>",
+            ),
+            &[("RSC-006", 4, "link")],
+        );
+        check(
+            at(
+                "",
+                "<p>x</p>\n<p><img src=\"https://e.org/a.png\" alt=\"\"/></p>\n<p><img src=\"https://e.org/a.png\" alt=\"\"/></p>",
+            ),
+            &[("RSC-006", 7, "img")],
+        );
+        check(
+            at("<style>@import 'https://e.org/a.css';</style>", "<p>x</p>"),
+            &[("RSC-006", 4, "style")],
+        );
+        // Undeclared and http: two findings, both at the `audio`.
+        check(
+            at("", "<p>x</p>\n<audio src=\"http://e.org/a.mp3\"></audio>"),
+            &[("RSC-008", 7, "audio"), ("RSC-031", 7, "audio")],
+        );
+        // The allowed reference comes first; the fault is the `img`.
+        check(
+            at(
+                "",
+                "<audio src=\"https://e.org/x\"></audio>\n<p><img src=\"https://e.org/x\" alt=\"\"/></p>",
+            ),
+            &[("RSC-006", 7, "img")],
         );
     }
 
