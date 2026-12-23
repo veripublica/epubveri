@@ -2639,6 +2639,154 @@ fn single_value_required(value: &str) -> bool {
     value.xml_tokens().count() > 1
 }
 
+/// Properties whose own rule in `package.sch` ("must refine a ... property")
+/// already rejects every `refines` that is not `#` and the right id. The
+/// target checks stay silent on them, so one wrong value is one finding.
+const PROPERTIES_WITH_REFINES_RULE: [&str; 8] = [
+    "belongs-to-collection",
+    "title-type",
+    "authority",
+    "term",
+    "identifier-type",
+    "role",
+    "collection-type",
+    "source-of",
+];
+
+/// EPUB 3.3 `attrdef-refines`: the value "MUST" be "a
+/// path-relative-scheme-less-URL string, optionally followed by U+0023 (#)
+/// and a URL-fragment string that references the resource or element they are
+/// describing" (issue #157). epubcheck 5.4.0 checks only `#id` values.
+///
+/// `package.sch` holds the `#id` half and the `://` half; this is the rest:
+///
+/// - a value that starts with `/`, or has a scheme without `//`;
+/// - a path no file in the container has. **The container is asked, not the
+///   manifest**: a resource need not be listed there (the package document
+///   itself never is), and w3c/epub-specs#1361 keeps the path form for
+///   exactly that case. A manifest item that is missing is RSC-001 already;
+/// - a path with a fragment that no element of that document has. Asked only
+///   of the package document and of declared content documents, and only when
+///   the fragment is a plain id: `svgView(...)`, `epubcfi(...)`, `t=10` and
+///   `:~:text=` name something without an id.
+#[allow(clippy::too_many_arguments)]
+fn check_refines_targets(
+    doc: &roxmltree::Document,
+    opf_path: &str,
+    ocf: &mut Ocf,
+    name_index: &HashMap<String, String>,
+    target_ids: &mut TargetIds,
+    media: &MediaByPath,
+    manifest_paths: &HashSet<String>,
+    report: &mut Report,
+) {
+    const OPF_NS: &str = "http://www.idpf.org/2007/opf";
+    let base_dir = parent_dir(opf_path);
+    let opf_nfc = nfc(opf_path);
+    for n in doc.descendants().filter(|n| {
+        n.is_element()
+            && n.tag_name().namespace() == Some(OPF_NS)
+            && matches!(n.tag_name().name(), "meta" | "link")
+    }) {
+        let Some(attr) = attr_no_ns_node(n, "refines") else {
+            continue;
+        };
+        let has_own_rule = n.attr_no_ns("property").is_some_and(|p| {
+            PROPERTIES_WITH_REFINES_RULE.contains(&p.trim_matches(crate::xmlext::is_xml_space))
+        });
+        let value = crate::url::trim_url(attr.value());
+        // `package.sch` reports the `#id` and `://` forms.
+        if has_own_rule || value.is_empty() || value.starts_with('#') || value.contains("://") {
+            continue;
+        }
+        let why = if value.starts_with("//") {
+            Some("starts with '//'")
+        } else if value.starts_with('/') {
+            Some("starts with '/'")
+        } else if crate::url::scheme(value).is_some() {
+            Some("has a scheme")
+        } else {
+            None
+        };
+        if let Some(why) = why {
+            report.push_node_attr(
+                RSC_005,
+                Severity::Error,
+                format!("@refines '{value}' {why}; it must be a path-relative-scheme-less URL"),
+                opf_path,
+                n,
+                attr,
+                "opf.meta.refines_not_path_relative",
+                vec![value.to_string()],
+            );
+            continue;
+        }
+        let (path, frag) = match value.split_once('#') {
+            Some((path, frag)) => (path, Some(frag)),
+            None => (value, None),
+        };
+        // `?x` has no path: it names the package document.
+        let target = if path.split('?').next().is_none_or(str::is_empty) {
+            opf_nfc.clone()
+        } else {
+            nfc(&resolve(&base_dir, path))
+        };
+        if !name_index.contains_key(&target) {
+            if manifest_paths.contains(&target) {
+                continue;
+            }
+            let hint = if frag.is_none()
+                && doc.descendants().any(|e| {
+                    e.attr_no_ns("id")
+                        .is_some_and(|id| id.trim_matches(crate::xmlext::is_xml_space) == value)
+                }) {
+                format!("; to refine the element with that id, write \"#{value}\"")
+            } else {
+                String::new()
+            };
+            report.push_node_attr(
+                RSC_005,
+                Severity::Error,
+                format!("@refines '{value}' names no file in the container ('{target}'){hint}"),
+                opf_path,
+                n,
+                attr,
+                "opf.meta.refines_target_missing",
+                vec![value.to_string(), target],
+            );
+            continue;
+        }
+        let Some(frag) = frag.filter(|f| !f.is_empty() && !f.contains(['(', '=', ':'])) else {
+            continue;
+        };
+        let key = frag_key(frag);
+        let found = if target == opf_nfc {
+            doc.descendants().any(|e| {
+                e.attr_no_ns("id")
+                    .is_some_and(|id| id.trim_matches(crate::xmlext::is_xml_space) == key.as_ref())
+            })
+        } else if declared_media_type(media, &target).is_some_and(is_content_document_type) {
+            // `None`: the document could not be read, so nothing is known.
+            target_id_kinds(ocf, name_index, target_ids, &target, true)
+                .is_none_or(|ids| ids.contains_key(key.as_ref()))
+        } else {
+            true
+        };
+        if !found {
+            report.push_node_attr(
+                RSC_005,
+                Severity::Error,
+                format!("@refines '{value}' points to nothing in '{target}': no element there has the id '{key}'"),
+                opf_path,
+                n,
+                attr,
+                "opf.meta.refines_fragment_missing",
+                vec![value.to_string(), target],
+            );
+        }
+    }
+}
+
 /// Small per-`<meta>` checks that need their own dedicated code/severity
 /// rather than the uniform RSC-005/Error every Schematron finding gets:
 /// RSC-017 ("should use a fragment identifier") when `@refines` names a
@@ -9506,6 +9654,19 @@ fn check_text(
     // RSC-007/RSC-008 (undeclared, missing vs. still present).
     let manifest_paths: HashSet<String> = items.values().map(|(p, _)| nfc(p)).collect();
     let media_types_by_path = media_by_path(&items, &items_by_path);
+
+    if is_epub3 {
+        check_refines_targets(
+            &doc,
+            opf_path,
+            ocf,
+            &name_index,
+            &mut target_ids,
+            &media_types_by_path,
+            &manifest_paths,
+            report,
+        );
+    }
 
     // OPF-003 (usage): a real container resource that isn't declared as
     // any manifest item at all - `mimetype`/`META-INF/*`/the OPF itself
@@ -26994,6 +27155,107 @@ mod tests {
         assert_eq!(
             ids(r#"<meta refines="ch1.xhtml" property="file-as">x</meta>"#),
             ["RSC-017"]
+        );
+    }
+
+    /// Issue #157: a `refines` must reference something that exists, and must
+    /// be path-relative. The package is `OEBPS/content.opf`; the container
+    /// also holds `OEBPS/meta.xml`, which no manifest item names.
+    #[test]
+    fn a_refines_path_must_name_a_file_in_the_container() {
+        let found = |version: &str, meta: &str| -> Vec<(&'static str, String)> {
+            let opf = format!(
+                r#"<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="{version}" unique-identifier="id">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="id">urn:uuid:12345678-1234-1234-1234-123456789abc</dc:identifier>
+    <dc:title id="title">T</dc:title><dc:creator id="cre">A</dc:creator>
+    <dc:language>en</dc:language>
+    <meta property="dcterms:modified">2020-01-01T00:00:00Z</meta>{meta}
+  </metadata>
+  <manifest>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine><itemref idref="ch1"/></spine>
+</package>"#
+            );
+            const CH1: &str = "<?xml version=\"1.0\"?><html xmlns=\"http://www.w3.org/1999/xhtml\">\
+                               <head><title>t</title></head><body><p id=\"p\">x</p></body></html>";
+            crate::validate_bytes(epub_with_opf(Some(&opf), CH1))
+                .messages
+                .iter()
+                .filter(|m| m.id == crate::ids::RSC_005)
+                .map(|m| (m.rule.unwrap_or(""), m.text.clone()))
+                .collect()
+        };
+        let one = |value: &str| {
+            let f = found(
+                "3.0",
+                &format!(r#"<meta refines="{value}" property="dcterms:description">x</meta>"#),
+            );
+            assert!(f.len() <= 1, "{value}: one fact, one finding: {f:?}");
+            f.into_iter().next().map(|(rule, _)| rule)
+        };
+        const SHAPE: Option<&str> = Some("opf.meta.refines_not_path_relative");
+        const MISSING: Option<&str> = Some("opf.meta.refines_target_missing");
+        const FRAGMENT: Option<&str> = Some("opf.meta.refines_fragment_missing");
+
+        for valid in [
+            "content.opf",
+            "content.opf#cre",
+            "./content.opf",
+            "meta.xml",
+            "../META-INF/container.xml",
+            "ch1.xhtml",
+            "ch1.xhtml#p",
+            "ch1%2Exhtml#p",
+            "ch1.xhtml#epubcfi(/4/2)",
+            "meta.xml#anything",
+            "#cre",
+        ] {
+            assert_eq!(one(valid), None, "{valid}");
+        }
+        for missing in [
+            "no-such-file.opf",
+            "../../x.opf",
+            "cre",
+            "OEBPS/content.opf",
+        ] {
+            assert_eq!(one(missing), MISSING, "{missing}");
+        }
+        for shape in ["/OEBPS/content.opf", "//host/x", "urn:isbn:1"] {
+            assert_eq!(one(shape), SHAPE, "{shape}");
+        }
+        for fragment in ["content.opf#nope", "ch1.xhtml#nope"] {
+            assert_eq!(one(fragment), FRAGMENT, "{fragment}");
+        }
+        // Reported by `package.sch`, once.
+        assert!(one("#nope").is_some());
+        assert!(one("https://example.org/x").is_some());
+
+        // A forgotten `#` is named as such.
+        let bare = found("3.0", r#"<meta refines="cre" property="file-as">A</meta>"#);
+        assert!(bare[0].1.contains("write \"#cre\""), "{bare:?}");
+        // `role` has its own "must refine" rule: still one finding.
+        let role = found("3.0", r#"<meta refines="cre" property="role">aut</meta>"#);
+        assert_eq!(role.len(), 1, "{role:?}");
+        let collection = found(
+            "3.0",
+            r#"<meta refines="cre" property="belongs-to-collection">C</meta>"#,
+        );
+        assert_eq!(collection.len(), 1, "{collection:?}");
+        // `link` carries the attribute too.
+        let link = found(
+            "3.0",
+            r#"<link refines="gone.xml" rel="dcterms:source" href="meta.xml" media-type="application/xml"/>"#,
+        );
+        assert_eq!(link.len(), 1, "{link:?}");
+        // EPUB 2 has no `refines`.
+        assert!(
+            found("2.0", r#"<meta refines="gone.xml" property="x">y</meta>"#)
+                .iter()
+                .all(|(rule, _)| !rule.starts_with("opf.meta.refines"))
         );
     }
 

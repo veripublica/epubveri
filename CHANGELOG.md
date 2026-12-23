@@ -8,6 +8,23 @@ epubveri is pre-1.0, so breaking changes land as minor-version bumps
 (`0.x.0`), per [Cargo's SemVer compatibility
 rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **EPUB 3: a `refines` that references nothing, or is not path-relative, is
+  now RSC-005** (milahu, #157), as EPUB 3.3 `attrdef-refines` requires: "a
+  path-relative-scheme-less-URL string, optionally followed by U+0023 (#) and
+  a URL-fragment string that references the resource or element they are
+  describing". Only the `#id` form was checked. Three rules, on `meta` and
+  `link`: `opf.meta.refines_target_missing` (a path that names no file in the
+  container; a forgotten `#`, as in `refines="creator"`, is named as such),
+  `opf.meta.refines_fragment_missing` (`ch1.xhtml#nope`, `content.opf#nope`)
+  and `opf.meta.refines_not_path_relative` (`/OEBPS/content.opf`, `urn:…`).
+  The file need not be in the manifest, so `refines="content.opf"` passes. A
+  property whose own "must refine" rule already rejects the value gets no
+  second finding. epubcheck 5.4.0 reports none of the three.
+
 ## [0.61.0] - 2026-12-20
 
 ### Changed
