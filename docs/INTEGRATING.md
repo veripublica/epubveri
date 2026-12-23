@@ -214,10 +214,10 @@ its answer on stderr:
 |---|---|---|---|
 | The command line was wrong | *empty* | `error: … (see --help)` | stderr |
 | The file does not exist | full envelope | *empty* | a `PKG-018` fatal finding, with `status: "problems"` |
-| The input could not be processed and the fault has no code — a directory, an I/O failure | full envelope | *empty* | `inputs[].error`, with `status: "error"` |
+| The input could not be processed and the fault has no code — an unreadable directory or another I/O failure | full envelope | *empty* | `inputs[].error`, with `status: "error"` |
 
 **This is the one place our exit codes differ from epubcheck's, deliberately.**
-epubcheck uses `0` and `1` only, so a missing file, a directory and a mistyped
+epubcheck uses `0` and `1` only, so a missing file, an unreadable input and a mistyped
 flag all come back as `1` — indistinguishable from an invalid book. We keep a
 third code so that a CI job can tell *"this book is invalid"* from *"your
 invocation was wrong"*, which are different failures with different fixes. If
@@ -227,7 +227,7 @@ envelope for the reason; do not assume `1` means the book was judged.
 So the robust order is **parse stdout first, and fall back to stderr only when
 there is no envelope to parse.** A tool that branches on the exit code and
 prints stderr shows its user a blank message in the two commonest cases — a
-missing file and a directory — both of which epubveri explains in full and in
+missing file and an unreadable directory — both of which epubveri explains in full and in
 words meant for a person.
 
 **A note on `--advisory`.** It never changes the verdict or the exit code, by

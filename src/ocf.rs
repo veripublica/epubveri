@@ -616,10 +616,16 @@ pub(crate) fn zip_structure_faults(bytes: &[u8]) -> Vec<(String, ZipFault)> {
     out
 }
 
+enum Source {
+    Zip(ZipArchive<Cursor<Vec<u8>>>),
+    #[cfg(not(target_arch = "wasm32"))]
+    Directory(cap_std::fs::Dir),
+}
+
 /// An opened EPUB container.
 pub struct Ocf {
-    archive: ZipArchive<Cursor<Vec<u8>>>,
-    /// All entry names, in archive order.
+    source: Source,
+    /// Entry names in archive order, or sorted for a directory.
     pub names: Vec<String>,
     /// File-name findings only EPUB 3.3 makes, held until the version is
     /// known and reported by [`check_epub3_names`].
@@ -747,8 +753,27 @@ impl Ocf {
         if self.is_unreadable(name) {
             return None;
         }
-        let index = self.archive.index_for_name(name)?;
-        let read = self.inflate_index(index, limit);
+        let read = match &mut self.source {
+            Source::Zip(archive) => {
+                let index = archive.index_for_name(name)?;
+                Self::inflate_index(archive, index, limit)
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            Source::Directory(root) => {
+                // Only open exact names collected by the walk, even on a
+                // case-insensitive filesystem. Never resolve arbitrary URLs.
+                if name.ends_with('/')
+                    || self.names.binary_search_by(|n| n.as_str().cmp(name)).is_err()
+                {
+                    return None;
+                }
+                root.open(name).and_then(|file| {
+                    let mut buf = Vec::new();
+                    file.take(limit).read_to_end(&mut buf)?;
+                    Ok(buf)
+                }).map_err(|e| e.to_string())
+            }
+        };
         match read {
             Ok(buf) => Some(buf),
             Err(e) => {
@@ -766,10 +791,13 @@ impl Ocf {
     /// and zip 8 read it whole. The CRC is not checked, as in epubcheck.
     /// Anything else — another method, an encrypted entry — goes through
     /// zip's own reader, which refuses it as before.
-    fn inflate_index(&mut self, index: usize, limit: u64) -> Result<Vec<u8>, String> {
+    fn inflate_index(
+        archive: &mut ZipArchive<Cursor<Vec<u8>>>,
+        index: usize,
+        limit: u64,
+    ) -> Result<Vec<u8>, String> {
         let mut buf = Vec::new();
-        let raw = self
-            .archive
+        let raw = archive
             .by_index_raw(index)
             .map_err(|e| e.to_string())?;
         if !raw.encrypted() {
@@ -790,8 +818,7 @@ impl Ocf {
         }
         drop(raw);
         let options = zip::ZipReadOptions::new().ignore_crc32(true);
-        let f = self
-            .archive
+        let f = archive
             .by_index_with_options(index, options)
             .map_err(|e| e.to_string())?;
         f.take(limit)
@@ -1427,8 +1454,7 @@ pub fn open(bytes: Vec<u8>, report: &mut Report) -> Option<Ocf> {
 
     let n = archive.len();
     let mut names = Vec::with_capacity(n);
-    let mut epub3_names = Vec::new();
-    let mut long_names_seen: HashSet<String> = HashSet::new();
+    let mut checked = FilenameChecks::default();
     let mut first_name = String::new();
     let mut first_stored = false;
     for i in 0..n {
@@ -1457,105 +1483,7 @@ pub fn open(bytes: Vec<u8>, report: &mut Report) -> Option<Ocf> {
                 first_name = name.clone();
                 first_stored = f.compression() == zip::CompressionMethod::Stored;
             }
-            // PKG-009/011/012: checked per path *segment* (a directory
-            // name is a file name too), on every real entry regardless of
-            // whether it's a "publication resource" (confirmed via a real
-            // fixture flagging a forbidden character inside META-INF).
-            //
-            // **A directory ENTRY is skipped, though, and that is not the
-            // same statement.** `OCFChecker` runs `OCFFilenameChecker` only
-            // in the `else` of `if (resource.isDirectory())`, so epubcheck
-            // never asks these of a directory entry — while a directory
-            // *name* is still asked, as a segment of the paths of the files
-            // inside it. Checking the entry as well reported the same
-            // segment twice: `ocf-filepath-utf8-valid` carries both
-            // `EPUB/spécial/` and `EPUB/spécial/styles.css`, and drew two
-            // PKG-012 against epubcheck's one. An empty offending directory
-            // now says nothing, which is also what epubcheck says.
-            //
-            // The entry stays in `names`: OPF-060 and PKG-014 below both
-            // need it.
-            if !name.ends_with('/') {
-                // SPEC-005: a file name, a directory's as much as a file's,
-                // over 255 bytes. Once per path prefix, so a long directory
-                // name is one finding however many files sit inside it.
-                let mut prefix_end = 0;
-                for segment in name.split('/') {
-                    prefix_end += segment.len() + 1;
-                    if segment.len() > 255
-                        && long_names_seen
-                            .insert(name[..(prefix_end - 1).min(name.len())].to_string())
-                    {
-                        report.push_at_rule(
-                            SPEC_005,
-                            Severity::Error,
-                            format!(
-                                "the file name '{segment}' is {} bytes long; file names must not exceed 255 bytes",
-                                segment.len()
-                            ),
-                            name.as_str(),
-                            "ocf.filename.too_long",
-                            vec![segment.to_string(), segment.len().to_string()],
-                        );
-                    }
-                }
-                for segment in name.split('/').filter(|s| !s.is_empty()) {
-                    // OCF 2.0.1's list is reported now; a character only
-                    // EPUB 3.3 forbids waits for the version.
-                    if crate::filename::has_ocf2_forbidden_char(segment) {
-                        report_forbidden_char(segment, &name, report);
-                    } else if crate::filename::has_forbidden_char(segment) {
-                        epub3_names.push(Epub3Name::ForbiddenChar {
-                            segment: segment.to_string(),
-                            name: name.clone(),
-                        });
-                    }
-                    if crate::filename::ends_with_full_stop(segment) {
-                        report.push_at_rule(
-                            PKG_011,
-                            Severity::Error,
-                            format!("file name '{segment}' must not end with a full stop"),
-                            name.as_str(),
-                            "ocf.filename.trailing_full_stop",
-                            vec![segment.to_string()],
-                        );
-                    }
-                    if crate::filename::has_non_ascii(segment) {
-                        report.push_at_rule(
-                            PKG_012,
-                            Severity::Usage,
-                            format!("file name '{segment}' contains non-ASCII characters"),
-                            name.as_str(),
-                            "ocf.filename.non_ascii",
-                            vec![segment.to_string()],
-                        );
-                    }
-                    // PKG-010 belongs here with its three siblings, and it was the
-                    // one missing from the set. epubcheck asks all four in
-                    // `OCFFilenameChecker`, which in full-publication mode runs
-                    // over **container entries**; we were asking this one of the
-                    // manifest *href* instead, in `opf.rs`. That happens to agree
-                    // whenever the file exists and disagrees whenever it does not
-                    // — probed: a declared-but-absent `a b.xhtml` draws RSC-001
-                    // alone from epubcheck and RSC-001 plus PKG-010 from us, and
-                    // an `a%20b.xhtml` href whose entry is literally named that
-                    // draws OPF-003 there and OPF-003 plus PKG-010 here, because
-                    // the space exists only after percent-decoding.
-                    //
-                    // Asking the container instead also covers the case no
-                    // manifest mentions at all, which the href form could not see.
-                    if segment.contains(' ') {
-                        report.push_at_rule(
-                            PKG_010,
-                            Severity::Warning,
-                            format!("file name '{segment}' contains a space, which older reading systems may not handle"),
-                            name.as_str(),
-                            "ocf.filename.contains_space",
-                            vec![segment.to_string()],
-                        );
-                    }
-                }
-            }
+            checked.check(&name, report);
             names.push(name);
         } else if let Some(Ok(name)) = archive.name_for_index(i) {
             // Listed in the central directory, but its local header cannot
@@ -1568,6 +1496,194 @@ pub fn open(bytes: Vec<u8>, report: &mut Report) -> Option<Ocf> {
         }
     }
 
+    Some(finish_open(
+        Source::Zip(archive),
+        names,
+        checked,
+        first_name == "mimetype" && !first_stored,
+        missing_local_headers,
+        raw_header,
+        report,
+    ))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn open_directory(path: &std::path::Path, report: &mut Report) -> std::io::Result<Ocf> {
+    use std::io;
+    let root = cap_std::fs::Dir::open_ambient_dir(path, cap_std::ambient_authority())?;
+    let mut pending = vec![String::new()];
+    let mut names = Vec::new();
+    while let Some(prefix) = pending.pop() {
+        let entries = if prefix.is_empty() {
+            root.entries()?
+        } else {
+            root.read_dir(&prefix)?
+        };
+        let mut empty = true;
+        for entry in entries {
+            let entry = entry?;
+            let leaf = entry.file_name().into_string().map_err(|_| {
+                io::Error::new(io::ErrorKind::InvalidData, "EPUB file names must be UTF-8")
+            })?;
+            if leaf == ".git" {
+                continue;
+            }
+            empty = false;
+            let kind = entry.file_type()?;
+            let mut name = format!("{prefix}{leaf}");
+            if kind.is_dir() {
+                name.push('/');
+                pending.push(name);
+                continue;
+            } else if !kind.is_file() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!("'{name}' is a symbolic link or special file"),
+                ));
+            }
+            names.push(name);
+        }
+        // Nonempty directories are implicit in the file paths.
+        if empty && !prefix.is_empty() {
+            names.push(prefix);
+        }
+    }
+    names.sort();
+    let mut checked = FilenameChecks::default();
+    for name in &names {
+        checked.check(name, report);
+    }
+    Ok(finish_open(
+        Source::Directory(root),
+        names,
+        checked,
+        false,
+        Vec::new(),
+        None,
+        report,
+    ))
+}
+
+#[derive(Default)]
+struct FilenameChecks {
+    epub3_names: Vec<Epub3Name>,
+    long_names_seen: HashSet<String>,
+}
+
+impl FilenameChecks {
+    fn check(&mut self, name: &str, report: &mut Report) {
+        // PKG-009/011/012: checked per path *segment* (a directory
+        // name is a file name too), on every real entry regardless of
+        // whether it's a "publication resource" (confirmed via a real
+        // fixture flagging a forbidden character inside META-INF).
+        //
+        // **A directory ENTRY is skipped, though, and that is not the
+        // same statement.** `OCFChecker` runs `OCFFilenameChecker` only
+        // in the `else` of `if (resource.isDirectory())`, so epubcheck
+        // never asks these of a directory entry — while a directory
+        // *name* is still asked, as a segment of the paths of the files
+        // inside it. Checking the entry as well reported the same
+        // segment twice: `ocf-filepath-utf8-valid` carries both
+        // `EPUB/spécial/` and `EPUB/spécial/styles.css`, and drew two
+        // PKG-012 against epubcheck's one. An empty offending directory
+        // now says nothing, which is also what epubcheck says.
+        //
+        // The entry stays in `names`: OPF-060 and PKG-014 below both
+        // need it.
+        if !name.ends_with('/') {
+            // SPEC-005: a file name, a directory's as much as a file's,
+            // over 255 bytes. Once per path prefix, so a long directory
+            // name is one finding however many files sit inside it.
+            let mut prefix_end = 0;
+            for segment in name.split('/') {
+                prefix_end += segment.len() + 1;
+                if segment.len() > 255
+                    && self.long_names_seen
+                        .insert(name[..(prefix_end - 1).min(name.len())].to_string())
+                {
+                    report.push_at_rule(
+                        SPEC_005,
+                        Severity::Error,
+                        format!(
+                            "the file name '{segment}' is {} bytes long; file names must not exceed 255 bytes",
+                            segment.len()
+                        ),
+                        name,
+                        "ocf.filename.too_long",
+                        vec![segment.to_string(), segment.len().to_string()],
+                    );
+                }
+            }
+            for segment in name.split('/').filter(|s| !s.is_empty()) {
+                // OCF 2.0.1's list is reported now; a character only
+                // EPUB 3.3 forbids waits for the version.
+                if crate::filename::has_ocf2_forbidden_char(segment) {
+                    report_forbidden_char(segment, name, report);
+                } else if crate::filename::has_forbidden_char(segment) {
+                    self.epub3_names.push(Epub3Name::ForbiddenChar {
+                        segment: segment.to_string(),
+                        name: name.to_string(),
+                    });
+                }
+                if crate::filename::ends_with_full_stop(segment) {
+                    report.push_at_rule(
+                        PKG_011,
+                        Severity::Error,
+                        format!("file name '{segment}' must not end with a full stop"),
+                        name,
+                        "ocf.filename.trailing_full_stop",
+                        vec![segment.to_string()],
+                    );
+                }
+                if crate::filename::has_non_ascii(segment) {
+                    report.push_at_rule(
+                        PKG_012,
+                        Severity::Usage,
+                        format!("file name '{segment}' contains non-ASCII characters"),
+                        name,
+                        "ocf.filename.non_ascii",
+                        vec![segment.to_string()],
+                    );
+                }
+                // PKG-010 belongs here with its three siblings, and it was the
+                // one missing from the set. epubcheck asks all four in
+                // `OCFFilenameChecker`, which in full-publication mode runs
+                // over **container entries**; we were asking this one of the
+                // manifest *href* instead, in `opf.rs`. That happens to agree
+                // whenever the file exists and disagrees whenever it does not
+                // — probed: a declared-but-absent `a b.xhtml` draws RSC-001
+                // alone from epubcheck and RSC-001 plus PKG-010 from us, and
+                // an `a%20b.xhtml` href whose entry is literally named that
+                // draws OPF-003 there and OPF-003 plus PKG-010 here, because
+                // the space exists only after percent-decoding.
+                //
+                // Asking the container instead also covers the case no
+                // manifest mentions at all, which the href form could not see.
+                if segment.contains(' ') {
+                    report.push_at_rule(
+                        PKG_010,
+                        Severity::Warning,
+                        format!("file name '{segment}' contains a space, which older reading systems may not handle"),
+                        name,
+                        "ocf.filename.contains_space",
+                        vec![segment.to_string()],
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn finish_open(
+    source: Source,
+    names: Vec<String>,
+    checked: FilenameChecks,
+    mimetype_compressed: bool,
+    missing_local_headers: Vec<String>,
+    raw_header: Option<RawHeader>,
+    report: &mut Report,
+) -> Ocf {
+    let mut epub3_names = checked.epub3_names;
     // OPF-060: two distinct entry names that collide once case-folded and
     // NFC-normalized (exact duplicates, common/full case-folding, or
     // Unicode canonical-normalization equivalence all confirmed via
@@ -1636,7 +1752,7 @@ pub fn open(bytes: Vec<u8>, report: &mut Report) -> Option<Ocf> {
     }
 
     let mut ocf = Ocf {
-        archive,
+        source,
         names,
         epub3_names,
         oversized: Vec::new(),
@@ -1650,7 +1766,7 @@ pub fn open(bytes: Vec<u8>, report: &mut Report) -> Option<Ocf> {
         encrypted: std::collections::HashSet::new(),
         encrypted_forbidden: std::collections::HashSet::new(),
         reads_suspended: false,
-        mimetype_compressed: first_name == "mimetype" && !first_stored,
+        mimetype_compressed,
         missing_local_headers,
     };
 
@@ -1676,7 +1792,7 @@ pub fn open(bytes: Vec<u8>, report: &mut Report) -> Option<Ocf> {
         );
     }
 
-    Some(ocf)
+    ocf
 }
 
 /// Parse `META-INF/container.xml` and return every OPF full-path

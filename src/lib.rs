@@ -247,10 +247,14 @@ pub fn validate_bytes_with_profile(bytes: Vec<u8>, profile: Option<&str>) -> Rep
 /// Validate raw EPUB bytes under explicit [`Options`] (profile + advisory).
 pub fn validate_bytes_with_options(bytes: Vec<u8>, options: &Options) -> Report {
     let mut report = Report::new();
-    let mut container = match ocf::open(bytes, &mut report) {
+    let container = match ocf::open(bytes, &mut report) {
         Some(c) => c,
         None => return report,
     };
+    validate_container(container, options, report)
+}
+
+fn validate_container(mut container: ocf::Ocf, options: &Options, mut report: Report) -> Report {
     ocf::check_signatures(&mut container, &mut report);
     let opf_paths = ocf::find_rootfiles(&mut container, &mut report);
     // `encryption.xml`'s content model is version-dependent, so the rootfiles
@@ -391,12 +395,12 @@ pub fn validate_bytes_with_options(bytes: Vec<u8>, options: &Options) -> Report 
     report
 }
 
-/// Validate an EPUB file on disk.
+/// Validate a packaged EPUB or an unpacked EPUB directory.
 pub fn validate_path(path: &Path) -> std::io::Result<Report> {
     validate_path_with_options(path, &Options::default())
 }
 
-/// Validate an EPUB file on disk under a specific EPUB extension-spec
+/// Validate a packaged EPUB or an unpacked EPUB directory under a specific EPUB extension-spec
 /// profile - see [`validate_bytes_with_profile`].
 pub fn validate_path_with_profile(path: &Path, profile: Option<&str>) -> std::io::Result<Report> {
     validate_path_with_options(
@@ -408,8 +412,14 @@ pub fn validate_path_with_profile(path: &Path, profile: Option<&str>) -> std::io
     )
 }
 
-/// Validate an EPUB file on disk under explicit [`Options`] (profile + advisory).
+/// Validate a packaged EPUB or an unpacked EPUB directory under explicit [`Options`] (profile + advisory).
 pub fn validate_path_with_options(path: &Path, options: &Options) -> std::io::Result<Report> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if path.metadata()?.is_dir() {
+        let mut report = Report::new();
+        let container = ocf::open_directory(path, &mut report)?;
+        return Ok(validate_container(container, options, report));
+    }
     let mut report = validate_bytes_with_options(std::fs::read(path)?, options);
     // The file's own extension - a filesystem-level concern `validate_bytes`
     // alone can't see, since it only ever receives raw bytes with no filename
@@ -471,6 +481,45 @@ mod tests {
     /// about the content document's own contents rather than its encoding.
     fn epub2_with_link(extra_body: &str) -> Vec<u8> {
         epub2_with_body("C1", extra_body)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn unpacked_book_uses_the_same_checks_and_relative_paths() {
+        use std::fs;
+
+        let dir = std::env::temp_dir().join(format!("epubveri-unpacked-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let book = epub3_minimal();
+        zip::ZipArchive::new(std::io::Cursor::new(&book))
+            .unwrap()
+            .extract(&dir)
+            .unwrap();
+        fs::create_dir(dir.join(".git")).unwrap();
+        fs::write(dir.join(".git/HEAD"), "ignored").unwrap();
+        let packed = crate::validate_bytes(book);
+        let unpacked = crate::validate_path(&dir).unwrap();
+        assert!(unpacked.is_valid());
+        assert_eq!(packed.render_human(), unpacked.render_human());
+
+        fs::write(dir.join("mimetype"), "wrong").unwrap();
+        let report = crate::validate_path(&dir).unwrap();
+        assert!(report.messages.iter().any(|m| m.id == "PKG-007"));
+        fs::remove_file(dir.join("mimetype")).unwrap();
+        assert!(crate::validate_path(&dir).unwrap().is_valid());
+
+        fs::write(dir.join("OEBPS/ch1.xhtml"), "<html>").unwrap();
+        let report = crate::validate_path(&dir).unwrap();
+        assert!(!report.is_valid());
+        assert!(report.messages.iter().any(|m| {
+            m.location.as_deref() == Some("OEBPS/ch1.xhtml") && m.xml_error.is_some()
+        }));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("..", dir.join("outside")).unwrap();
+            assert!(crate::validate_path(&dir).is_err());
+        }
+        fs::remove_dir_all(dir).unwrap();
     }
 
     /// A minimal valid EPUB 3, for checks whose behaviour differs by version.

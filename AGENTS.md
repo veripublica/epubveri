@@ -359,14 +359,12 @@ Each line is a place where epubveri follows the specification and epubcheck
 
 - **It never writes to a book.**
   [epubsana](https://github.com/veripublica/epubsana) does repairs.
-- **It takes no unpacked directories.** Input is a packaged file, so
-  epubcheck's `-mode exp` has no equivalent. A directory gets exit code 2.
 - **It does not validate DTBook,** so OPF-021, which fires only inside DTBook
   content, will never be implemented. That is the one gap in
   `docs/COVERAGE.md`. SPEC-013 asks only whether a DTBook document holds
   inline SVG or an `ops:switch`, which OPS forbids there.
 - **It adds no OEBPS 1.2 support** beyond what exists.
-- **It reads no network and no other file.** Any such access is a security
+- **It reads no network or files outside the supplied book.** Any such access is a security
   defect (`SECURITY.md`).
 - **It has no EPUB 3.x version gate.** Every EPUB 3 book declares
   `version="3.0"`, so a book cannot say which 3.x it targets. Rules follow the
@@ -380,7 +378,10 @@ Each line is a place where epubveri follows the specification and epubcheck
 epubveri -i <PATH> [-i <PATH> ...] [OPTIONS]
 ```
 
-Positional paths are not accepted.
+Positional paths are not accepted. The CLI and native `validate_path*` functions
+accept packaged files and unpacked book roots. Use `-i .` for epubcheck's
+`-mode exp .`. Directory reads skip `.git`, reject symlinks and special files,
+and check `mimetype` if present. ZIP and archive extension checks do not apply.
 
 | Option | Meaning |
 |---|---|
@@ -402,7 +403,7 @@ Positional paths are not accepted.
 | 2 | A usage error, or an input that could not be processed. |
 
 A readable but broken file gets a verdict and exit 1, even if it is not a ZIP.
-A missing file exits 2 with a full envelope holding a PKG-018 fatal. A directory
+A missing file exits 2 with a full envelope holding a PKG-018 fatal. An unreadable directory
 exits 2 with `status: "error"` and the reason in `inputs[].error`. Only a wrong
 command line leaves stdout empty, so parse stdout first and fall back to stderr.
 epubcheck has no exit code 2.

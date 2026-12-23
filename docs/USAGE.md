@@ -10,6 +10,21 @@ alternative to the official `epubcheck`.
 
 ---
 
+## Unpacked books
+
+Run `epubveri -i .` at the root of the book, or pass its path from elsewhere.
+For example, `epubveri -i ./source -i ./dist/book.epub --format json` checks
+both the source directory and the packaged book.
+
+The CLI and Rust `validate_path` functions treat the directory as one book.
+Paths in findings are relative to that root. Keep build artifacts outside it.
+The validator ignores `.git` entries and rejects symbolic links and special
+files inside the tree. File names must be UTF-8.
+
+The validator checks `mimetype` contents if present. It skips archive extension,
+ZIP headers, entry order and compression checks. Check the finished `.epub`
+too before distributing it.
+
 ## Pick the easiest option for you
 
 | You want to… | Use this | Install needed |

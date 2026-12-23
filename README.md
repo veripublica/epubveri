@@ -18,6 +18,10 @@ ERROR RSC-007: 'cover.jpg' points to 'OEBPS/cover.jpg', which is not in the publ
 — 1 error(s), 0 warning(s): INVALID
 ```
 
+For an unpacked book, run `epubveri -i .` in the directory containing
+`META-INF/container.xml`. No packaging step or extra flag is needed.
+[Directory validation](docs/USAGE.md#unpacked-books) skips ZIP-specific checks.
+
 It's also a Rust crate, and an npm package called `@veripublica/epubveri-wasm`.
 
 epubveri never changes your book. Its sibling [epubsana](https://github.com/veripublica/epubsana) repairs the problems that have one right answer. If a retailer asks for epubcheck by name, run epubcheck as well: epubveri follows the specification where the two disagree, so passing one isn't the same as passing the other. The differences are listed in [AGENTS.md](AGENTS.md#known-differences-from-epubcheck).

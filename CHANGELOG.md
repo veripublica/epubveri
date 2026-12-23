@@ -8,6 +8,14 @@ epubveri is pre-1.0, so breaking changes land as minor-version bumps
 (`0.x.0`), per [Cargo's SemVer compatibility
 rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 
+## [Unreleased]
+
+### Added
+
+- Validate an unpacked EPUB with `epubveri -i .` or the native Rust
+  `validate_path` functions ([#156](https://github.com/veripublica/epubveri/issues/156)).
+  Directories now receive a verdict. ZIP-specific checks apply only to packaged files.
+
 ## [0.61.0] - 2026-12-20
 
 ### Changed

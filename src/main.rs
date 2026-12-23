@@ -28,7 +28,7 @@ USAGE:
     epubveri -i a.epub -i b.epub [OPTIONS]   validate several; report on each
 
 OPTIONS:
-    -i, --input <PATH>     The input. The only input form; positional paths are
+    -i, --input <PATH>     EPUB file or unpacked EPUB directory. Positional paths are
                            not accepted. Repeat to validate several inputs.
         --format <FORMAT>  Report format: human (the default), json, or ids.
                            json is the shared machine envelope (one JSON object,
@@ -113,6 +113,7 @@ OPTIONS:
     -h, --help             Print this help to stdout and exit 0.
 
 EXAMPLES:
+    epubveri -i .                       # validate an unpacked book here
     epubveri -i book.epub               # validate one book
     epubveri -i a.epub -i b.epub        # validate several; the exit code aggregates
     epubveri --explain RSC-007          # why is this an error?
@@ -472,7 +473,7 @@ fn run(
                 // an epubcheck message ID of its own, so it is reported as a
                 // finding - which also carries it through the JSON envelope
                 // like any other. Every other failure (a permission problem,
-                // a directory, a broken symlink) has no ID and stays a plain
+                // an unreadable directory) has no ID and stays a plain
                 // message. The exit code is unaffected either way: nothing
                 // was validated, so it stays 2 (see the aggregation below).
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -487,20 +488,6 @@ fn run(
                     );
                     Ok(report)
                 }
-                // A directory is the one wrong input a person arrives at on
-                // purpose rather than by typo: epubcheck validates an
-                // unpacked EPUB with `-mode exp`, so someone porting an
-                // invocation reasonably tries it here. **We take the packaged
-                // file only, by decision** — the file is the unit the
-                // veripublica tools hand to each other — so the message says
-                // that outright instead of surfacing an OS error the reader
-                // has to interpret.
-                Err(e) if e.kind() == std::io::ErrorKind::IsADirectory => Err(format!(
-                    "{path} is a directory. epubveri validates the packaged \
-                     .epub file; unpacked EPUB directories are not supported. \
-                     Zip the directory first (mimetype first and stored), or \
-                     pass the .epub file."
-                )),
                 Err(e) => Err(format!("cannot read {path}: {e}")),
             };
             (path, r)
