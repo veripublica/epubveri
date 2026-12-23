@@ -17,13 +17,15 @@ For example, `epubveri -i ./source -i ./dist/book.epub --format json` checks
 both the source directory and the packaged book.
 
 The CLI and Rust `validate_path` functions treat the directory as one book.
-Paths in findings are relative to that root. Keep build artifacts outside it.
-The validator ignores `.git` entries and rejects symbolic links and special
-files inside the tree. File names must be UTF-8.
+Paths in findings are relative to that root. Validation starts at
+`META-INF/container.xml` and follows package documents, manifest items,
+local metadata links and rendition mappings. Unrelated source files, build
+artifacts and symlinks are ignored. A symbolic link or special file on a
+declared path is an input error.
 
-The validator checks `mimetype` contents if present. It skips archive extension,
-ZIP headers, entry order and compression checks. Check the finished `.epub`
-too before distributing it.
+Check the finished `.epub` too before distributing it. Only the packaged
+book gets checks for `mimetype`, ZIP headers, entry order, compression,
+archive extension and files left out of the manifest.
 
 ## Pick the easiest option for you
 

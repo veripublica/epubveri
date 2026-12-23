@@ -5506,7 +5506,7 @@ fn container_rootfiles_silently(ocf: &mut Ocf) -> Vec<String> {
 /// directory, because that is where `container.xml` sits. Silent, for the
 /// same reason as `container_rootfiles_silently`: `ocf::find_rootfiles`
 /// already reports on this file and a second pass would duplicate it.
-fn container_link_targets_silently(ocf: &mut Ocf) -> HashSet<String> {
+pub(crate) fn container_link_targets_silently(ocf: &mut Ocf) -> HashSet<String> {
     let mut out = HashSet::new();
     let Some(bytes) = ocf.read("META-INF/container.xml") else {
         return out;
@@ -5525,7 +5525,7 @@ fn container_link_targets_silently(ocf: &mut Ocf) -> HashSet<String> {
             let href =
                 strip_url_fragment(href.trim_matches(crate::url::is_url_edge_space)).to_string();
             if !href.is_empty() && !is_external(&href) {
-                out.insert(nfc(&resolve("", &href)));
+                out.insert(resolve("", &href));
             }
         }
     }
@@ -5534,11 +5534,11 @@ fn container_link_targets_silently(ocf: &mut Ocf) -> HashSet<String> {
 
 /// Everything a package document declares: its manifest item hrefs and, on
 /// EPUB 3, its metadata `<link href>` targets. Resolved against that
-/// package's own directory and NFC-normalized. Reports nothing.
+/// package's own directory, preserving the spelling for filesystem lookup.
 ///
 /// Used for the *other* renditions of a multiple-rendition publication, whose
 /// resources are declared somewhere this package's manifest cannot see.
-fn declared_resources_of(ocf: &mut Ocf, package_path: &str) -> HashSet<String> {
+pub(crate) fn declared_resources_of(ocf: &mut Ocf, package_path: &str) -> HashSet<String> {
     let mut out = HashSet::new();
     let Some(bytes) = ocf.read(package_path) else {
         return out;
@@ -5550,7 +5550,7 @@ fn declared_resources_of(ocf: &mut Ocf, package_path: &str) -> HashSet<String> {
     let dir = parent_dir(package_path);
     let local = |href: &str| {
         (!is_external(href) && !is_remote_url(href) && !is_file_url(href))
-            .then(|| nfc(&resolve(&dir, &strip_url_fragment(href))))
+            .then(|| resolve(&dir, &strip_url_fragment(href)))
     };
     // **Items are keyed by id, and a repeated id keeps only its last item.**
     // epubcheck builds its by-URL view from `itemBuilders`, a map keyed by
@@ -9547,9 +9547,9 @@ fn check_text(
             // what picks up its own `<link href>` targets; `manifest_paths`
             // holds only the `<item>`s.
             for rf in std::iter::once(nfc(opf_path)).chain(rootfiles.iter().cloned()) {
-                declared.extend(declared_resources_of(ocf, &rf));
+                declared.extend(declared_resources_of(ocf, &rf).iter().map(|p| nfc(p)));
             }
-            declared.extend(container_link_targets_silently(ocf));
+            declared.extend(container_link_targets_silently(ocf).iter().map(|p| nfc(p)));
         }
         let structural: HashSet<String> = std::iter::once(nfc(opf_path))
             .chain(rootfiles.iter().cloned())

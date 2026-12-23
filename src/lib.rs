@@ -247,16 +247,21 @@ pub fn validate_bytes_with_profile(bytes: Vec<u8>, profile: Option<&str>) -> Rep
 /// Validate raw EPUB bytes under explicit [`Options`] (profile + advisory).
 pub fn validate_bytes_with_options(bytes: Vec<u8>, options: &Options) -> Report {
     let mut report = Report::new();
-    let container = match ocf::open(bytes, &mut report) {
+    let mut container = match ocf::open(bytes, &mut report) {
         Some(c) => c,
         None => return report,
     };
-    validate_container(container, options, report)
-}
-
-fn validate_container(mut container: ocf::Ocf, options: &Options, mut report: Report) -> Report {
     ocf::check_signatures(&mut container, &mut report);
     let opf_paths = ocf::find_rootfiles(&mut container, &mut report);
+    validate_container(container, opf_paths, options, report)
+}
+
+fn validate_container(
+    mut container: ocf::Ocf,
+    opf_paths: Vec<String>,
+    options: &Options,
+    mut report: Report,
+) -> Report {
     // `encryption.xml`'s content model is version-dependent, so the rootfiles
     // have to be found first (issue #88). Measured against epubcheck 5.3.0, one
     // book per shape: an empty `<enc:EncryptedData>` is "missing required
@@ -417,8 +422,8 @@ pub fn validate_path_with_options(path: &Path, options: &Options) -> std::io::Re
     #[cfg(not(target_arch = "wasm32"))]
     if path.metadata()?.is_dir() {
         let mut report = Report::new();
-        let container = ocf::open_directory(path, &mut report)?;
-        return Ok(validate_container(container, options, report));
+        let (container, paths) = ocf::open_directory(path, &mut report)?;
+        return Ok(validate_container(container, paths, options, report));
     }
     let mut report = validate_bytes_with_options(std::fs::read(path)?, options);
     // The file's own extension - a filesystem-level concern `validate_bytes`
@@ -495,18 +500,20 @@ mod tests {
             .unwrap()
             .extract(&dir)
             .unwrap();
-        fs::create_dir(dir.join(".git")).unwrap();
-        fs::write(dir.join(".git/HEAD"), "ignored").unwrap();
+        fs::write(dir.join("extra source.opf"), "ignored").unwrap();
+        fs::write(dir.join("OEBPS/extra chapter.xhtml"), "<html>").unwrap();
+        fs::write(dir.join("META-INF/signatures.xml"), "ignored").unwrap();
+        fs::write(dir.join("mimetype"), "ignored").unwrap();
+        #[cfg(unix)]
+        {
+            fs::create_dir(dir.join("tessdata_best")).unwrap();
+            std::os::unix::fs::symlink("../../outside", dir.join("tessdata_best/deu.traineddata"))
+                .unwrap();
+        }
         let packed = crate::validate_bytes(book);
         let unpacked = crate::validate_path(&dir).unwrap();
         assert!(unpacked.is_valid());
         assert_eq!(packed.render_human(), unpacked.render_human());
-
-        fs::write(dir.join("mimetype"), "wrong").unwrap();
-        let report = crate::validate_path(&dir).unwrap();
-        assert!(report.messages.iter().any(|m| m.id == "PKG-007"));
-        fs::remove_file(dir.join("mimetype")).unwrap();
-        assert!(crate::validate_path(&dir).unwrap().is_valid());
 
         fs::write(dir.join("OEBPS/ch1.xhtml"), "<html>").unwrap();
         let report = crate::validate_path(&dir).unwrap();
@@ -516,7 +523,10 @@ mod tests {
         }));
         #[cfg(unix)]
         {
-            std::os::unix::fs::symlink("..", dir.join("outside")).unwrap();
+            fs::remove_file(dir.join("OEBPS/ch1.xhtml")).unwrap();
+            let missing = crate::validate_path(&dir).unwrap();
+            assert!(missing.messages.iter().any(|m| m.id == "RSC-001"));
+            std::os::unix::fs::symlink("../../outside", dir.join("OEBPS/ch1.xhtml")).unwrap();
             assert!(crate::validate_path(&dir).is_err());
         }
         fs::remove_dir_all(dir).unwrap();

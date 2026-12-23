@@ -760,7 +760,7 @@ impl Ocf {
             }
             #[cfg(not(target_arch = "wasm32"))]
             Source::Directory(root) => {
-                // Only open exact names collected by the walk, even on a
+                // Only open exact names declared by the book, even on a
                 // case-insensitive filesystem. Never resolve arbitrary URLs.
                 if name.ends_with('/')
                     || self.names.binary_search_by(|n| n.as_str().cmp(name)).is_err()
@@ -1496,72 +1496,174 @@ pub fn open(bytes: Vec<u8>, report: &mut Report) -> Option<Ocf> {
         }
     }
 
-    Some(finish_open(
-        Source::Zip(archive),
-        names,
-        checked,
-        first_name == "mimetype" && !first_stored,
-        missing_local_headers,
-        raw_header,
-        report,
-    ))
+    checked.check_collisions(&names, report);
+    // PKG-014: a directory entry (name ends with '/') with no other entry
+    // nested inside it is an empty directory - confirmed via a real
+    // fixture.
+    for name in &names {
+        if !name.ends_with('/') {
+            continue;
+        }
+        if !names
+            .iter()
+            .any(|other| other != name && other.starts_with(name.as_str()))
+        {
+            report.push_at_rule(
+                PKG_014,
+                Severity::Warning,
+                format!("'{name}' is an empty directory"),
+                name.as_str(),
+                "ocf.container.empty_directory",
+                vec![name.to_string()],
+            );
+        }
+    }
+
+    // mimetype: must be the first entry, exact contents, and its ZIP header
+    // must carry no extra field (needed so tools can sniff the media type at
+    // a fixed byte offset without a full ZIP parse). That it is stored is
+    // asked by `check_mimetype_stored`.
+    //
+    // "First" is judged on the file's leading bytes, as epubcheck judges it,
+    // not on the central directory's order. The two part when the directory
+    // lists something the bytes do not start with: an end-of-central-
+    // directory signature inside the archive comment gave both readers an
+    // empty directory, and we reported PKG-006 on a book whose first bytes
+    // are the `mimetype` entry. And 16 junk bytes before the first header,
+    // which both readers skip, drew nothing here and FATAL PKG-004 there.
+    if let Some(finding) = raw_header {
+        report_raw_header(finding, report);
+    }
+
+    let mut ocf = new_container(Source::Zip(archive));
+    ocf.names = names;
+    ocf.epub3_names = checked.epub3_names;
+    ocf.mimetype_compressed = first_name == "mimetype" && !first_stored;
+    ocf.missing_local_headers = missing_local_headers;
+
+    // epubcheck's `OCFChecker.checkMimetypeFile` compares the inflated
+    // contents, and ignores an `IOException` from reading them ("missing file
+    // is reported elsewhere"), so a `mimetype` that cannot be read is no
+    // PKG-008 there.
+    let mimetype = ocf.read("mimetype");
+    ocf.claim_unreadable("mimetype");
+    if ocf.has("mimetype")
+        && let Some(b) = mimetype
+        && b != b"application/epub+zip"
+    {
+        report.push_rule(
+            PKG_007,
+            Severity::Error,
+            format!(
+                "'mimetype' must contain exactly 'application/epub+zip' (found {:?})",
+                String::from_utf8_lossy(&b)
+            ),
+            "ocf.mimetype.wrong_content",
+            vec![String::from_utf8_lossy(&b).into_owned()],
+        );
+    }
+
+    Some(ocf)
+}
+
+fn new_container(source: Source) -> Ocf {
+    Ocf {
+        source,
+        names: Vec::new(),
+        epub3_names: Vec::new(),
+        oversized: Vec::new(),
+        unreadable: Vec::new(),
+        read_total: 0,
+        charged: std::collections::HashSet::new(),
+        over_budget: Vec::new(),
+        book_budget: MAX_BOOK_BYTES,
+        read_cache: HashMap::new(),
+        read_cache_bytes: 0,
+        encrypted: std::collections::HashSet::new(),
+        encrypted_forbidden: std::collections::HashSet::new(),
+        reads_suspended: false,
+        mimetype_compressed: false,
+        missing_local_headers: Vec::new(),
+    }
+}
+
+/// Build the file list from declarations only. A source tree can contain
+/// arbitrary build inputs, including links outside the publication.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn open_directory(
+    path: &std::path::Path,
+    report: &mut Report,
+) -> std::io::Result<(Ocf, Vec<String>)> {
+    let root = cap_std::fs::Dir::open_ambient_dir(path, cap_std::ambient_authority())?;
+    let mut ocf = new_container(Source::Directory(root));
+    ocf.include_files(["META-INF/container.xml".to_string()])?;
+    let paths = find_rootfiles(&mut ocf, report);
+    ocf.include_files(paths.iter().cloned())?;
+
+    let mut resources = crate::opf::container_link_targets_silently(&mut ocf);
+    for path in &paths {
+        resources.extend(crate::opf::declared_resources_of(&mut ocf, path));
+    }
+    ocf.include_files(resources)?;
+
+    let mut checked = FilenameChecks::default();
+    for name in &ocf.names {
+        checked.check(name, report);
+    }
+    checked.check_collisions(&ocf.names, report);
+    ocf.epub3_names = checked.epub3_names;
+    Ok((ocf, paths))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn open_directory(path: &std::path::Path, report: &mut Report) -> std::io::Result<Ocf> {
-    use std::io;
-    let root = cap_std::fs::Dir::open_ambient_dir(path, cap_std::ambient_authority())?;
-    let mut pending = vec![String::new()];
-    let mut names = Vec::new();
-    while let Some(prefix) = pending.pop() {
-        let entries = if prefix.is_empty() {
-            root.entries()?
-        } else {
-            root.read_dir(&prefix)?
+impl Ocf {
+    fn include_files(&mut self, files: impl IntoIterator<Item = String>) -> std::io::Result<()> {
+        use std::io;
+        let Source::Directory(root) = &self.source else {
+            unreachable!()
         };
-        let mut empty = true;
-        for entry in entries {
-            let entry = entry?;
-            let leaf = entry.file_name().into_string().map_err(|_| {
-                io::Error::new(io::ErrorKind::InvalidData, "EPUB file names must be UTF-8")
-            })?;
-            if leaf == ".git" {
+        let mut files: Vec<_> = files.into_iter().collect();
+        files.sort();
+        files.dedup();
+        'file: for name in files {
+            // URL decoding may have introduced separators or dot segments.
+            // Never hand a parent, absolute path or platform prefix to the OS.
+            if name.contains(['\\', '\0'])
+                || name.split('/').any(|part| {
+                    std::path::Path::new(part).file_name() != Some(std::ffi::OsStr::new(part))
+                })
+            {
                 continue;
             }
-            empty = false;
-            let kind = entry.file_type()?;
-            let mut name = format!("{prefix}{leaf}");
-            if kind.is_dir() {
-                name.push('/');
-                pending.push(name);
-                continue;
-            } else if !kind.is_file() {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!("'{name}' is a symbolic link or special file"),
-                ));
+            let mut prefix = std::path::PathBuf::new();
+            let mut parts = name.split('/').peekable();
+            while let Some(part) = parts.next() {
+                prefix.push(part);
+                let meta = match root.symlink_metadata(&prefix) {
+                    Ok(meta) => meta,
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                        continue 'file;
+                    }
+                    Err(e) => return Err(e),
+                };
+                if !meta.is_file() && !meta.is_dir() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        format!("'{}' is a symbolic link or special file", prefix.display()),
+                    ));
+                }
+                if meta.is_file() {
+                    if parts.peek().is_none() {
+                        self.names.push(name);
+                    }
+                    continue 'file;
+                }
             }
-            names.push(name);
         }
-        // Nonempty directories are implicit in the file paths.
-        if empty && !prefix.is_empty() {
-            names.push(prefix);
-        }
+        self.names.sort();
+        self.names.dedup();
+        Ok(())
     }
-    names.sort();
-    let mut checked = FilenameChecks::default();
-    for name in &names {
-        checked.check(name, report);
-    }
-    Ok(finish_open(
-        Source::Directory(root),
-        names,
-        checked,
-        false,
-        Vec::new(),
-        None,
-        report,
-    ))
 }
 
 #[derive(Default)]
@@ -1672,33 +1774,22 @@ impl FilenameChecks {
             }
         }
     }
-}
 
-fn finish_open(
-    source: Source,
-    names: Vec<String>,
-    checked: FilenameChecks,
-    mimetype_compressed: bool,
-    missing_local_headers: Vec<String>,
-    raw_header: Option<RawHeader>,
-    report: &mut Report,
-) -> Ocf {
-    let mut epub3_names = checked.epub3_names;
-    // OPF-060: two distinct entry names that collide once case-folded and
-    // NFC-normalized (exact duplicates, common/full case-folding, or
-    // Unicode canonical-normalization equivalence all confirmed via
-    // dedicated real fixtures; mere *compatibility*-normalization
-    // equivalence is deliberately not flagged, per another).
-    //
-    // A collision that needs the normalization is EPUB 3.3's alone: OCF 2.0.1
-    // § 3.3 says two names "MAY map to the same string following accent
-    // normalization", so it waits for the version. One case folding alone
-    // makes is reported now, in both, as it was.
-    {
+    fn check_collisions(&mut self, names: &[String], report: &mut Report) {
+        // OPF-060: two distinct entry names that collide once case-folded and
+        // NFC-normalized (exact duplicates, common/full case-folding, or
+        // Unicode canonical-normalization equivalence all confirmed via
+        // dedicated real fixtures; mere *compatibility*-normalization
+        // equivalence is deliberately not flagged, per another).
+        //
+        // A collision that needs the normalization is EPUB 3.3's alone: OCF 2.0.1
+        // § 3.3 says two names "MAY map to the same string following accent
+        // normalization", so it waits for the version. One case folding alone
+        // makes is reported now, in both, as it was.
         let mut folded: HashSet<String> = HashSet::new();
         let mut canonical: HashSet<String> = HashSet::new();
         let mut reported = HashSet::new();
-        for name in &names {
+        for name in names {
             let fold = crate::filename::case_fold_key(name);
             let key = crate::filename::canonical_fold_key(name);
             if folded.contains(&fold) {
@@ -1706,93 +1797,12 @@ fn finish_open(
                     report_case_fold_collision(name, report);
                 }
             } else if canonical.contains(&key) && reported.insert(name.clone()) {
-                epub3_names.push(Epub3Name::NormalizationCollision(name.clone()));
+                self.epub3_names.push(Epub3Name::NormalizationCollision(name.clone()));
             }
             folded.insert(fold);
             canonical.insert(key);
         }
     }
-
-    // PKG-014: a directory entry (name ends with '/') with no other entry
-    // nested inside it is an empty directory - confirmed via a real
-    // fixture.
-    for name in &names {
-        if !name.ends_with('/') {
-            continue;
-        }
-        if !names
-            .iter()
-            .any(|other| other != name && other.starts_with(name.as_str()))
-        {
-            report.push_at_rule(
-                PKG_014,
-                Severity::Warning,
-                format!("'{name}' is an empty directory"),
-                name.as_str(),
-                "ocf.container.empty_directory",
-                vec![name.to_string()],
-            );
-        }
-    }
-
-    // mimetype: must be the first entry, exact contents, and its ZIP header
-    // must carry no extra field (needed so tools can sniff the media type at
-    // a fixed byte offset without a full ZIP parse). That it is stored is
-    // asked by `check_mimetype_stored`.
-    //
-    // "First" is judged on the file's leading bytes, as epubcheck judges it,
-    // not on the central directory's order. The two part when the directory
-    // lists something the bytes do not start with: an end-of-central-
-    // directory signature inside the archive comment gave both readers an
-    // empty directory, and we reported PKG-006 on a book whose first bytes
-    // are the `mimetype` entry. And 16 junk bytes before the first header,
-    // which both readers skip, drew nothing here and FATAL PKG-004 there.
-    if let Some(finding) = raw_header {
-        report_raw_header(finding, report);
-    }
-
-    let mut ocf = Ocf {
-        source,
-        names,
-        epub3_names,
-        oversized: Vec::new(),
-        unreadable: Vec::new(),
-        read_total: 0,
-        charged: std::collections::HashSet::new(),
-        over_budget: Vec::new(),
-        book_budget: MAX_BOOK_BYTES,
-        read_cache: HashMap::new(),
-        read_cache_bytes: 0,
-        encrypted: std::collections::HashSet::new(),
-        encrypted_forbidden: std::collections::HashSet::new(),
-        reads_suspended: false,
-        mimetype_compressed,
-        missing_local_headers,
-    };
-
-    // epubcheck's `OCFChecker.checkMimetypeFile` compares the inflated
-    // contents, and ignores an `IOException` from reading them ("missing file
-    // is reported elsewhere"), so a `mimetype` that cannot be read is no
-    // PKG-008 there.
-    let mimetype = ocf.read("mimetype");
-    ocf.claim_unreadable("mimetype");
-    if ocf.has("mimetype")
-        && let Some(b) = mimetype
-        && b != b"application/epub+zip"
-    {
-        report.push_rule(
-            PKG_007,
-            Severity::Error,
-            format!(
-                "'mimetype' must contain exactly 'application/epub+zip' (found {:?})",
-                String::from_utf8_lossy(&b)
-            ),
-            "ocf.mimetype.wrong_content",
-            vec![String::from_utf8_lossy(&b).into_owned()],
-        );
-    }
-
-    ocf
 }
 
 /// Parse `META-INF/container.xml` and return every OPF full-path

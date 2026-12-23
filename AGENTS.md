@@ -380,8 +380,10 @@ epubveri -i <PATH> [-i <PATH> ...] [OPTIONS]
 
 Positional paths are not accepted. The CLI and native `validate_path*` functions
 accept packaged files and unpacked book roots. Use `-i .` for epubcheck's
-`-mode exp .`. Directory reads skip `.git`, reject symlinks and special files,
-and check `mimetype` if present. ZIP and archive extension checks do not apply.
+`-mode exp .`. Directory reads follow only the packages and mappings declared by
+`META-INF/container.xml` and the packages' manifest items and metadata links.
+Symlinks and special files on those paths are rejected. Unrelated files are
+ignored. ZIP, `mimetype` and archive extension checks apply to packaged books.
 
 | Option | Meaning |
 |---|---|

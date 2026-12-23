@@ -434,3 +434,295 @@ Updated documentation and added regression tests.
 **Verification:** All 1,047 tests passed. CLI checks confirmed exit codes 0, 1, and 2 for valid, invalid, and unreadable inputs respectively.
 
 `rustfmt` was unavailable in the environment. `git diff --check` passed.
+
+> it should only check files that are actually reachable via META-INF/container.xml
+>
+>
+>
+> currently it fails on extra files which are symlinks with targets outside of the EPUB root dir (path traversal), but these extra files are source files which are not part of the final EPUB file, so they should not be checked
+>
+>
+>
+> example output:
+> ```
+> $ epubveri -i shawn-baker-die-fleischfresser-diaet-2021/
+> error: cannot read shawn-baker-die-fleischfresser-diaet-2021/: 'tessdata_best/deu.traineddata' is a symbolic link or special file
+> ```
+
+<details><summary>6 previous messages</summary>
+
+> I’ll trace how the validator discovers resources from `container.xml` and change directory validation so unrelated files and symlinks are left alone.
+>
+> <details><summary>Explored 3 files, 10 searches, ran a command</summary>
+>
+> <details><summary>Explored a file, 3 searches</summary>
+>
+> - Searched for `\.names\b|\.has\(` in `src`
+> - Searched for `ocf|container`
+> - Read `./src/lib.rs`
+> - Searched for `manifest|find_rootfiles` in `opf.rs`
+>
+> </details>
+>
+> - Ran `sed -n '7270,7345p;9550,9600p' src/opf.rs; sed -n '1840,1945p' src/ocf.rs; rg -n 'resolve_href|fn resolve|let resolved =|check_epub3_names' src/opf.rs|grep -E 'fn |^7|^8'|head -25; rg -n 'ocf.read|href' src/renditions.rs|head -24; rg 'fn (peek|parse)' src/lib.rs|head; rg 'follow|symlink_metadata' ~/.cargo/registry/src/*/cap-std-*/src/fs/dir.rs|head`
+>
+> <details><summary>Explored 5 files, 7 searches</summary>
+>
+> - Searched for `fn (declared_resources_of|container_link_targets_silently|rootfiles)` in `opf.rs`
+> - Searched for `check_epub3_names|find_rootfiles` in `lib.rs`
+> - Read `./src/opf.rs`
+> - Searched for `fn (check|open_directory)` in `ocf.rs`
+> - Read `./src/ocf.rs`
+> - Read `./src/opf.rs`
+> - Searched for `fn .*rootfile` in `opf.rs`
+> - Searched for `fn (is_external|strip_url_fragment)` in `opf.rs`
+> - Searched for `declared_resources_of\(|container_link_targets_silently\(` in `opf.rs`
+> - Read `./src/opf.rs`
+> - Read `./src/ocf.rs`
+> - Searched for `fn is_external` in `opf.rs`
+>
+> </details>
+>
+> </details>
+>
+> I found an existing helper that resolves manifest items and package metadata links for multiple renditions. I’ll reuse it to build the directory’s file list from the declared packages, without walking the source tree. Referenced symlinks will still be blocked.
+>
+> <details><summary>Explored a file, a search, ran 8 commands</summary>
+>
+> <details><summary>Explored a file, a search</summary>
+>
+> - Read `./src/opf.rs`
+> - Searched for `fn check_signatures` in `ocf.rs`
+>
+> </details>
+>
+> - Ran ``cat >/tmp/epreach.py <<'PY'
+> p='src/opf.rs'
+> s=open(p).read().replace('fn container_link_targets_silently(', 'pub(crate) fn container_link_targets_silently(').replace('fn declared_resources_of(', 'pub(crate) fn declared_resources_of(')
+> s=s.replace('out.insert(nfc(&resolve("", &href)));','out.insert(resolve("", &href));').replace('/// package\'s own directory and NFC-normalized. Reports nothing.',"/// package's own directory, preserving the spelling for filesystem lookup.").replace('.then(|| nfc(&resolve(&dir, &strip_url_fragment(href))))','.then(|| resolve(&dir, &strip_url_fragment(href)))')
+> for fn in ['declared_resources_of(ocf, &rf)','container_link_targets_silently(ocf)']:
+>  s=s.replace('declared.extend('+fn+');','declared.extend('+fn+'.iter().map(|p| nfc(p)));')
+> open(p,'w').write(s)
+> p='src/ocf.rs'
+> s=open(p).read().replace('Only open exact names collected by the walk, even on a','Only open exact names declared by the book, even on a')
+> a=s.index('    Some(finish_open(')
+> b=s.index('#[derive(Default)]\nstruct FilenameChecks',a)
+> c=s.index('fn finish_open(',b)
+> d=s.index('    // OPF-060: two distinct',c)
+> e=s.index('    // PKG-014: a directory entry',d)
+> f=s.index('    let mut ocf = Ocf {',e)
+> g=s.index('    // epubcheck\'s `OCFChecker.checkMimetypeFile`',f)
+> h=s.index('    ocf\n}',g)
+> init=s[f:g].replace('    let mut ocf = Ocf {','    Ocf {').replace('        names,','        names: Vec::new(),').replace('        epub3_names,','        epub3_names: Vec::new(),').replace('        mimetype_compressed,','        mimetype_compressed: false,').replace('        missing_local_headers,','        missing_local_headers: Vec::new(),').replace('    };','    }')
+> s=s[:a]+'''    checked.check_collisions(&names, report);
+> '''+s[e:f]+'''    let mut ocf = new_container(Source::Zip(archive));
+>     ocf.names = names;
+>     ocf.epub3_names = checked.epub3_names;
+>     ocf.mimetype_compressed = first_name == "mimetype" && !first_stored;
+>     ocf.missing_local_headers = missing_local_headers;
+>
+> '''+s[g:h]+'''    Some(ocf)
+> }
+>
+> fn new_container(source: Source) -> Ocf {
+> '''+init.rstrip()+'''
+> }
+>
+> /// Build the file list from declarations only. A source tree can contain
+> /// arbitrary build inputs, including links outside the publication.
+> #[cfg(not(target_arch = "wasm32"))]
+> pub(crate) fn open_directory(
+>     path: &std::path::Path,
+>     report: &mut Report,
+> ) -> std::io::Result<(Ocf, Vec<String>)> {
+>     let root = cap_std::fs::Dir::open_ambient_dir(path, cap_std::ambient_authority())?;
+>     let mut ocf = new_container(Source::Directory(root));
+>     ocf.include_files(["META-INF/container.xml".to_string()])?;
+>     let paths = find_rootfiles(&mut ocf, report);
+>     ocf.include_files(paths.iter().cloned())?;
+>
+>     let mut resources = crate::opf::container_link_targets_silently(&mut ocf);
+>     for path in &paths {
+>         resources.extend(crate::opf::declared_resources_of(&mut ocf, path));
+>     }
+>     ocf.include_files(resources)?;
+>
+>     let mut checked = FilenameChecks::default();
+>     for name in &ocf.names {
+>         checked.check(name, report);
+>     }
+>     checked.check_collisions(&ocf.names, report);
+>     ocf.epub3_names = checked.epub3_names;
+>     Ok((ocf, paths))
+> }
+>
+> #[cfg(not(target_arch = "wasm32"))]
+> impl Ocf {
+>     fn include_files(&mut self, files: impl IntoIterator<Item = String>) -> std::io::Result<()> {
+>         use std::io;
+>         let Source::Directory(root) = &self.source else {
+>             unreachable!()
+>         };
+>         let mut files: Vec<_> = files.into_iter().collect();
+>         files.sort();
+>         files.dedup();
+>         'file: for name in files {
+>             // URL decoding may have introduced separators or dot segments.
+>             // Never hand a parent, absolute path or platform prefix to the OS.
+>             if name.contains(['\\\\', '\\0'])
+>                 || name.split('/').any(|part| {
+>                     matches!(part, "" | "." | "..") || std::path::Path::new(part).file_name().is_none()
+>                 })
+>             {
+>                 continue;
+>             }
+>             let mut prefix = std::path::PathBuf::new();
+>             for part in name.split('/') {
+>                 prefix.push(part);
+>                 let meta = match root.symlink_metadata(&prefix) {
+>                     Ok(meta) => meta,
+>                     Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) => {
+>                         continue 'file;
+>                     }
+>                     Err(e) => return Err(e),
+>                 };
+>                 if !meta.is_file() && !meta.is_dir() {
+>                     return Err(io::Error::new(
+>                         io::ErrorKind::InvalidInput,
+>                         format!("'{}' is a symbolic link or special file", prefix.display()),
+>                     ));
+>                 }
+>                 if meta.is_file() {
+>                     if prefix == std::path::Path::new(&name) {
+>                         self.names.push(name.clone());
+>                     }
+>                     continue 'file;
+>                 }
+>             }
+>         }
+>         self.names.sort();
+>         self.names.dedup();
+>         Ok(())
+>     }
+> }
+>
+> '''+s[b:c].rstrip()[:-1]+'''
+>     fn check_collisions(&mut self, names: &[String], report: &mut Report) {
+> '''+''.join('    '+line if line.strip() else line for line in s[d:s.index('    {\n        let mut folded',d)].splitlines(True))+s[s.index('        let mut folded',d):e].replace('for name in &names','for name in names').replace('epub3_names.push','self.epub3_names.push') .rstrip()[:-1]+'''    }
+> }'''+s[h+len('    ocf\n}'):]
+> open(p,'w').write(s)
+> p='src/lib.rs'
+> s=open(p).read().replace('let container = match ocf::open','let mut container = match ocf::open')
+> a=s.index('    validate_container(container, options, report)')
+> b=s.index('    // `encryption.xml`',a)
+> s=s[:a]+'''    ocf::check_signatures(&mut container, &mut report);
+>     let opf_paths = ocf::find_rootfiles(&mut container, &mut report);
+>     validate_container(container, opf_paths, options, report)
+> }
+>
+> fn validate_container(
+>     mut container: ocf::Ocf,
+>     opf_paths: Vec<String>,
+>     options: &Options,
+>     mut report: Report,
+> ) -> Report {
+> '''+s[b:]
+> s=s.replace('let container = ocf::open_directory','let (container, paths) = ocf::open_directory').replace('return Ok(validate_container(container, options, report));','return Ok(validate_container(container, paths, options, report));')
+> a=s.index('        fs::create_dir(dir.join(".git"))')
+> b=s.index('        let packed',a)
+> s=s[:a]+'''        fs::write(dir.join("extra source.opf"), "ignored").unwrap();
+>         fs::write(dir.join("OEBPS/extra chapter.xhtml"), "<html>").unwrap();
+>         fs::write(dir.join("META-INF/signatures.xml"), "ignored").unwrap();
+>         fs::write(dir.join("mimetype"), "ignored").unwrap();
+>         #[cfg(unix)]
+>         {
+>             fs::create_dir(dir.join("tessdata_best")).unwrap();
+>             std::os::unix::fs::symlink("../../outside", dir.join("tessdata_best/deu.traineddata"))
+>                 .unwrap();
+>         }
+> '''+s[b:]
+> a=s.index('        fs::write(dir.join("mimetype"), "wrong")')
+> b=s.index('        fs::write(dir.join("OEBPS/ch1.xhtml")',a)
+> s=s[:a]+s[b:]
+> s=s.replace('            std::os::unix::fs::symlink("..", dir.join("outside")).unwrap();','''            fs::remove_file(dir.join("OEBPS/ch1.xhtml")).unwrap();
+>             let missing = crate::validate_path(&dir).unwrap();
+>             assert!(missing.messages.iter().any(|m| m.id == "RSC-001"));
+>             std::os::unix::fs::symlink("../../outside", dir.join("OEBPS/ch1.xhtml")).unwrap();''')
+> open(p,'w').write(s)
+> PY
+> python3 /tmp/epreach.py; sed -n '1795,1816p' src/ocf.rs; git diff --check``
+>
+> - Ran `sed -n '1615,1677p;1772,1794p' src/ocf.rs; git diff --stat; rg 'fn (is_file_url|is_remote_url)' src/opf.rs`
+>
+> - Ran `python3 - <<'PY'
+> p='src/ocf.rs'
+> s=open(p).read().replace('            canonical.insert(key);\n        }\n        }','            canonical.insert(key);\n        }\n    }').replace('matches!(part, "" | "." | "..") || std::path::Path::new(part).file_name().is_none()', 'std::path::Path::new(part).file_name() != Some(std::ffi::OsStr::new(part))').replace("            for part in name.split('/') {\n                prefix.push(part);","            let mut parts = name.split('/').peekable();\n            while let Some(part) = parts.next() {\n                prefix.push(part);").replace('                    Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) => {','                    Err(e) if e.kind() == io::ErrorKind::NotFound => {').replace('                    if prefix == std::path::Path::new(&name) {\n                        self.names.push(name.clone());','                    if parts.peek().is_none() {\n                        self.names.push(name);')
+> open(p,'w').write(s)
+> PY
+> cargo test --locked >/tmp/epreachlog 2>&1 && cargo build --locked >>/tmp/epreachlog 2>&1`
+>
+> - Ran `head /tmp/epreachlog; git diff src/opf.rs|head -85; rg 'unpacked|symlinks|mimetype.*present|build artifacts' docs/USAGE.md AGENTS.md README.md CHANGELOG.md|head -18; sed -n '1550,1618p' src/ocf.rs`
+>
+> - Ran `head /tmp/epreachlog; tail -4 /tmp/epreachlog; sed -n '14,30p' docs/USAGE.md; git status --short`
+>
+> - Ran ``ls -ld shawn*; tail -5 /tmp/epreachlog; rg 'error\[|FAILED' /tmp/epreachlog|head; python3 - <<'PY'
+> p='docs/USAGE.md'
+> s=open(p).read()
+> a=s.index('Paths in findings')
+> b=s.index('## Pick the easiest',a)
+> s=s[:a]+'''Paths in findings are relative to that root. Validation starts at
+> `META-INF/container.xml` and follows package documents, manifest items,
+> local metadata links and rendition mappings. Unrelated source files, build
+> artifacts and symlinks are ignored. A symbolic link or special file on a
+> declared path is an input error.
+>
+> Check the finished `.epub` too before distributing it. Only the packaged
+> book gets checks for `mimetype`, ZIP headers, entry order, compression,
+> archive extension and files left out of the manifest.
+>
+> '''+s[b:]
+> open(p,'w').write(s)
+> p='AGENTS.md'
+> s=open(p).read().replace('''Directory reads skip `.git`, reject symlinks and special files,
+> and check `mimetype` if present. ZIP and archive extension checks do not apply.''','''Directory reads follow only the packages and mappings declared by
+> `META-INF/container.xml` and the packages' manifest items and metadata links.
+> Symlinks and special files on those paths are rejected. Unrelated files are
+> ignored. ZIP, `mimetype` and archive extension checks apply to packaged books.''')
+> open(p,'w').write(s)
+> p='CHANGELOG.md'
+> s=open(p).read().replace('  Directories now receive a verdict. ZIP-specific checks apply only to packaged files.', '''  Validation follows declarations from `META-INF/container.xml`, ignoring
+>   unrelated source files and symlinks. ZIP checks apply only to packaged files.''')
+> open(p,'w').write(s)
+> PY``
+>
+> - Ran `tail /tmp/epreachlog; ps -C rustc -o etime,pcpu,rss|head; ls -l shawn*/META-INF/container.xml; git diff --check; git status --short`
+>
+> - Ran `tail -8 /tmp/epreachlog; ps -C cargo -o etime,pcpu,args|head; cat shawn*/META-INF/container.xml; df -h .`
+>
+> </details>
+>
+> I found the example book linked in the workspace. I’ll run the updated CLI against it and check the JSON report for any findings about `tessdata_best` or other undeclared files.
+>
+> <details><summary>Ran 4 commands</summary>
+>
+> - Ran `rg 'FAILED|unpacked_book|test result' /tmp/epreachlog; tail -2 /tmp/epreachlog; wc -c shawn*/OEBPS/content.opf; ls -l shawn*/tessdata_best/deu.traineddata; git diff --stat`
+> - Ran `cargo build --locked && target/debug/epubveri -i shawn-baker-die-fleischfresser-diaet-2021/ --format json >/tmp/epverified.json; echo status=$?; python3 - <<'PY'
+> import json,collections
+> s=open('/tmp/epverified.json').read()
+> r=json.loads(s)['inputs'][0]
+> print(r.keys(),r.get('error'),r.get('summary'), 'tessdata_best' in s)
+> print(collections.Counter(m.get('code') for m in r.get('items',[])))
+> PY`
+> - Ran `rg 'FAILED|unpacked_book|test result' /tmp/epreachlog; tail -4 /tmp/epreachlog; ls -l /tmp/epverified.json; sed -n '1630,1665p' src/ocf.rs`
+> - Ran `tail -8 /tmp/epreachlog; rg 'test result' /tmp/epreachlog; git diff --check`
+>
+> </details>
+</details>
+
+Fixed. Directory validation now starts at `META-INF/container.xml` and follows declared packages and resources without scanning the entire source tree.
+
+Unrelated files and symlinks are ignored. Symlinks on declared resource paths remain blocked.
+
+**Verified against your actual example book:** exit code 0, zero errors and zero warnings. The `tessdata_best/deu.traineddata` symlink is ignored.
+
+All 1,047 tests passed, including the updated regression test.
