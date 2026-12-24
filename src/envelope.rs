@@ -141,6 +141,11 @@ pub struct Input<S = Summary, D = Data> {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub summary: Option<S>,
     pub items: Vec<Item<D>>,
+    /// What the opt-in accessibility check found (`--accessibility`); absent
+    /// (no key) without it. Apart from `items` on purpose: nothing in here
+    /// counts in `summary` or moves `status`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub accessibility: Option<Accessibility>,
 }
 
 impl<S, D> Input<S, D> {
@@ -165,6 +170,7 @@ impl<S, D> Input<S, D> {
             output: Some(output),
             summary,
             items,
+            accessibility: None,
         }
     }
 }
@@ -183,6 +189,7 @@ impl Input<Summary, Data> {
             output: None,
             summary: Some(Summary::of(report, suppressed)),
             items: report.messages.iter().map(Item::finding_of).collect(),
+            accessibility: None,
         }
     }
 
@@ -202,6 +209,7 @@ impl Input<Summary, Data> {
             output: None,
             summary: None,
             items: Vec::new(),
+            accessibility: None,
         }
     }
 }
@@ -570,6 +578,130 @@ pub struct Data {
     pub xml_error: Option<&'static str>,
 }
 
+/// The `accessibility` object of an [`Input`]: the outcome of
+/// [`accessibility::check_bytes`](crate::accessibility::check_bytes).
+///
+/// It carries no verdict. An empty `findings` does not mean the book is
+/// accessible: `manual` lists what a person still has to check, and
+/// `not_checked` what could not be read.
+#[derive(Serialize)]
+pub struct Accessibility {
+    /// The standards the findings refer to.
+    pub standards: &'static [&'static str],
+    /// `false` when no package document could be read and nothing was
+    /// checked; `not_checked` then says why.
+    pub checked: bool,
+    pub findings: Vec<AccessibilityFinding>,
+    pub manual: Vec<ManualPoint>,
+    pub not_checked: Vec<NotChecked>,
+}
+
+/// One accessibility problem. The fields it shares with an [`Item`] have the
+/// same names; `level` stands where `severity` would, and is not one.
+#[derive(Serialize)]
+pub struct AccessibilityFinding {
+    /// `A11Y-nnn`.
+    pub code: &'static str,
+    pub rule: &'static str,
+    /// `must`, `should` (EPUB Accessibility), `A` (WCAG) or `vocabulary`.
+    pub level: &'static str,
+    pub clause: &'static str,
+    pub location: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub position: Option<Position>,
+    pub message: String,
+    pub data: Data,
+}
+
+/// A question for a person about this book, not a finding.
+#[derive(Serialize)]
+pub struct ManualPoint {
+    /// Stable; translate by it.
+    pub key: &'static str,
+    pub criterion: &'static str,
+    pub question: &'static str,
+    /// Absent for a question about the whole book.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub places: Vec<Place>,
+}
+
+#[derive(Serialize)]
+pub struct Place {
+    pub location: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub position: Option<Position>,
+}
+
+#[derive(Serialize)]
+pub struct NotChecked {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub location: Option<String>,
+    pub reason: String,
+}
+
+impl From<&crate::accessibility::Accessibility> for Accessibility {
+    fn from(a: &crate::accessibility::Accessibility) -> Self {
+        let position = |p: crate::report::Position| Position {
+            line: p.line,
+            column: p.column,
+        };
+        Accessibility {
+            standards: crate::accessibility::STANDARDS,
+            checked: a.checked,
+            findings: a
+                .findings
+                .iter()
+                .map(|f| AccessibilityFinding {
+                    code: f.id,
+                    rule: f.rule,
+                    level: f.level.as_str(),
+                    clause: f.clause,
+                    location: f.location.clone(),
+                    position: f.position.map(position),
+                    message: f.text.clone(),
+                    data: Data {
+                        params: f.params.clone(),
+                        element_path: f.element_path.as_ref().map(|p| p.path.clone()),
+                        namespaces: f
+                            .element_path
+                            .as_ref()
+                            .map(|p| p.namespaces.clone())
+                            .unwrap_or_default(),
+                        advisory_basis: None,
+                        violation_kind: None,
+                        xml_error: None,
+                    },
+                })
+                .collect(),
+            manual: a
+                .manual
+                .iter()
+                .map(|m| ManualPoint {
+                    key: m.key,
+                    criterion: m.criterion,
+                    question: m.question,
+                    places: m
+                        .places
+                        .iter()
+                        .map(|p| Place {
+                            location: p.location.clone(),
+                            position: p.position.map(position),
+                        })
+                        .collect(),
+                })
+                .collect(),
+            not_checked: a
+                .not_checked
+                .iter()
+                .map(|n| NotChecked {
+                    location: n.location.clone(),
+                    reason: n.reason.clone(),
+                })
+                .collect(),
+        }
+    }
+}
+
 fn is_false(b: &bool) -> bool {
     !*b
 }
@@ -602,6 +734,7 @@ mod tests {
                 suppressed: Vec::new(),
             }),
             items: vec![],
+            accessibility: None,
         };
         let v = serde_json::to_value(&input).unwrap();
         assert_eq!(key_set(&v), ["items", "path", "status", "summary"]);

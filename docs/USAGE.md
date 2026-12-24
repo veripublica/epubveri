@@ -290,6 +290,24 @@ changes the verdict**:
 `--advisory` findings never affect `VALID`/`INVALID` or the exit code, by
 permanent design.
 
+### What about accessibility?
+
+`--accessibility` adds a second list under the report: what the book lacks for
+accessibility, by EPUB Accessibility 1.1 and WCAG 2.1. The EPUB verdict does not
+change, whatever that list says.
+
+```
+epubveri -i book.epub --accessibility
+```
+
+It finds only what a program can be sure of: missing accessibility metadata, an
+image with no text alternative, a document with no title, text whose language is
+not stated. **An empty list does not mean the book is accessible.** Under it are
+the questions a person has to answer for this book, such as whether each `alt`
+says what its image is for.
+
+### Why does it disagree with epubcheck?
+
 **The verdict follows the specification, not epubcheck.** Almost always the two
 agree. Where they do not, epubveri does what the specification says, in both
 directions: it accepts what the specification allows even if epubcheck rejects

@@ -395,6 +395,7 @@ Positional paths are not accepted.
 | `--sort severity\|document` | Order of the human report only; `severity` is the default. Machine formats are always in document order. |
 | `-u`, `--usage` | Include usage-severity findings. Decides what every format contains, and the JSON `summary` describes the output. |
 | `--advisory` | Also emit `ADV-*`. They print with or without `-u`. |
+| `--accessibility` | Also report what the book lacks for accessibility, in a list of its own. Never changes the EPUB findings, the verdict or the exit code. Not with `--format ids`. |
 | `--explain <RULE>` | Say why a rule exists, with its clause and the usual repair. RULE is a message id or a `rule` key. Reads no book and takes no other option; an id with no explanation yet is exit 2. |
 | `-V`, `--version` | Print the version and exit 0. |
 | `-h`, `--help` | Print help and exit 0. |
@@ -456,6 +457,41 @@ NEXT-016 as PKG-007 and NEXT-018 as RSC-007, RSC-008, RSC-026 or RSC-030.
 
 `src/ids.rs` has what each one means.
 
+### Accessibility
+
+`--accessibility` answers another question than the EPUB check, so its results
+stay out of `items`, `summary` and `status`. With `--format json` each input
+that could be read has an `accessibility` object:
+
+| Field | Meaning |
+|---|---|
+| `standards` | The standards the findings refer to. |
+| `checked` | `false` when nothing could be checked. |
+| `findings` | `code`, `rule`, `level`, `clause`, `location`, `position`, `message`, `data`. |
+| `manual` | Questions for a person: `key` (stable, translate by it), `criterion`, `question`, and `places` when known. |
+| `not_checked` | Files that could not be read, each with a `reason`. |
+
+| Code | Fires when | Clause | `level` |
+|---|---|---|---|
+| A11Y-001, 002, 003 | `schema:accessMode`, `accessibilityFeature`, `accessibilityHazard` is missing | EPUB Accessibility 1.1 § 2.2 | `must` |
+| A11Y-004, 005 | `schema:accessibilitySummary`, `accessModeSufficient` is missing | § 2.2 | `should` |
+| A11Y-006 | a `dcterms:conformsTo` begins with "EPUB Accessibility" and does not match the pattern | § 3.5.2 | `must` |
+| A11Y-007 | there is such a claim and no `a11y:certifiedBy` | § 3.5.3.1 | `must` |
+| A11Y-008 | two values the schema.org vocabulary says must not be set together | vocabulary §§ 4.2, 5.2 | `vocabulary` |
+| A11Y-101 | an `img`, a linked `area` or an image button has no text alternative | WCAG 2.1, 1.1.1 (F65) | `A` |
+| A11Y-102 | an XHTML content document has no title, or an empty one | WCAG 2.1, 2.4.2 | `A` |
+| A11Y-103 | text whose language nothing states, once per document | WCAG 2.1, 3.1.1 | `A` |
+
+- **No finding does not mean accessible.** Most of WCAG needs a person. Do not
+  show an empty list as a pass.
+- **What is not certain is a question.** An image with no `alt` that CSS may
+  hide, or that only a `figcaption` describes, is in `manual` with its place.
+- Metadata counts in the form the book's version uses: `meta property` in
+  EPUB 3, `meta name` in EPUB 2. The message says when only the other form is
+  there.
+- EPUB Accessibility 1.2 is a draft and swaps the levels of A11Y-001 and
+  A11Y-005. Ace by DAISY already follows it, so the two tools differ there.
+
 ## Library
 
 Pin the minor version: before 1.0, breaking changes land as `0.x.0`, marked
@@ -467,6 +503,9 @@ Pin the minor version: before 1.0, breaking changes land as `0.x.0`, marked
   the same from a path and return `io::Result<Report>`.
 - `Options` has `profile`, `epub_version` and `advisory`. The default matches
   `validate_bytes`.
+- `accessibility::check_bytes` and `check_path` take the same `Options`, use
+  only `epub_version`, and return an `accessibility::Accessibility`, never a
+  `Report`.
 - `PROFILES` lists the profile names.
 - `Report` has `messages`, `is_valid()`, `errors()`, `fatals()`, `warnings()`,
   `infos()`, `usages()` and `render_human()`.
@@ -493,7 +532,8 @@ part of the same contract. Positions and wording are not.
 
 `epubveri-wasm/` holds the bindings and publishes `@veripublica/epubveri-wasm`.
 It adds no validation logic. `validate(bytes, profile?, advisory?, epubVersion?)`
-returns one envelope `inputs[i]` object, and `version()` returns the version.
+returns one envelope `inputs[i]` object, `check_accessibility(bytes, epubVersion?)`
+the `accessibility` object, and `version()` the version.
 Its `README.md` has the API.
 
 It differs from the CLI in two ways:

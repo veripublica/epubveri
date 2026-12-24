@@ -244,6 +244,16 @@ without the flag, under epubcheck's ids where it has one and under `SPEC-*`
 where it does not, so `NEXT-*` and `spec-ahead` are no longer emitted. A host
 that still lists them keeps working.
 
+**A note on `--accessibility`.** It adds one object to each input,
+`accessibility`, and moves nothing else: not `items`, `summary`, `status` or the
+exit code. Show it as a section of its own. Its findings have a `level` (`must`,
+`should`, `A`, `vocabulary`) and no `severity`, since none of them is an EPUB
+error. **Do not draw an empty `findings` as a green tick:** it says that the few
+things a program can prove were not found wrong. Show the count of findings with
+the `manual` questions beside it, and `not_checked` when it is not empty.
+Translate the questions by `key`. The fields and rules are in
+[AGENTS.md](../AGENTS.md#accessibility).
+
 **`SPEC-*` is not an advisory.** It is an ordinary finding for a rule a
 specification states with MUST or MUST NOT, which epubcheck does not check and
 has no id for. It arrives without any flag, at the severity the keyword gives

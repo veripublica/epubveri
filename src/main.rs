@@ -104,6 +104,16 @@ OPTIONS:
                                      bold.
                            Off by default; neither ever affects the verdict or
                            the exit code.
+        --accessibility    Also report what the book lacks for accessibility, in
+                           a list of its own after the report (with --format
+                           json, one \"accessibility\" object per input): the
+                           metadata EPUB Accessibility 1.1 asks for, three WCAG
+                           2.1 Level A faults a program can prove (no text
+                           alternative, no title, no language), and what a
+                           person still has to check. Never changes the EPUB
+                           findings, the verdict or the exit code, and finding
+                           nothing does not mean the book is accessible.
+                           Not with --format ids.
         --explain <RULE>   Say why a rule exists, which clause it comes from and
                            what usually repairs it, then exit 0. RULE is a
                            message id (RSC-007) or a rule key from --format
@@ -148,6 +158,7 @@ enum Cli {
         /// declares - epubcheck's `-v`. `None` means "as declared".
         epub_version: Option<String>,
         advisory: bool,
+        accessibility: bool,
         usage: bool,
         /// How the **human** report is ordered. Never reaches `json`/`ids`.
         sort: String,
@@ -179,6 +190,7 @@ fn parse(args: &[String]) -> Cli {
     let mut sort: Option<String> = None;
     let mut explain: Option<String> = None;
     let mut advisory = false;
+    let mut accessibility = false;
     let mut usage = false;
     let mut help = false;
     let mut version = false;
@@ -214,6 +226,7 @@ fn parse(args: &[String]) -> Cli {
                 "help" => help = true,
                 "version" => version = true,
                 "advisory" => advisory = true,
+                "accessibility" => accessibility = true,
                 "usage" => usage = true,
                 "input" | "format" | "profile" | "epub-version" | "sort" | "explain" => {
                     let value = match attached {
@@ -332,6 +345,12 @@ fn parse(args: &[String]) -> Cli {
         );
     }
 
+    // `ids` is one flat list, and these findings must never be read as EPUB
+    // ones; saying so beats printing nothing.
+    if accessibility && format.as_deref() == Some("ids") {
+        fail!("--accessibility needs --format human or json");
+    }
+
     let mut explanations = Vec::new();
     if let Some(rule) = &explain {
         explanations = epubveri::explain::explain(rule);
@@ -354,6 +373,7 @@ fn parse(args: &[String]) -> Cli {
             || epub_version.is_some()
             || sort.is_some()
             || advisory
+            || accessibility
             || usage
         {
             fail!("--explain stands alone; remove the other options");
@@ -383,6 +403,7 @@ fn parse(args: &[String]) -> Cli {
         profile,
         epub_version,
         advisory,
+        accessibility,
         usage,
         sort: sort.unwrap_or_else(|| "severity".to_string()),
     }
@@ -422,6 +443,7 @@ fn main() -> ExitCode {
             profile,
             epub_version,
             advisory,
+            accessibility,
             usage,
             sort,
         } => run(
@@ -430,6 +452,7 @@ fn main() -> ExitCode {
             profile,
             epub_version,
             advisory,
+            accessibility,
             usage,
             &sort,
         ),
@@ -447,12 +470,14 @@ fn has_pkg_018(report: &epubveri::report::Report) -> bool {
 
 /// Validate every input, report on each, and aggregate the exit code: `2` if
 /// any input could not be read, else `1` if any has errors/fatals, else `0`.
+#[allow(clippy::too_many_arguments)]
 fn run(
     inputs: &[String],
     format: &str,
     profile: Option<String>,
     epub_version: Option<String>,
     advisory: bool,
+    accessibility: bool,
     usage: bool,
     sort: &str,
 ) -> ExitCode {
@@ -550,6 +575,18 @@ fn run(
         })
         .collect();
 
+    // Asked apart from the reports above, whose verdict and exit code are
+    // already decided. An input that could not be read has said so there.
+    let accessibility: Vec<Option<epubveri::accessibility::Accessibility>> = results
+        .iter()
+        .map(|(path, r)| {
+            if !accessibility || r.is_err() {
+                return None;
+            }
+            epubveri::accessibility::check_path(Path::new(path), &options).ok()
+        })
+        .collect();
+
     if format == "json" {
         // **The gate, recorded** (FORMATS §1.4, conventions 0.5.0). `-u` off
         // means a format-level filter was in effect for `usage`, whether or not
@@ -569,21 +606,31 @@ fn run(
         let envelope = epubveri::envelope::Envelope::new(
             results
                 .into_iter()
-                .map(|(path, r)| match r {
-                    Ok(report) => {
-                        epubveri::envelope::Input::from_report(path.clone(), &report, suppressed)
-                    }
-                    Err(e) => epubveri::envelope::Input::from_error(path.clone(), e),
+                .zip(&accessibility)
+                .map(|((path, r), a11y)| {
+                    let mut input = match r {
+                        Ok(report) => epubveri::envelope::Input::from_report(
+                            path.clone(),
+                            &report,
+                            suppressed,
+                        ),
+                        Err(e) => epubveri::envelope::Input::from_error(path.clone(), e),
+                    };
+                    input.accessibility = a11y.as_ref().map(Into::into);
+                    input
                 })
                 .collect(),
         );
         println!("{}", serde_json::to_string_pretty(&envelope).unwrap());
     } else {
         let multi = results.len() > 1;
-        for (path, r) in &results {
+        for ((path, r), a11y) in results.iter().zip(&accessibility) {
             match r {
                 Ok(report) => print_report(report, path, format, multi, sort),
                 Err(e) => eprintln!("error: {e}"),
+            }
+            if let Some(a) = a11y {
+                println!("{}", a.render_human());
             }
         }
     }
@@ -709,6 +756,8 @@ mod tests {
             &["--explain", "RSC-007", "-i", "a.epub"],
             &["--explain", "RSC-007", "--format", "json"],
             &["--explain", "RSC-007", "--explain", "RSC-012"],
+            &["--explain", "RSC-007", "--accessibility"],
+            &["-i", "a.epub", "--accessibility", "--format", "ids"],
         ] {
             assert!(matches!(p(bad), Cli::Usage(_)), "{bad:?}");
         }

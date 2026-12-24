@@ -72,8 +72,18 @@ function validate(
   advisory?: boolean | null,
   epubVersion?: string | null,
 ): Report;
+function check_accessibility(bytes: Uint8Array, epubVersion?: string | null): Accessibility;
 function version(): string;
 ```
+
+### Accessibility
+
+`check_accessibility()` is the CLI's `--accessibility`: what the book lacks by EPUB
+Accessibility 1.1 and WCAG 2.1. It is a call of its own because none of it is an EPUB error;
+`validate()` never returns any of it. `findings` holds the problems (`code`, `rule`, `level`,
+`clause`, `location`, `position`, `message`, `data`), `manual` the questions a person still has
+to answer (translate them by `key`), and `not_checked` the files that could not be read. **An
+empty `findings` does not mean the book is accessible**, so do not show it as a pass.
 
 ### Profiles
 

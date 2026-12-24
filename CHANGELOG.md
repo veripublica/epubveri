@@ -12,6 +12,21 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 
 ### Added
 
+- **`--accessibility`: an opt-in accessibility check beside the EPUB check**
+  (see #159). It reports what a book lacks in a list of its own, after the
+  report, or as one `accessibility` object per input with `--format json`.
+  The EPUB findings, the verdict and the exit code are the same with it and
+  without it, and without it the output is the same as before. It checks the
+  metadata EPUB Accessibility 1.1 asks for (§§ 2.2, 3.5.2 and 3.5.3.1) and
+  values its vocabulary says must not be set together, and three WCAG 2.1
+  Level A faults: an image with no text alternative (1.1.1), a document with
+  no title (2.4.2), and text whose language nothing states (3.1.1). It then
+  lists what a person still has to check in this book. It never calls a book
+  accessible, and what it could not read it names. Ids are `A11Y-*`. In the
+  library it is `accessibility::check_bytes`, and in the npm package
+  `check_accessibility`. paskal reviewed the rules and tried them on 75 books.
+- **Breaking for code that builds `envelope::Input` as a struct literal:** it
+  has a new field, `accessibility`; `None` is the old behaviour.
 - **A new `xml_error` kind, `end_tag_unmatched`** (`XmlErrorKind::EndTagUnmatched`):
   an end tag that names no open element, as in `<p>a</i></p>`. It was
   `end_tag_mismatch`, which now means that the end tag names an open ancestor,

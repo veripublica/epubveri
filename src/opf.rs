@@ -2992,6 +2992,12 @@ impl PrefixContext {
 }
 
 const DC_ELEMENTS_NS: &str = "http://purl.org/dc/elements/1.1/";
+/// The mappings of a package's `prefix` attribute, faults left to
+/// [`check_prefix_declaration`].
+pub(crate) fn prefix_mappings(value: &str) -> Vec<(String, String)> {
+    parse_prefix_value(value).0
+}
+
 /// One way a `prefix` attribute value can be malformed, and the message ID
 /// epubcheck picks for it.
 #[derive(Debug, PartialEq)]

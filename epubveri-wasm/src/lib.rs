@@ -260,6 +260,148 @@ fn report(
     }
 }
 
+/// What [`check_accessibility`] found: the CLI's `accessibility` object.
+///
+/// It carries no verdict. An empty `findings` does not mean the book is
+/// accessible: `manual` lists what a person still has to check.
+#[derive(Serialize, Tsify)]
+pub struct Accessibility {
+    /// The standards the findings refer to.
+    pub standards: Vec<String>,
+    /// `false` when nothing could be checked; `not_checked` then says why.
+    pub checked: bool,
+    pub findings: Vec<AccessibilityFinding>,
+    pub manual: Vec<ManualPoint>,
+    pub not_checked: Vec<NotChecked>,
+}
+
+/// One accessibility problem. Not an EPUB error, whatever its `level`.
+#[derive(Serialize, Tsify)]
+pub struct AccessibilityFinding {
+    /// `A11Y-nnn`.
+    pub code: String,
+    pub rule: String,
+    /// `"must" | "should" | "A" | "vocabulary"`.
+    pub level: String,
+    /// The standard and the clause or criterion.
+    pub clause: String,
+    pub location: String,
+    pub position: Option<Position>,
+    pub message: String,
+    pub data: Data,
+}
+
+/// A question for a person about this book, not a finding.
+#[derive(Serialize, Tsify)]
+pub struct ManualPoint {
+    /// Stable; translate by it.
+    pub key: String,
+    pub criterion: String,
+    pub question: String,
+    /// The exact places, when known; empty for the whole book.
+    pub places: Vec<Place>,
+}
+
+/// A place a [`ManualPoint`] is about.
+#[derive(Serialize, Tsify)]
+pub struct Place {
+    pub location: String,
+    pub position: Option<Position>,
+}
+
+/// A file that could not be looked into.
+#[derive(Serialize, Tsify)]
+pub struct NotChecked {
+    pub location: Option<String>,
+    pub reason: String,
+}
+
+/// Check what a book lacks for accessibility: the CLI's `--accessibility`.
+///
+/// A call of its own, apart from [`validate`], because it answers another
+/// question: nothing here is an EPUB error or changes a book's `status`.
+/// `epub_version` is read as in [`validate`].
+#[wasm_bindgen]
+pub fn check_accessibility(
+    bytes: &[u8],
+    epub_version: Option<String>,
+) -> Result<Ts<Accessibility>, JsError> {
+    Ok(Ts::from_rust(&accessibility(bytes, epub_version))?)
+}
+
+fn accessibility(bytes: &[u8], epub_version: Option<String>) -> Accessibility {
+    let position = |p: epubveri::report::Position| Position {
+        line: p.line,
+        column: p.column,
+    };
+    let a = epubveri::accessibility::check_bytes(
+        bytes.to_vec(),
+        &epubveri::Options {
+            epub_version,
+            ..Default::default()
+        },
+    );
+    Accessibility {
+        standards: epubveri::accessibility::STANDARDS
+            .iter()
+            .map(|s| s.to_string())
+            .collect(),
+        checked: a.checked,
+        findings: a
+            .findings
+            .into_iter()
+            .map(|f| {
+                let (element_path, namespaces) = match f.element_path {
+                    Some(p) => (Some(p.path), p.namespaces),
+                    None => (None, BTreeMap::new()),
+                };
+                AccessibilityFinding {
+                    code: f.id.to_string(),
+                    rule: f.rule.to_string(),
+                    level: f.level.as_str().to_string(),
+                    clause: f.clause.to_string(),
+                    location: f.location,
+                    position: f.position.map(position),
+                    message: f.text,
+                    data: Data {
+                        params: f.params,
+                        element_path,
+                        namespaces,
+                        advisory_basis: None,
+                        violation_kind: None,
+                        xml_error: None,
+                    },
+                }
+            })
+            .collect(),
+        manual: a
+            .manual
+            .into_iter()
+            .map(|m| ManualPoint {
+                key: m.key.to_string(),
+                criterion: m.criterion.to_string(),
+                question: m.question.to_string(),
+                places: m
+                    .places
+                    .into_iter()
+                    .map(|p| Place {
+                        location: p.location,
+                        position: p.position.map(position),
+                    })
+                    .collect(),
+            })
+            .collect(),
+        not_checked: a
+            .not_checked
+            .into_iter()
+            .map(|n| NotChecked {
+                location: n.location,
+                reason: n.reason,
+            })
+            .collect(),
+    }
+}
+
 /// The validator version — [`epubveri::VERSION`], the one string the CLI's
 /// `-V` and the demo footer also print, with git build metadata
 /// (`+<short-hash>[.dirty]`) when built from a checkout.
@@ -378,6 +520,17 @@ mod tests {
             data.violation_kind.as_deref(),
             Some("attribute_not_allowed")
         );
+    }
+
+    /// The accessibility findings come from a call of their own and stay out
+    /// of the report.
+    #[test]
+    fn accessibility_is_apart_from_the_report() {
+        let a = accessibility(&book(), None);
+        assert!(a.checked);
+        assert!(a.findings.iter().any(|f| f.code == "A11Y-001"));
+        let report = report(&book(), None, Some(true), None);
+        assert!(report.items.iter().all(|i| !i.code.starts_with("A11Y")));
     }
 
     /// `advisory_basis` is the one `data` field that needs the flag on, so it

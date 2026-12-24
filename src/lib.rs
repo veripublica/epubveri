@@ -20,6 +20,7 @@
 /// tarball) falls back silently to the plain SemVer, set by `build.rs`.
 pub const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), env!("EPUBVERI_BUILD"));
 
+pub mod accessibility;
 pub(crate) mod aria_roles;
 pub(crate) mod attr_values;
 pub(crate) mod attrs;
