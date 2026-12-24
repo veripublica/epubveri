@@ -494,6 +494,12 @@ fn check_metadata(
         ));
     }
 
+    facts.says_mathml |= own.iter().any(|m| {
+        m.property == "schema:accessibilityFeature"
+            && !m.refines
+            && matches!(m.value.as_str(), "MathML" | "MathML-chemistry")
+    });
+
     let mut claimed = false;
     for m in own.iter().filter(|m| m.property == "dcterms:conformsTo") {
         if !begins_with_epub_accessibility(&m.value) {
@@ -668,6 +674,9 @@ fn version(v: &str) -> Option<(u32, u32)> {
 #[derive(Default)]
 struct Facts {
     metadata: bool,
+    /// The metadata says there is MathML, and a content document has some.
+    says_mathml: bool,
+    mathml: bool,
     alt_text: bool,
     alt_empty: bool,
     unclear_images: Vec<Place>,
@@ -775,6 +784,13 @@ impl Facts {
                 "EPUB Accessibility 1.1 § 2.2",
                 "Is what the accessibility metadata says true of this book?",
             ),
+            whole(
+                self.says_mathml && !self.mathml,
+                "mathml_claimed",
+                "EPUB Accessibility 1.1 § 2.2",
+                "The metadata says that formulas are in MathML, and no content document has a \
+                 math element. Is there MathML in the book?",
+            ),
         ]
         .into_iter()
         .filter_map(|(applies, point)| applies.then_some(point))
@@ -876,6 +892,10 @@ fn check_document(
             && n.attr_no_ns("content")
                 .is_some_and(|v| !v.trim().is_empty() && !v.contains(','))
     });
+    let ids: HashSet<&str> = doc
+        .descendants()
+        .filter_map(|n| n.attr_no_ns("id"))
+        .collect();
     let mut unstated: Option<roxmltree::Node> = None;
     let mut missing: Vec<roxmltree::Node> = Vec::new();
     let mut in_body = false;
@@ -924,6 +944,7 @@ fn check_document(
             .is_some_and(|v| v.trim() == "true");
         s.unsure |= n.has_attr_no_ns("hidden");
         s.math |= n.tag_name().namespace() == Some(MATHML_NS);
+        facts.mathml |= s.math;
         let named = |a| n.attr_no_ns(a).is_some_and(|v| !is_xml_blank(v));
         if is_html(&n, "label") {
             s.label = Some(n.id());
@@ -966,12 +987,24 @@ fn check_document(
             }
             if !s.absent && needs_alternative(&n) {
                 facts.images = true;
+                // An `alt` is read aloud, so it is text with a language too.
+                if in_body
+                    && !s.unsure
+                    && !s.language
+                    && !pragma
+                    && unstated.is_none()
+                    && n.attr_no_ns("alt").is_some_and(has_letters)
+                {
+                    unstated = Some(n);
+                }
                 match n.attr_no_ns("alt") {
                     Some(alt) if is_xml_blank(alt) => facts.alt_empty = true,
                     Some(_) => facts.alt_text = true,
-                    None if ["aria-label", "aria-labelledby", "title"]
-                        .iter()
-                        .any(|a| n.has_attr_no_ns(a)) =>
+                    // An `aria-labelledby` has to name an element (F65).
+                    None if n.has_attr_no_ns("aria-label")
+                        || n.has_attr_no_ns("title")
+                        || n.attr_no_ns("aria-labelledby")
+                            .is_some_and(|v| v.split_whitespace().any(|id| ids.contains(id))) =>
                     {
                         facts.alt_text = true
                     }
@@ -992,10 +1025,16 @@ fn check_document(
             "a11y.document.language_missing",
             Level::A,
             "WCAG 2.1, 3.1.1",
-            "nothing states the language of this text: no lang or xml:lang on its element or \
-             around it (the package's dc:language has no effect on content documents). \
-             Reported once per document"
-                .to_string(),
+            format!(
+                "nothing states the language of this {}: no lang or xml:lang on its element or \
+                 around it (the package's dc:language has no effect on content documents). \
+                 Reported once per document",
+                if n.has_attr_no_ns("alt") {
+                    "alt text"
+                } else {
+                    "text"
+                }
+            ),
             vec![],
         ));
     }
@@ -1066,8 +1105,8 @@ fn check_document(
             Level::A,
             "WCAG 2.1, 1.1.1",
             format!(
-                "this {name} has no text alternative: no alt, aria-label, aria-labelledby or \
-                 title. An image that is only decoration takes alt=\"\""
+                "this {name} has no text alternative: no alt, aria-label or title, and no \
+                 aria-labelledby that names an element. An image that is only decoration takes alt=\"\""
             ),
             vec![name.to_string()],
         ));
@@ -1483,7 +1522,7 @@ mod tests {
             r#"<img src="a" alt=""/>"#,
             r#"<img src="a" title="A"/>"#,
             r#"<img src="a" aria-label="A"/>"#,
-            r#"<img src="a" aria-labelledby="q"/>"#,
+            r#"<img src="a" aria-labelledby="nope q"/><p id="q">A</p>"#,
             r#"<img src="a" role="presentation"/>"#,
             r#"<img src="a" aria-hidden="true"/>"#,
             r#"<p aria-hidden="true"><img src="a"/></p>"#,
@@ -1498,6 +1537,8 @@ mod tests {
             r#"<p><img src="a"/></p>"#,
             r#"<img src="a" role="none" tabindex="0"/>"#,
             r#"<img src="a" aria-hidden="false"/>"#,
+            r#"<img src="a" aria-labelledby="nope"/>"#,
+            r#"<img src="a" aria-labelledby=""/>"#,
             r#"<map name="m"><area href="b"/></map>"#,
             r#"<input type="IMAGE" src="a"/>"#,
             r#"<label for="go"> </label><input id="go" type="image" src="a"/>"#,
@@ -1570,13 +1611,15 @@ mod tests {
         assert_eq!(doc(EN, "", svg), ["A11Y-102"]);
 
         assert_eq!(doc("", T, "<p>x</p><p>y</p>"), ["A11Y-103"]);
+        assert_eq!(doc("", T, "<img src=\"a\" alt=\"Cover\"/>"), ["A11Y-103"]);
         assert_eq!(doc(" xml:lang=\"\"", T, "<p>x</p>"), ["A11Y-103"]);
         assert_eq!(doc("", T, "<p lang=\"en\">x</p><p>y</p>"), ["A11Y-103"]);
         for fine in [
             "<p lang=\"en\">x</p>",
             "<div xml:lang=\"en\"><p>x</p></div>",
             "<p>12 * 3</p>",
-            "<p><img src=\"a\" alt=\"A\"/></p>",
+            "<p><img src=\"a\" alt=\"\"/></p>",
+            "<p lang=\"en\"><img src=\"a\" alt=\"A cat\"/></p>",
             "<script>var x;</script>",
             "<p aria-hidden=\"true\">x</p>",
             "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><mi>x</mi></math>",
@@ -1613,6 +1656,18 @@ mod tests {
         assert!(keys("<video src=\"v\"/>").contains(&"audio_video"));
         assert!(keys("<p><a href=\"b\">x</a></p>").contains(&"link_purpose"));
         assert!(keys("<p style=\"color:red\">x</p>").contains(&"color"));
+        let math = format!("{FULL}<meta property=\"schema:accessibilityFeature\">MathML</meta>");
+        let asked = |meta: &str, b: &str| {
+            let a = check(&package("3.0", "", meta), &page(b), "");
+            assert!(a.findings.is_empty());
+            a.manual.iter().any(|m| m.key == "mathml_claimed")
+        };
+        assert!(asked(&math, "<p>\\(x^2\\)</p>"));
+        assert!(!asked(FULL, "<p>x</p>"));
+        assert!(!asked(
+            &math,
+            "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><mi>x</mi></math>"
+        ));
     }
 
     /// The output must not promise what no program can know.
