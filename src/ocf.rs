@@ -78,15 +78,17 @@ impl XmlError {
                 E::UnknownNamespace(prefix, _) => {
                     (XmlErrorKind::UnknownPrefix, vec![prefix.clone()])
                 }
-                E::UnexpectedCloseTag(expected, found, _) => {
+                E::UnexpectedCloseTag(expected, found, pos) => {
                     let local = expected.rsplit(':').next().unwrap_or(expected);
                     if xhtml && VOID_ELEMENTS.contains(&local) {
                         (XmlErrorKind::VoidElementUnclosed, vec![expected.clone()])
                     } else {
-                        (
-                            XmlErrorKind::EndTagMismatch,
-                            vec![expected.clone(), found.clone()],
-                        )
+                        let kind = if closes_nothing_open(text, expected, found, *pos) {
+                            XmlErrorKind::EndTagUnmatched
+                        } else {
+                            XmlErrorKind::EndTagMismatch
+                        };
+                        (kind, vec![expected.clone(), found.clone()])
                     }
                 }
                 E::InvalidComment(_) => (XmlErrorKind::InvalidComment, none()),
@@ -183,6 +185,28 @@ fn name_at(text: &str, pos: roxmltree::TextPos) -> Option<&str> {
         .find(|c: char| c.is_whitespace() || matches!(c, '=' | '>' | '/' | '"' | '\''))
         .unwrap_or(rest.len());
     (end > 0).then(|| &rest[..end])
+}
+
+/// Whether the end tag `</found>` at `pos`, met while `expected` was open,
+/// names no open element at all, rather than an ancestor of `expected`.
+///
+/// `true` only when the text settles it. The open elements come from our own
+/// scan, so it has to agree with the parser on both things the parser said:
+/// that this end tag stands at `pos` and that `expected` is innermost. Where
+/// it does not (an entity brought the markup), the answer is `false`.
+fn closes_nothing_open(text: &str, expected: &str, found: &str, pos: roxmltree::TextPos) -> bool {
+    let Some((_, rest)) = line_split_at(text, pos) else {
+        return false;
+    };
+    if !rest
+        .strip_prefix("</")
+        .is_some_and(|r| r.starts_with(found))
+    {
+        return false;
+    }
+    let at = rest.as_ptr() as usize - text.as_ptr() as usize;
+    xmlguard::open_elements_at(text, at)
+        .is_some_and(|open| open.last() == Some(&expected) && !open.contains(&found))
 }
 
 /// Whether a `roxmltree` parse error is an entity-reference problem — an
@@ -3038,7 +3062,7 @@ mod xml_error_kind_tests {
 
         assert_eq!(
             kind(&xhtml("<div>a</p></div>"), true),
-            (K::EndTagMismatch, names(&["div", "p"]))
+            (K::EndTagUnmatched, names(&["div", "p"]))
         );
         assert_eq!(
             kind(&xhtml("<p><i><b>X</i></b></p>"), true),
@@ -3051,6 +3075,62 @@ mod xml_error_kind_tests {
         let opf = "<package xmlns=\"http://www.idpf.org/2007/opf\">\
                    <ns0:metadata/></package>";
         assert_eq!(kind(opf, false), (K::UnknownPrefix, names(&["ns0"])));
+    }
+
+    /// `EndTagUnmatched` is claimed only where the text proves it: an end tag
+    /// that names an open ancestor, at any distance, is `EndTagMismatch`, and
+    /// so is one whose open elements an entity may have changed.
+    #[test]
+    fn an_end_tag_that_names_no_open_element_is_its_own_kind() {
+        let unmatched = |body: &str, e: &str, f: &str| {
+            assert_eq!(
+                kind(&xhtml(body), true),
+                (K::EndTagUnmatched, names(&[e, f])),
+                "{body}"
+            );
+        };
+        let mismatch = |body: &str, e: &str, f: &str| {
+            assert_eq!(
+                kind(&xhtml(body), true),
+                (K::EndTagMismatch, names(&[e, f])),
+                "{body}"
+            );
+        };
+        unmatched("<div class=\"empty\"/><p>a</p></div>", "body", "div");
+        unmatched("<p>a</p></p>", "body", "p");
+        unmatched("<p>\u{fc}\u{1f600}</P></p>", "p", "P");
+        unmatched("<p>a</i\n></p>", "p", "i");
+        // Markup that is not markup opens nothing.
+        unmatched("<!-- <i> --><p>a</i></p>", "p", "i");
+        unmatched("<p><![CDATA[<i>]]></i></p>", "p", "i");
+        unmatched("<p><?x <i>?></i></p>", "p", "i");
+        unmatched("<p title=\"a>\">b</i></p>", "p", "i");
+        // The prefix is part of the name.
+        unmatched(
+            "<x:i xmlns:x=\"http://www.w3.org/1999/xhtml\"><p>a</i></p></x:i>",
+            "p",
+            "i",
+        );
+
+        mismatch("<p><i><b>X</i></b></p>", "b", "i");
+        mismatch("<div\n class=\"a\"><p>a</div>", "p", "div");
+        mismatch("<p>a", "p", "body");
+
+        let dtd = |value: &str, body: &str| {
+            format!("<!DOCTYPE r [<!ENTITY e \"{value}\">]><r>{body}</r>")
+        };
+        assert_eq!(kind(&dtd("t", "&e;</b>"), false).0, K::EndTagUnmatched);
+        for value in ["<b/>", "&#60;b/>"] {
+            assert_eq!(
+                kind(&dtd(value, "&e;</b>"), false).0,
+                K::EndTagMismatch,
+                "{value}"
+            );
+        }
+        assert_eq!(
+            kind(&dtd("<a></b></a>", "<b>&e;</b>"), false).0,
+            K::EndTagMismatch
+        );
     }
 
     /// epubsana's first ask: an unclosed void element is its own kind in
@@ -3121,7 +3201,7 @@ mod xml_error_kind_tests {
         seen.sort_unstable();
         seen.dedup();
         assert_eq!(seen.len(), n);
-        assert_eq!(n, 12);
+        assert_eq!(n, 13);
     }
 }
 

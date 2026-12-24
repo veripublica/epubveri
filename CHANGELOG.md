@@ -10,6 +10,15 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 
 ## [Unreleased]
 
+### Added
+
+- **A new `xml_error` kind, `end_tag_unmatched`** (`XmlErrorKind::EndTagUnmatched`):
+  an end tag that names no open element, as in `<p>a</i></p>`. It was
+  `end_tag_mismatch`, which now means that the end tag names an open ancestor,
+  or that an entity's markup keeps us from telling. `params` is
+  `[expected, found]` for both. No finding, message or position changes. Code
+  that matches `XmlErrorKind` without a wildcard needs a new arm.
+
 ### Fixed
 
 - **EPUB 3: a `refines` that references nothing, or is not path-relative, is

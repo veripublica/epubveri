@@ -388,8 +388,15 @@ pub enum XmlErrorKind {
     /// in scope binds.
     UnknownPrefix,
     /// An end tag whose name is not that of the element still open (XML 1.0
-    /// "Element Type Match").
+    /// "Element Type Match"). It names an open ancestor, except where an
+    /// entity's markup keeps the open elements from being read off the text;
+    /// then nothing is claimed about what it names.
     EndTagMismatch,
+    /// An end tag that names no element open at that point, ancestors
+    /// included: `<p>a</i></p>`, or the last tag of `<div/>a</div>`. A
+    /// statement about the XML only: an HTML parser reads `<div/>` as a start
+    /// tag, and that `</div>` as its end.
+    EndTagUnmatched,
     /// In an XHTML document, an HTML void element (`hr`, `br`, `img`, …)
     /// written as a start tag with no end tag, met by its parent's end tag.
     /// XHTML requires `<hr/>`: the one repair. Never given outside XHTML, where
@@ -426,6 +433,7 @@ impl XmlErrorKind {
         XmlErrorKind::DuplicateAttribute,
         XmlErrorKind::UnknownPrefix,
         XmlErrorKind::EndTagMismatch,
+        XmlErrorKind::EndTagUnmatched,
         XmlErrorKind::VoidElementUnclosed,
         XmlErrorKind::InvalidComment,
         XmlErrorKind::EntityReference,
@@ -444,6 +452,7 @@ impl XmlErrorKind {
             XmlErrorKind::DuplicateAttribute => "duplicate_attribute",
             XmlErrorKind::UnknownPrefix => "unknown_prefix",
             XmlErrorKind::EndTagMismatch => "end_tag_mismatch",
+            XmlErrorKind::EndTagUnmatched => "end_tag_unmatched",
             XmlErrorKind::VoidElementUnclosed => "void_element_unclosed",
             XmlErrorKind::InvalidComment => "invalid_comment",
             XmlErrorKind::EntityReference => "entity_reference",
@@ -572,7 +581,8 @@ pub struct Message {
     ///   `xmlns:a`, `xmlns`). **`position` points at the second occurrence**,
     ///   the one the parser refused; the first stands earlier in the same tag.
     /// - [`UnknownPrefix`](XmlErrorKind::UnknownPrefix): `[prefix]`.
-    /// - [`EndTagMismatch`](XmlErrorKind::EndTagMismatch): `[expected, found]`,
+    /// - [`EndTagMismatch`](XmlErrorKind::EndTagMismatch) and
+    ///   [`EndTagUnmatched`](XmlErrorKind::EndTagUnmatched): `[expected, found]`,
     ///   the qualified name of the element still open and of the end tag that
     ///   arrived instead. `position` points at that end tag.
     /// - [`VoidElementUnclosed`](XmlErrorKind::VoidElementUnclosed): `[name]`,

@@ -427,7 +427,7 @@ Each item has `type`, `code`, `severity`, `message`, and when known `rule`,
 | `params` | The values interpolated into `message`, unabbreviated. |
 | `element_path`, `namespaces` | An XPath-style path to the node, and its prefix bindings. |
 | `violation_kind` | On schema violations, one of six kinds (`report::ViolationKind`). |
-| `xml_error` | On every `*.malformed_xml` finding, which way the document is not well-formed XML (`report::XmlErrorKind`, twelve kinds). |
+| `xml_error` | On every `*.malformed_xml` finding, which way the document is not well-formed XML (`report::XmlErrorKind`, thirteen kinds). |
 | `advisory_basis` | On advisories, `spec-silent`. (`spec-ahead` is no longer emitted.) |
 
 Severities are `fatal`, `error`, `warning`, `info` and `usage`. Only `fatal` and

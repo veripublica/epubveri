@@ -411,6 +411,126 @@ impl<'a> Prolog<'a> {
     }
 }
 
+/// What the scan stops at in a document's body: everything else is text, or
+/// a region where `<` is not markup.
+enum Item<'a> {
+    /// A `&name;` reference, declared or not.
+    Entity(&'a str),
+    /// A start, end or empty-element tag.
+    Tag {
+        /// Offset of its `<`.
+        start: usize,
+        closing: bool,
+        self_closing: bool,
+        attrs: usize,
+    },
+}
+
+/// The next [`Item`] of `s` at or after `*i`, leaving `*i` just past it.
+///
+/// The one body lexer in this module, shared by the guard and
+/// [`open_elements_at`], because two readers of the same bytes drift apart.
+/// Comments, CDATA sections, processing instructions and quoted attribute
+/// values are skipped by their own terminators and nothing else, because
+/// those are the only regions where `<` is not markup. Any other `<` that
+/// could open a tag, even one the parser would reject, is returned.
+fn next_item<'a>(s: &'a str, i: &mut usize) -> Option<Item<'a>> {
+    let b = s.as_bytes();
+    while *i < b.len() {
+        if b[*i] == b'&' {
+            if let Some((name, next)) = entity_ref_at(s, *i) {
+                *i = next;
+                return Some(Item::Entity(name));
+            }
+            *i += 1;
+            continue;
+        }
+        if b[*i] != b'<' {
+            *i += 1;
+            continue;
+        }
+        let rest = &b[*i..];
+        if rest.starts_with(b"<!--") {
+            *i += region_len(rest, 4, b"-->");
+            continue;
+        }
+        if rest.starts_with(b"<![CDATA[") {
+            *i += region_len(rest, 9, b"]]>");
+            continue;
+        }
+        // Only `?>` ends a processing instruction: quotes and brackets
+        // inside one mean nothing. Reading them as quotes let 0.17.1 skip
+        // the rest of a document after `<?x don't?>`.
+        if rest.starts_with(b"<?") {
+            *i += region_len(rest, 2, b"?>");
+            continue;
+        }
+        let &c = rest.get(1)?;
+        let closing = c == b'/';
+        // A name may start with any non-ASCII letter, so a byte past
+        // ASCII opens a tag; `<` before anything else is stray text,
+        // which the parser rejects before it can nest further.
+        if !closing && !(c.is_ascii_alphabetic() || c == b'_' || c == b':' || c >= 0x80) {
+            *i += 1;
+            continue;
+        }
+        let start = *i;
+        let (len, self_closing, attrs) = tag_len(rest);
+        *i += len;
+        return Some(Item::Tag {
+            start,
+            closing,
+            self_closing,
+            attrs,
+        });
+    }
+    None
+}
+
+/// The qualified names, as written and outermost first, of the elements open
+/// at byte `at` of `text`, a document the parser read without fault up to
+/// there. `None` when the text alone cannot say: `at` is not in the body, or
+/// a declared entity referenced before it may bring markup of its own (`<`,
+/// or a further reference that expands to it).
+///
+/// Call it only on text [`check`] accepts, which bounds the stack.
+pub(crate) fn open_elements_at(text: &str, at: usize) -> Option<Vec<&str>> {
+    let prolog = Prolog::read(text);
+    let body = text.get(prolog.body..)?;
+    let at = at.checked_sub(prolog.body)?;
+    let mut open = Vec::new();
+    let mut i = 0usize;
+    while let Some(item) = next_item(body, &mut i) {
+        match item {
+            // An item that ends past `at` is the one there, or lies beyond it.
+            _ if i > at => break,
+            Item::Entity(name) => {
+                if prolog
+                    .entities
+                    .get(name)
+                    .is_some_and(|v| v.contains(['<', '&']))
+                {
+                    return None;
+                }
+            }
+            Item::Tag { closing: true, .. } => {
+                open.pop();
+            }
+            Item::Tag {
+                self_closing: true, ..
+            } => {}
+            Item::Tag { start, .. } => {
+                let name = &body[start + 1..i];
+                let end = name
+                    .find(|c: char| c.is_ascii_whitespace() || matches!(c, '/' | '>'))
+                    .unwrap_or(name.len());
+                open.push(&name[..end]);
+            }
+        }
+    }
+    Some(open)
+}
+
 /// How deep [`Entities`] follows entities that reference entities. It stops
 /// a long chain of declarations from turning this guard into a stack
 /// overflow of its own. Past it the count **fails closed**: a chain this deep
@@ -449,19 +569,15 @@ impl<'a> Entities<'a> {
     /// it references bring with them; it stops early once past `limit`.
     ///
     /// A raw-byte scan rather than a parse, since the point is to run
-    /// *before* roxmltree's recursive tokenizer touches the text. Comments,
-    /// CDATA sections, processing instructions and quoted attribute values
-    /// are skipped by their own terminators and nothing else, because those
-    /// are the only regions where `<` is not markup. Any other `<`, even one
-    /// the parser would reject, is counted.
+    /// *before* roxmltree touches the text; [`next_item`] says what counts as
+    /// a tag.
     fn deepest(&mut self, s: &'a str, limit: usize, nesting: usize) -> usize {
-        let b = s.as_bytes();
         let (mut i, mut depth, mut max) = (0usize, 0usize, 0usize);
-        while i < b.len() {
-            if b[i] == b'&' {
+        while let Some(item) = next_item(s, &mut i) {
+            match item {
                 // An entity's replacement text is parsed in place, so the
                 // elements it holds nest under the current one.
-                if let Some((name, next)) = entity_ref_at(s, i) {
+                Item::Entity(name) => {
                     if self.decls.contains_key(name) {
                         let (inner, count) = self.depth_of(name, limit, nesting + 1);
                         max = max.max(depth.saturating_add(inner));
@@ -473,62 +589,26 @@ impl<'a> Entities<'a> {
                             return max;
                         }
                     }
-                    i = next;
-                } else {
-                    i += 1;
                 }
-                continue;
-            }
-            if b[i] != b'<' {
-                i += 1;
-                continue;
-            }
-            let rest = &b[i..];
-            if rest.starts_with(b"<!--") {
-                i += region_len(rest, 4, b"-->");
-                continue;
-            }
-            if rest.starts_with(b"<![CDATA[") {
-                i += region_len(rest, 9, b"]]>");
-                continue;
-            }
-            // Only `?>` ends a processing instruction: quotes and brackets
-            // inside one mean nothing. Reading them as quotes let 0.17.1 skip
-            // the rest of a document after `<?x don't?>`.
-            if rest.starts_with(b"<?") {
-                i += region_len(rest, 2, b"?>");
-                continue;
-            }
-            let Some(&c) = b.get(i + 1) else { break };
-            let closing = c == b'/';
-            // A name may start with any non-ASCII letter, so a byte past
-            // ASCII opens a tag; `<` before anything else is stray text,
-            // which the parser rejects before it can nest further.
-            if !closing && !(c.is_ascii_alphabetic() || c == b'_' || c == b':' || c >= 0x80) {
-                i += 1;
-                continue;
-            }
-            let (len, self_closing, attrs) = tag_len(rest);
-            if attrs > MAX_ATTRIBUTES {
-                self.too_many_attributes = Some(attrs);
-                return max;
-            }
-            if closing {
-                depth = depth.saturating_sub(1);
-            } else {
-                self.elements += 1;
-                if self.elements > MAX_ELEMENTS {
+                Item::Tag { attrs, .. } if attrs > MAX_ATTRIBUTES => {
+                    self.too_many_attributes = Some(attrs);
                     return max;
                 }
-                if !self_closing {
-                    depth += 1;
-                    max = max.max(depth);
-                    if max > limit {
+                Item::Tag { closing: true, .. } => depth = depth.saturating_sub(1),
+                Item::Tag { self_closing, .. } => {
+                    self.elements += 1;
+                    if self.elements > MAX_ELEMENTS {
                         return max;
+                    }
+                    if !self_closing {
+                        depth += 1;
+                        max = max.max(depth);
+                        if max > limit {
+                            return max;
+                        }
                     }
                 }
             }
-            i += len;
         }
         max
     }
