@@ -43,13 +43,111 @@ pub struct Explanation {
 
 const OPF2: &str = "OPF 2.0.1 (EPUB 2)";
 const OPS2: &str = "OPS 2.0.1 (EPUB 2)";
+const OCF2: &str = "OCF 2.0.1 (EPUB 2)";
 const EPUB33: &str = "EPUB 3.3";
+const EPUB34: &str = "EPUB 3.4 (a draft)";
+
+const OCF2_URL: &str = "https://idpf.org/epub/20/spec/OCF_2.0.1_draft.doc";
 
 const URLS_IN_CONTAINER: &str = "4.2.5";
 const URLS_IN_CONTAINER_URL: &str = "https://www.w3.org/TR/epub-33/#sec-container-iri";
 
 /// Every explanation, in id order.
 pub const EXPLANATIONS: &[Explanation] = &[
+    Explanation {
+        id: crate::ids::CSS_008,
+        rules: &[
+            "css.declaration.malformed_shape",
+            "css.declaration.missing_value",
+            "css.declaration.nested_at_rule",
+            "css.declaration.nested_rule",
+            "css.rule.missing_selector",
+            "css.selector.undeclared_namespace_prefix",
+            "css.stylesheet.bad_token",
+            "css.stylesheet.invalid_escape",
+            "css.stylesheet.invalid_selector",
+            "css.stylesheet.misplaced_at_rule",
+            "css.stylesheet.unterminated",
+            "css.stylesheet.unterminated_comment",
+            "css.stylesheet.unterminated_string",
+            "css.stylesheet.unterminated_url",
+        ],
+        title: "The style sheet has a syntax error",
+        why: "CSS does not stop at an error. It drops the part it cannot read and goes on. So the book opens, and some of its styling is missing. An error in one place can also take what follows with it: after a brace or a comment that is never closed, the rest of the file may be lost.",
+        clauses: &[Clause {
+            spec: OPS2,
+            section: "3.0",
+            url: "https://idpf.org/epub/20/spec/OPS_2.0.1_draft.htm#Section3.0",
+            quote: "OPS style sheets follow the CSS2 syntax",
+        }],
+        note: Some(
+            "This is an error in an EPUB 2 book only. EPUB 3.3 does not ask that a style sheet be free of syntax errors, so in an EPUB 3 book it is a usage note and the book stays valid. epubcheck reports an error in both.",
+        ),
+        repair: "Look at the line the message names and at the one before it. Often a semicolon, a closing brace or a colon is missing. A CSS editor or the W3C CSS validator shows the same place.",
+    },
+    Explanation {
+        id: crate::ids::CSS_008,
+        rules: &[
+            "css.css2.at_rule",
+            "css.css2.at_rule_misplaced",
+            "css.css2.at_rule_prelude",
+            "css.css2.declaration_in_media",
+            "css.css2.font_face_descriptor",
+            "css.css2.media_query",
+            "css.css2.namespace",
+            "css.css2.nested_rule",
+            "css.css2.property.later",
+            "css.css2.property.undefined",
+            "css.css2.property.vendor_prefixed",
+            "css.css2.selector",
+            "css.css2.value",
+        ],
+        title: "An EPUB 2 style sheet uses CSS that CSS2 does not have",
+        why: "EPUB 2 takes its style sheets from CSS2, a standard of 1998. What CSS gained later, such as media queries, @supports, rounded corners or names that begin with -webkit-, is not part of it. Many reading systems understand it anyway, but an EPUB 2 reading system need not.",
+        clauses: &[
+            Clause {
+                spec: OPF2,
+                section: "1.4.1.2",
+                url: "https://idpf.org/epub/20/spec/OPF_2.0.1_draft.htm#Section1.4.1.2",
+                quote: "each file whose manifest entry identifies it as being in one of the OPS Core Media Types conforms as defined for those MIME media types",
+            },
+            Clause {
+                spec: "CSS2 (1998)",
+                section: "3.1",
+                url: "https://www.w3.org/TR/1998/REC-CSS2-19980512/conform.html",
+                quote: "it must contain only at-rules, property names, and property values defined in this specification",
+            },
+        ],
+        note: Some(
+            "OPS 2.0.1, section 1.3.7, gives CSS 2.0 as what the type text/css means. The few names OPS adds itself, such as oeb-column-number, are accepted. In an EPUB 3 book none of this is reported.",
+        ),
+        repair: "Remove what the message names, or replace it with CSS2 that looks close enough. If the book needs the newer CSS, making it an EPUB 3 is the other way.",
+    },
+    Explanation {
+        id: crate::ids::CSS_028,
+        rules: &["css.font_face.declared"],
+        title: "The style sheet brings a font",
+        why: "This is information, not a fault. It says that the book embeds a font with @font-face, so that you can check the font file is in the book and that its licence allows it to be there.",
+        clauses: &[],
+        note: Some(
+            "No specification asks for this message. It follows epubcheck, which reports it for every @font-face declaration; epubveri says it once for each @font-face rule.",
+        ),
+        repair: "Nothing needs repair.",
+    },
+    Explanation {
+        id: crate::ids::HTM_062,
+        rules: &["svg.reference.deprecated_xlink_href"],
+        title: "An SVG element uses the old form of href",
+        why: "SVG once took its links from another standard, XLink, and wrote them xlink:href. SVG 2 has an href of its own. The old form still works, so this is a note and not an error.",
+        clauses: &[Clause {
+            spec: "SVG 2",
+            section: "16.1.6",
+            url: "https://www.w3.org/TR/SVG2/linking.html#XLinkRefAttrs",
+            quote: "This usage is now deprecated and instead URL references should be specified using the ‘href’ attribute without a namespace.",
+        }],
+        note: None,
+        repair: "Add an href with the same value. The xlink:href may stay beside it: SVG 2 allows both, and older reading systems may know only the old one.",
+    },
     Explanation {
         id: crate::ids::NCX_001,
         rules: &["ncx.uid.package_identifier_mismatch"],
@@ -74,6 +172,57 @@ pub const EXPLANATIONS: &[Explanation] = &[
         ],
         note: None,
         repair: "Copy the package's identifier into the content attribute of the NCX's dtb:uid meta.",
+    },
+    Explanation {
+        id: crate::ids::OBS_001,
+        rules: &[
+            "css.outdated_prefixed_property",
+            "css.outdated_prefixed_value",
+            "ncx.outdated_navigation",
+            "ocf.encryption.outdated_font_obfuscation",
+            "opf.collection.outdated",
+            "opf.content_document.outdated_manifest_fallback",
+            "opf.guide.outdated",
+            "opf.itemref.outdated_property",
+            "opf.metadata.outdated_meta_element",
+            "opf.metadata.outdated_property",
+        ],
+        title: "The book uses a feature that EPUB 3.4 calls outdated",
+        why: "EPUB 3.4 lists features that are still allowed but no longer advised: the NCX and the guide in an EPUB 3 book, font obfuscation, manifest fallbacks for images, CSS names that begin with -epub-, and some others. The book is valid with them.",
+        clauses: &[Clause {
+            spec: EPUB34,
+            section: "E.1",
+            url: "https://www.w3.org/TR/epub-34/#sec-obs-conform",
+            quote: "EPUB publications MAY include outdated features defined in this section, but their usage MUST conform to their referenced definitions.",
+        }],
+        note: Some(
+            "The same section advises checkers not to issue alerts about outdated features. epubveri follows epubcheck, which has this message, and gives it only as a usage note.",
+        ),
+        repair: "Nothing needs repair. In a new book, leave the feature out unless an old reading system you care about needs it.",
+    },
+    Explanation {
+        id: crate::ids::OPF_003,
+        rules: &["opf.container.resource_not_in_manifest"],
+        title: "A file in the book is not in the manifest",
+        why: "The manifest is the book's list of its files. A reading system may not unpack a file that is not listed, or may refuse to open it. If the book uses the file, it may be missing for the reader. If nothing uses it, it only makes the book larger.",
+        clauses: &[
+            Clause {
+                spec: EPUB33,
+                section: "5.6.1",
+                url: "https://www.w3.org/TR/epub-33/#sec-manifest-elem",
+                quote: "the manifest MUST list all publication resources regardless of whether they are container resources or remote resources",
+            },
+            Clause {
+                spec: OPF2,
+                section: "2.3",
+                url: "https://idpf.org/epub/20/spec/OPF_2.0.1_draft.htm#Section2.3",
+                quote: "The required manifest must provide a list of all the files that are part of the publication",
+            },
+        ],
+        note: Some(
+            "This is a usage note and not an error, because a file that lies in the EPUB is not always part of the publication. When a page of the book uses the file, that is reported on its own.",
+        ),
+        repair: "Add the file to the manifest if the book uses it. Otherwise delete it. Files left by the system or an editor are the usual case.",
     },
     Explanation {
         id: crate::ids::OPF_014,
@@ -123,6 +272,66 @@ pub const EXPLANATIONS: &[Explanation] = &[
                  fonts cannot be read.",
     },
     Explanation {
+        id: crate::ids::OPF_031,
+        rules: &["opf.guide.reference_not_in_manifest"],
+        title: "The guide names a file that is not in the manifest",
+        why: "The guide points to parts of the book, such as the cover or the start of the text. Each of its entries has to name a file from the manifest. An entry often stays behind when the file it named is renamed or removed.",
+        clauses: &[Clause {
+            spec: OPF2,
+            section: "2.6",
+            url: "https://idpf.org/epub/20/spec/OPF_2.0.1_draft.htm#Section2.6",
+            quote: "Each reference must have an href attribute referring to an OPS Content Document included in the manifest",
+        }],
+        note: Some(
+            "The guide belongs to EPUB 2. An EPUB 3 book may still carry one, and it is held to the same sentence.",
+        ),
+        repair: "Correct the href, or remove the reference. An empty guide can be removed whole.",
+    },
+    Explanation {
+        id: crate::ids::PKG_005,
+        rules: &["ocf.mimetype.extra_field"],
+        title: "The mimetype entry carries extra data in its ZIP header",
+        why: "The first bytes of an EPUB file say that it is one: the word mimetype and then application/epub+zip, each at a fixed place. Some ZIP programs store more in the header, such as file times, and that moves the second one away from its place.",
+        clauses: &[
+            Clause {
+                spec: EPUB33,
+                section: "4.3.3",
+                url: "https://www.w3.org/TR/epub-33/#sec-zip-container-mime",
+                quote: "EPUB creators MUST NOT include an extra field in its ZIP header.",
+            },
+            Clause {
+                spec: OCF2,
+                section: "4",
+                url: OCF2_URL,
+                quote: "there MUST NOT be an extra field in its ZIP header",
+            },
+        ],
+        note: None,
+        repair: "Pack the book again with a program that knows EPUB. With the zip command, from inside the book's folder: zip -X0 book.epub mimetype, and then zip -Xr9D book.epub * -x mimetype.",
+    },
+    Explanation {
+        id: crate::ids::PKG_006,
+        rules: &["ocf.mimetype.not_first_entry"],
+        title: "The mimetype file is not the first in the ZIP",
+        why: "An EPUB file begins with a small file named mimetype. Programs read it to see that the ZIP is a book, without unpacking it. It is out of place, or missing, when a folder was packed with an ordinary ZIP program.",
+        clauses: &[
+            Clause {
+                spec: EPUB33,
+                section: "4.3.3",
+                url: "https://www.w3.org/TR/epub-33/#sec-zip-container-mime",
+                quote: "EPUB creators MUST include the mimetype file as the first file in the OCF ZIP container.",
+            },
+            Clause {
+                spec: OCF2,
+                section: "4",
+                url: OCF2_URL,
+                quote: "The first file in the ZIP Container MUST be a file by the ASCII name of ‘mimetype’",
+            },
+        ],
+        note: None,
+        repair: "If the file is missing, make one that holds application/epub+zip and nothing else, not even a line break. Pack the book again with a program that knows EPUB. With the zip command, from inside the book's folder: zip -X0 book.epub mimetype, and then zip -Xr9D book.epub * -x mimetype.",
+    },
+    Explanation {
         id: crate::ids::PKG_010,
         rules: &["ocf.filename.contains_space"],
         title: "A file name contains a space",
@@ -138,6 +347,30 @@ pub const EXPLANATIONS: &[Explanation] = &[
             "EPUB 2 has no such sentence. There the warning follows epubcheck, for the same reason.",
         ),
         repair: "Rename the file without spaces and update every link to it.",
+    },
+    Explanation {
+        id: crate::ids::RSC_001,
+        rules: &["opf.manifest_item.missing_resource"],
+        title: "The manifest lists a file that is not in the book",
+        why: "The manifest says the file is there, and it is not. The file was deleted or renamed, or its name is written differently. Upper and lower case matter: Images/a.png and images/a.png are two different files, even on a computer that treats them as one.",
+        clauses: &[
+            Clause {
+                spec: EPUB33,
+                section: URLS_IN_CONTAINER,
+                url: URLS_IN_CONTAINER_URL,
+                quote: "all relative-URL-with-fragment strings [url] MUST, after parsing, be equal to the content URL of an existing file in the OCF abstract container",
+            },
+            Clause {
+                spec: OPF2,
+                section: "2.3",
+                url: "https://idpf.org/epub/20/spec/OPF_2.0.1_draft.htm#Section2.3",
+                quote: "The required manifest must provide a list of all the files that are part of the publication",
+            },
+        ],
+        note: Some(
+            "The EPUB 2 sentence asks for a list of the book's files. The rule is drawn from it: a file that is not there is not one of them.",
+        ),
+        repair: "Correct the href, put the file back, or remove the item. If you remove it, remove what points to its id too, such as an itemref in the spine.",
     },
     Explanation {
         id: crate::ids::RSC_005,
@@ -383,6 +616,49 @@ pub const EXPLANATIONS: &[Explanation] = &[
                  its name. A backslash is usually meant as a slash: images/a.png, not images\\a.png. In \
                  the name of a web site nothing can be encoded; there the address itself is wrong.",
     },
+    Explanation {
+        id: crate::ids::RSC_032,
+        rules: &[
+            "css.url.foreign_resource_no_fallback",
+            "foreign.candidate_group.no_fallback",
+            "foreign.single.no_fallback",
+            "opf.guide.reference_foreign_no_fallback",
+        ],
+        title: "A file of an unusual type has nothing to show in its place",
+        why: "EPUB names the file types every reading system can show, such as JPEG, PNG and MP3. A book may use another type, such as TIFF, if it also gives something to show in its place. Without that, some readers see nothing.",
+        clauses: &[
+            Clause {
+                spec: EPUB33,
+                section: "3.3",
+                url: "https://www.w3.org/TR/epub-33/#sec-foreign-resources",
+                quote: "EPUB creators MUST provide fallbacks for foreign resources",
+            },
+            Clause {
+                spec: OPF2,
+                section: "2.3.1.1",
+                url: "https://idpf.org/epub/20/spec/OPF_2.0.1_draft.htm#Section2.3.1.1",
+                quote: "An item that specifies a resource that is not an OPS Core Media Type (e.g. a non-core image type, a text file, a PDF file) must have a fallback specified",
+            },
+        ],
+        note: Some("Fonts, and video in a video element, need no fallback."),
+        repair: "Convert the file to a type from the list. If it has to stay, offer a second one: another source in a picture or audio element, or a fallback attribute on its manifest item that names a file of a listed type. If the type in the manifest is wrong, correct it.",
+    },
+    Explanation {
+        id: crate::ids::SPEC_002,
+        rules: &["opf.manifest_item.non_core_without_fallback"],
+        title: "An EPUB 2 manifest item of an unusual type has no fallback",
+        why: "EPUB 2 names the file types every reading system supports. An item of another type, such as a PDF or a text file, needs a fallback: the id of another item that can be shown in its place. This holds even when no page of the book uses the file.",
+        clauses: &[Clause {
+            spec: OPF2,
+            section: "2.3.1.1",
+            url: "https://idpf.org/epub/20/spec/OPF_2.0.1_draft.htm#Section2.3.1.1",
+            quote: "An item that specifies a resource that is not an OPS Core Media Type (e.g. a non-core image type, a text file, a PDF file) must have a fallback specified",
+        }],
+        note: Some(
+            "Embedded fonts need none. epubcheck does not check this for an item that nothing uses.",
+        ),
+        repair: "If the book does not need the file, remove the item and the file. If it does, give the item a fallback attribute with the id of an item of a supported type. If the media type is wrong, correct it.",
+    },
 ];
 
 /// The explanations for a message id (`RSC-007`) or a `rule` key. An id can
@@ -390,11 +666,14 @@ pub const EXPLANATIONS: &[Explanation] = &[
 /// case does not matter, and neither does `_` for `-` in an id.
 pub fn explain(query: &str) -> Vec<&'static Explanation> {
     let q = query.trim();
+    // `HTM_062` is written with `_` in the id itself, so both sides are read
+    // the same way.
     let id = q.replace('_', "-");
     EXPLANATIONS
         .iter()
         .filter(|e| {
-            e.id.eq_ignore_ascii_case(&id) || e.rules.iter().any(|r| r.eq_ignore_ascii_case(q))
+            e.id.replace('_', "-").eq_ignore_ascii_case(&id)
+                || e.rules.iter().any(|r| r.eq_ignore_ascii_case(q))
         })
         .collect()
 }
@@ -451,6 +730,8 @@ mod tests {
         // One id, several unrelated rules: the id gives all, the key one.
         assert!(explain("RSC-005").len() > 1);
         assert_eq!(explain("ncx.ids.invalid_ncname").len(), 1);
+        assert_eq!(explain("HTM-062").len(), 1);
+        assert_eq!(explain("HTM-062"), explain("htm_062"));
         assert!(explain("XYZ-999").is_empty());
         assert!(explain("").is_empty());
     }

@@ -18,6 +18,10 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
   or that an entity's markup keeps us from telling. `params` is
   `[expected, found]` for both. No finding, message or position changes. Code
   that matches `XmlErrorKind` without a wildcard needs a new arm.
+- **`--explain` knows twelve more rules**: CSS-008 (syntax errors, and what is
+  not CSS2 in an EPUB 2 book), CSS-028, HTM_062, OBS-001, OPF-003, OPF-031,
+  PKG-005, PKG-006, RSC-001, RSC-032 and SPEC-002. An id written with an
+  underscore, such as HTM_062, is found with either spelling.
 
 ### Fixed
 

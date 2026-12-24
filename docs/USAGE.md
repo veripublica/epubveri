@@ -250,7 +250,7 @@ epubveri --explain RSC-007
 ```
 
 It quotes the sentence of the EPUB specification the rule comes from and gives
-its link. Ten rules are explained so far. For the others it says which ones
+its link. Twenty-two rules are explained so far. For the others it says which ones
 there are.
 
 ### How serious is it? The five levels
