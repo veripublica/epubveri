@@ -236,8 +236,7 @@ pub(crate) fn is_entity_reference_error(err: &XmlError) -> bool {
 }
 
 /// HTML's void elements: the ones an author writes unclosed out of HTML habit
-/// and which XHTML requires be self-closed. `<hr>` instead of `<hr/>` is the
-/// single most common way a real EPUB stops being well-formed XML.
+/// and which XHTML requires be self-closed: `<br/>`, not `<br>`.
 const VOID_ELEMENTS: &[&str] = &[
     "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source",
     "track", "wbr",
@@ -274,7 +273,7 @@ pub(crate) fn unterminated_element_message(
     err: &XmlError,
     xhtml: bool,
 ) -> Option<String> {
-    let XmlError::Parse(roxmltree::Error::UnexpectedCloseTag(expected, actual, _)) = err else {
+    let XmlError::Parse(roxmltree::Error::UnexpectedCloseTag(expected, actual, pos)) = err else {
         return None;
     };
     // The local name, since that is what the source text carries a prefix on.
@@ -324,6 +323,10 @@ pub(crate) fn unterminated_element_message(
     // Only in XHTML: an OPF's or NCX's `meta` left open has content to close.
     let problem = if xhtml && VOID_ELEMENTS.contains(&name) {
         format!("XHTML requires <{expected}/>")
+    } else if closes_nothing_open(text, expected, actual, *pos) {
+        // `XmlErrorKind::EndTagUnmatched`: the stray tag is the news, and
+        // "expected" alone reads as though the open element were at fault.
+        format!("found </{actual}>, but no <{actual}> is open here (expected </{expected}>)")
     } else {
         format!("expected </{expected}> but found </{actual}>")
     };
@@ -2908,7 +2911,7 @@ mod unterminated_tag_tests {
                    <head><title>t</title></head>\n<body></p>\n</body></html>";
         let err = parse_xml(xml).expect_err("must not parse");
         let h = unterminated_element_message(xml, &err, true).expect("a message");
-        assert_eq!(h, "expected </body> but found </p>");
+        assert_eq!(h, "found </p>, but no <p> is open here (expected </body>)");
     }
 
     /// An OPF's or NCX's `<meta>` left open has content to close: it is no
@@ -2990,6 +2993,29 @@ mod parse_error_detail_tests {
         assert_eq!(
             detail("<?XmL a?>"),
             "processing instruction target 'XmL' is reserved: XML forbids 'xml' in any case as a target"
+        );
+    }
+
+    /// An end tag that names nothing open says so; one that names an open
+    /// ancestor keeps the plain pair.
+    #[test]
+    fn a_stray_end_tag_is_named_as_the_stray_one() {
+        assert_eq!(
+            detail("<div>a</p></div>"),
+            "found </p>, but no <p> is open here (expected </div>)"
+        );
+        assert_eq!(
+            detail("<div class=\"e\"/><p>a</p></div>"),
+            "found </div>, but no <div> is open here (expected </body>)"
+        );
+        // An element that really is never closed is still named with its line.
+        assert_eq!(
+            detail("<div>\n<div>a</p></div>"),
+            "unclosed <div> at line 4; found </p>, but no <p> is open here (expected </div>)"
+        );
+        assert_eq!(
+            detail("<p><i><b>X</i></b></p>"),
+            "expected </b> but found </i>"
         );
     }
 

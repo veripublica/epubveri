@@ -399,7 +399,7 @@ pub enum XmlErrorKind {
     EndTagUnmatched,
     /// In an XHTML document, an HTML void element (`hr`, `br`, `img`, …)
     /// written as a start tag with no end tag, met by its parent's end tag.
-    /// XHTML requires `<hr/>`: the one repair. Never given outside XHTML, where
+    /// XHTML requires `<br/>`: the one repair. Never given outside XHTML, where
     /// an element of the same name (`meta` in an OPF or NCX) has content.
     VoidElementUnclosed,
     /// A comment holding `--`, which XML 1.0 production 15 forbids (`--->` included).
