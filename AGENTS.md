@@ -352,9 +352,10 @@ Each line is a place where epubveri follows the specification and epubcheck
   `sec-container.xml-link-elem`, `sec-alternate`, `sec-xml-constraints`).
   epubcheck 5.4.0 checks none of these.
 - **EPUB 3: a `refines` must be path-relative and reference a file in the
-  container, and an element there if it has a fragment** (EPUB 3.3
-  `attrdef-refines`). epubcheck 5.4.0 checks only the `#id` form and a value
-  with a scheme.
+  container, with no more `..` than its folder is deep, and an element there if
+  it has an id as its fragment** (EPUB 3.3 `attrdef-refines` and § 4.2.5).
+  epubcheck 5.4.0 checks only the `#id` form and a value with a scheme, and
+  reports `#epubcfi(…)`, which names a place without an id.
 - **A remote stylesheet does not draw OPF-018.** EPUB 3.3 D.6.4's
   "remote-resources" describes it; epubcheck 5.4.0 says the declared
   property is not needed.

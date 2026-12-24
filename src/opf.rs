@@ -2661,6 +2661,7 @@ const PROPERTIES_WITH_REFINES_RULE: [&str; 8] = [
 /// `package.sch` holds the `#id` half and the `://` half; this is the rest:
 ///
 /// - a value that starts with `/`, or has a scheme without `//`;
+/// - a path that climbs above the container root (§ 4.2.5);
 /// - a path no file in the container has. **The container is asked, not the
 ///   manifest**: a resource need not be listed there (the package document
 ///   itself never is), and w3c/epub-specs#1361 keeps the path form for
@@ -2717,6 +2718,21 @@ fn check_refines_targets(
                 n,
                 attr,
                 "opf.meta.refines_not_path_relative",
+                vec![value.to_string()],
+            );
+            continue;
+        }
+        // More `..` than there are folders: EPUB 3.3 § 4.2.5 disallows it for
+        // every URL in the container, also where the parsed URL ends at a file.
+        if href_leaks_container_root(&base_dir, value) {
+            report.push_node_attr(
+                RSC_026,
+                Severity::Error,
+                format!("@refines '{value}' leaks outside the container"),
+                opf_path,
+                n,
+                attr,
+                "opf.meta.refines_leaks_container_root",
                 vec![value.to_string()],
             );
             continue;
@@ -27274,7 +27290,7 @@ mod tests {
             crate::validate_bytes(epub_with_opf(Some(&opf), CH1))
                 .messages
                 .iter()
-                .filter(|m| m.id == crate::ids::RSC_005)
+                .filter(|m| m.id == crate::ids::RSC_005 || m.id == crate::ids::RSC_026)
                 .map(|m| (m.rule.unwrap_or(""), m.text.clone()))
                 .collect()
         };
@@ -27302,16 +27318,23 @@ mod tests {
             "ch1.xhtml#epubcfi(/4/2)",
             "meta.xml#anything",
             "#cre",
+            "#epubcfi(/6/4!/4/2)",
         ] {
             assert_eq!(one(valid), None, "{valid}");
         }
-        for missing in [
-            "no-such-file.opf",
-            "../../x.opf",
-            "cre",
-            "OEBPS/content.opf",
-        ] {
+        for missing in ["no-such-file.opf", "cre", "OEBPS/content.opf"] {
             assert_eq!(one(missing), MISSING, "{missing}");
+        }
+        for leak in [
+            "../../x.opf",
+            "../../OEBPS/ch1.xhtml",
+            "../../OEBPS/content.opf#cre",
+        ] {
+            assert_eq!(
+                one(leak),
+                Some("opf.meta.refines_leaks_container_root"),
+                "{leak}"
+            );
         }
         for shape in ["/OEBPS/content.opf", "//host/x", "urn:isbn:1"] {
             assert_eq!(one(shape), SHAPE, "{shape}");

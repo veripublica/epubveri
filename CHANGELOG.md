@@ -53,7 +53,12 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
   The file need not be in the manifest, so `refines="content.opf"` passes. A
   property whose own "must refine" rule already rejects the value gets no
   second finding. Of these, epubcheck 5.4.0 reports only a value with a
-  scheme.
+  scheme. A path with more `..` than its folder is deep is RSC-026
+  (`opf.meta.refines_leaks_container_root`, EPUB 3.3 § 4.2.5), even where a
+  browser would still end at a file.
+- **EPUB 3: `refines="#epubcfi(…)"` is no longer RSC-005** (epub-test-books).
+  The clause asks for a URL-fragment string, not an id. epubcheck 5.4.0 still
+  reports it.
 - **RSC-006, RSC-008 and RSC-031 on a remote resource in a content document
   point at the element that refers to it** (`<link>`, `<img>`, `<audio>`,
   the `<style>` that holds the CSS), where epubcheck points too. They

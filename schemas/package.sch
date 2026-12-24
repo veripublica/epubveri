@@ -104,7 +104,9 @@
   </pattern>
 
   <pattern id="opf-refines-target-exists">
-    <rule context="*[@refines][starts-with(normalize-space(@refines), '#')]">
+    <!-- An EPUB CFI is a fragment of the package document too, and names a
+         place without an id (epub-test-books #1091). -->
+    <rule context="*[@refines][starts-with(normalize-space(@refines), '#')][not(starts-with(normalize-space(@refines), '#epubcfi('))]">
       <let name="refines-target" value="substring(normalize-space(@refines), 2)"/>
       <assert test="//*[normalize-space(@id) = $refines-target]"
         >@refines target "<value-of select="$refines-target"/>" does not exist</assert>
