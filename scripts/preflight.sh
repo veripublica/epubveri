@@ -333,6 +333,34 @@ else
     echo "        git clone --depth 1 https://github.com/w3c/epub-tests.git corpus/epub-tests"
   fi
 
+  # epub-test-books' expected verdicts at the commit CI pins, read out of
+  # ci.yml so the two cannot differ. CI runs this only once the commits are
+  # pushed, so at 0.60.0 a pin that lagged behind our own change showed after
+  # the tag. The commit comes from the sibling clone when it has it, from
+  # GitHub when it does not; a pin that cannot be read or fetched fails.
+  check "testbooks (epub-test-books at CI's pinned commit)" \
+    bash -c '
+      set -eo pipefail
+      pin=$(grep -A3 "repository: veripublica/epub-test-books" .github/workflows/ci.yml \
+        | sed -nE "s/^ *ref: ([0-9a-f]{40}).*/\1/p")
+      [ -n "$pin" ] || { echo "no 40-digit pin found in ci.yml"; exit 1; }
+      dir=$(mktemp -d "${TMPDIR:-/tmp}/epubveri-preflight-testbooks.XXXXXX")
+      trap "rm -rf \"$dir\"" EXIT
+      repo=../epub-test-books
+      if ! git -C "$repo" cat-file -e "$pin^{commit}" 2>/dev/null; then
+        repo="$dir/clone"
+        git init -q "$repo"
+        git -C "$repo" fetch -q --depth 1 \
+          https://github.com/veripublica/epub-test-books.git "$pin"
+      fi
+      mkdir "$dir/books-at-pin"
+      git -C "$repo" archive "$pin" | tar -x -C "$dir/books-at-pin"
+      cargo build --release -q --bin epubveri
+      echo "pin $pin"
+      cargo run --release -q -p epubveri-harness --bin testbooks -- \
+        "$dir/books-at-pin" "$1/release/epubveri"
+    ' _ "$(jq -r .target_directory <<< "$META")"
+
   # hostile runs whatever `release/epubveri` sits beside it, so build it from
   # this tree first. Without the build it failed on a fresh target directory
   # (0.61.0's first pre-flight), and worse, it would have passed against a
