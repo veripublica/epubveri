@@ -843,10 +843,20 @@ fn has_epub2_xhtml_doctype(text: &str) -> bool {
         .is_some_and(|p| DTD_DECLARES_NAMED_ENTITIES.contains(&p.as_str()))
 }
 
+///
+/// **Only a DOCTYPE named `html` is asked.** No clause of OPS or OPF 2.0.1
+/// names a DOCTYPE a content document must have, so the rule is epubcheck's,
+/// and its `DeclarationHandler` asks it when `root.equals("html")`, case
+/// included. On an NCX declared `application/xhtml+xml` the finding was ours
+/// alone (epub-test-books `ncx-declared-xhtml`); that the file is no XHTML
+/// is RSC-005's to say.
 fn check_doctype_epub2(text: &str, path: &str, report: &mut Report) {
     let Some(doctype) = extract_doctype(text) else {
         return;
     };
+    if doctype_name(doctype) != "html" {
+        return;
+    }
     if !doctype_ids(text)
         .0
         .is_some_and(|p| EPUB2_XHTML_PUBLIC_IDS.contains(&p.as_str()))
@@ -963,6 +973,19 @@ pub(crate) fn check_opf_doctype(text: &str, opf_path: &str, report: &mut Report)
             vec![root_name.to_string()],
         );
     }
+}
+
+/// The name a `<!DOCTYPE name …>` declares, the root element's by XML's
+/// "Root Element Type" constraint, as written.
+fn doctype_name(doctype: &str) -> &str {
+    let rest = doctype
+        .strip_prefix("<!DOCTYPE")
+        .unwrap_or_default()
+        .trim_start_matches(|c: char| c.is_ascii_whitespace());
+    let end = rest
+        .find(|c: char| c.is_ascii_whitespace() || matches!(c, '[' | '>'))
+        .unwrap_or(rest.len());
+    &rest[..end]
 }
 
 /// The PUBLIC and SYSTEM identifiers of a `<!DOCTYPE …>`, if it has them.
@@ -2237,6 +2260,33 @@ mod tests {
     fn legacy_compat_doctype_is_valid() {
         let text = r#"<!DOCTYPE html SYSTEM "about:legacy-compat"><html/>"#;
         assert!(run_raw(text).is_empty());
+    }
+
+    /// EPUB 2's rule is about a DOCTYPE named `html`, as in epubcheck: any
+    /// other name, `HTML` included, draws nothing.
+    #[test]
+    fn epub2_asks_only_a_doctype_named_html() {
+        let run = |text: &str| {
+            let mut report = Report::new();
+            check_raw(text, "t.xhtml", "application/xhtml+xml", false, &mut report);
+            report.messages.iter().map(|m| m.id).collect::<Vec<_>>()
+        };
+        for text in [
+            "<!DOCTYPE html><html/>",
+            "<!DOCTYPE\n  html\n><html/>",
+            "<!DOCTYPE html[]><html/>",
+            "<!DOCTYPE html PUBLIC \"FOO\" \"foo.dtd\"><html/>",
+        ] {
+            assert_eq!(run(text), vec![HTM_004], "{text}");
+        }
+        for text in [
+            "<!DOCTYPE ncx PUBLIC \"-//NISO//DTD ncx 2005-1//EN\" \
+             \"http://www.daisy.org/z3986/2005/ncx-2005-1.dtd\"><ncx/>",
+            "<!DOCTYPE HTML PUBLIC \"FOO\" \"foo.dtd\"><html/>",
+            "<!DOCTYPE htmlx><html/>",
+        ] {
+            assert!(run(text).is_empty(), "{text}");
+        }
     }
 
     #[test]

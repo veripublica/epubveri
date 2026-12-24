@@ -45,6 +45,12 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
   position. Which findings are reported, their text, rule keys and `params`
   are unchanged; each URL is still one finding per document, now at its
   first reference, so their order in the output can change.
+- **EPUB 2: HTM-004 is asked only of a DOCTYPE named `html`**, as in epubcheck
+  5.4.0. An NCX declared `application/xhtml+xml` drew it for its own correct
+  DOCTYPE, beside the RSC-005 that says it is no XHTML. No clause of OPS 2.0.1
+  names a DOCTYPE a content document must have. The name is case-sensitive, so
+  `<!DOCTYPE HTML …>` draws nothing either, and a book whose only error that
+  was is now valid.
 
 ## [0.61.0] - 2026-12-20
 
