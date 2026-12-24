@@ -1097,7 +1097,9 @@ struct Ctx<'a> {
 /// style sheets follow the CSS2 syntax". CSS2's grammar (Appendix D.1) has
 /// `declaration : property ':' S* expr prio?` and `expr : term [ operator
 /// term ]*`, so a value is at least one term, and `color: !important` has
-/// none either: `prio` follows the `expr` and is not part of it. CSS Syntax
+/// none either: `prio` follows the `expr` and is not part of it. Appendix D is
+/// what settles that case: § 4.1.1's core syntax is looser and would take
+/// `! important` as a value. CSS Syntax
 /// reads an empty value as a declaration like any other, so nothing is said
 /// in EPUB 3.
 ///
