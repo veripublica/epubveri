@@ -8,7 +8,7 @@ epubveri is pre-1.0, so breaking changes land as minor-version bumps
 (`0.x.0`), per [Cargo's SemVer compatibility
 rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 
-## [Unreleased]
+## [0.63.0] - 2026-12-27
 
 ### Added
 
@@ -30,11 +30,9 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
   RSC-007, RSC-008, RSC-006, RSC-026, RSC-033 and RSC-020, as for `fill`. Such a
   file also counts as used (OPF-097). epubcheck 5.4.0 does not read them; the
   clauses are in `AGENTS.md`.
-
 - **EPUB 2: a `dc:contributor` whose `opf:role` is neither a MARC code nor
   begins with `oth.` is OPF-052, an error,** as for `dc:creator` (OPF 2.0.1
   § 1.4.1.2).
-
 - **EPUB 2: a `<script src>` whose file is not in the manifest is RSC-008, and
   one whose file does not exist RSC-007, both errors** (OPF 2.0.1 § 2.3, OCF
   2.0.1 § 3.5.1, and W3C's answer to epub-test-books in w3c/epub-specs
@@ -87,7 +85,6 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
   drew RSC-006 where it is used, and beside it OPF-018 (the `remote-resources`
   property is not needed), OPF-097 (nothing references the file) and a second
   RSC-006 at the manifest item. Found by epub-test-books.
-
 - **`--explain` texts, reviewed by epub-test-books.** RSC-032 and SPEC-002 quote
   the whole EPUB 2 sentence, with its exception, and RSC-032 says why `alt` is
   not accepted as a fallback. OPF-003 no longer says that an unlisted file can

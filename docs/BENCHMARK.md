@@ -121,10 +121,19 @@ The tail matters more than the average here. In a 512 MB container or inside a
 mobile application, epubcheck's typical book is already near the limit and a
 quarter of this library is past it (149 of 574).
 
-Part of epubveri's figure is deliberate: up to 0.62.0 it kept each decompressed
-file, up to a fixed 64 MiB, instead of decompressing it again. Later versions
-keep only the files read last, 4 MiB of them, and leave a book given by path on
-disk instead of reading it whole, so they need less than the table says.
+Later versions need less. 0.63.0 keeps only the files read last, 4 MiB of them,
+where earlier versions kept up to 64 MiB, and leaves a book given by path on
+disk instead of reading it whole. Measured 2026-12-27 with the same method on
+another library, 513 books and 757 MiB, epubveri alone:
+
+| | 0.62.0 | 0.63.0 |
+|---|---:|---:|
+| Typical book (median) | 10.9 MiB | **9.5 MiB** |
+| Worst book | 97 MiB | **71 MiB** |
+| The largest book (81 MiB) | 97 MiB | **16 MiB** |
+
+No book needed more. What is left of the worst figure is one large document, not
+a large file: that book is 1 MiB.
 
 ## Disk and deployment
 

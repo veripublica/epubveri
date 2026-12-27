@@ -211,7 +211,7 @@ A per-message-ID transparency matrix: for every epubcheck message ID, does epubv
 | RSC-022 | Cannot check image details (requires Java version 7 or higher). | Y | ⊘ | Not a validation check - epubcheck reporting its own Java-runtime limitation. N/A for epubveri (we check image details via PKG-021/022). |
 | RSC-023 | _(no message text in epubcheck's bundle)_ | ⊘ | ⊘ | epubcheck-suppressed (disabled by default) — not a gap |
 | RSC-024 | Informative parsing warning: %1$s | Y | ⊘ | Not a distinct check - it is the non-normative half of a pair (`normative ? RSC_017 : RSC_024`, alongside RSC-005/RSC-025): a *warning* from a validation epubcheck runs advisorily. Our one advisory validation, the SVG 1.1 grammar in `src/svg.rs`, reports RSC-025 for its errors, and a RELAX NG grammar raises no warnings, so there is nothing for RSC-024 to carry (verified #57). |
-| RSC-025 | Informative parsing error: %1$s | Y | Y | SVG content-model violation (usage) |
+| RSC-025 | Informative parsing error: %1$s | Y | Y | SVG content-model violation, or an NCX playOrder sequence with a gap (usage) |
 | RSC-026 | URL "%1$s" leaks outside the container (it is not a valid-relative-ocf-URL-with-fragmen... | Y | Y | a URL is path-absolute or escapes the container root |
 | RSC-027 | XML document is encoded in UTF-16. It should be encoded in UTF-8 instead. | Y | Y | the OPF/content document is UTF-16 encoded (warning) |
 | RSC-028 | XML documents must be encoded in UTF-8, but %1$s was detected. | Y | Y | the OPF/content document uses a disallowed non-UTF-8 encoding |
