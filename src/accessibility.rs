@@ -191,11 +191,16 @@ impl Accessibility {
 /// Check a book's accessibility. Of `options` only `epub_version` counts: it
 /// decides, as `-v` does, which of the two metadata forms the book is held to.
 pub fn check_bytes(bytes: Vec<u8>, options: &Options) -> Accessibility {
+    let source = ocf::Source::Memory(std::io::Cursor::new(bytes));
+    check_source(source, options)
+}
+
+fn check_source(source: ocf::Source, options: &Options) -> Accessibility {
     let mut out = Accessibility::default();
     // The EPUB check reports what is wrong with the container; here it only
     // decides what can be read, so this report is dropped.
     let mut scratch = Report::new();
-    let Some(mut ocf) = ocf::open(bytes, &mut scratch) else {
+    let Some(mut ocf) = ocf::open_source(source, &mut scratch) else {
         out.skip(None, "the file is not a readable EPUB container");
         return out;
     };
@@ -305,7 +310,13 @@ pub fn check_bytes(bytes: Vec<u8>, options: &Options) -> Accessibility {
 
 /// Check a book on disk; see [`check_bytes`].
 pub fn check_path(path: &std::path::Path, options: &Options) -> std::io::Result<Accessibility> {
-    Ok(check_bytes(std::fs::read(path)?, options))
+    let source = ocf::Source::open(path)?;
+    let watch = source.watch();
+    let out = check_source(source, options);
+    if let Some(watch) = watch {
+        watch.finish()?;
+    }
+    Ok(out)
 }
 
 /// An entry by its NFC-normalized path, whichever form the zip holds.

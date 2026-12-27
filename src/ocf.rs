@@ -1,8 +1,15 @@
 //! OCF (Open Container Format) layer: the EPUB ZIP, the `mimetype` rules,
 //! and locating the OPF package document via `META-INF/container.xml`.
 
-use std::collections::{HashMap, HashSet};
-use std::io::{Cursor, Read};
+use std::borrow::Cow;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fs::File;
+use std::io::{BufReader, Cursor, Read, Seek, SeekFrom};
+use std::ops::Range;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
 
 use zip::ZipArchive;
 
@@ -431,38 +438,40 @@ fn reserved_pi_target_message(text: &str, err: &XmlError) -> Option<String> {
 /// the first duplicate name found, or `None` if the structure can't be
 /// located/parsed (never treated as an error itself - `ZipArchive` already
 /// owns "is this a valid ZIP" reporting).
-fn find_exact_duplicate_entry(bytes: &[u8]) -> Option<String> {
+fn find_exact_duplicate_entry(bytes: &Raw) -> Option<String> {
     const EOCD_SIG: [u8; 4] = [0x50, 0x4B, 0x05, 0x06];
     const CD_SIG: [u8; 4] = [0x50, 0x4B, 0x01, 0x02];
     // The EOCD record is 22 bytes plus up to a 65535-byte comment; search
     // backward from the end within that window.
     let search_start = bytes.len().saturating_sub(22 + 65535);
-    let eocd_pos = bytes[search_start..]
+    let eocd_pos = bytes
+        .from(search_start)
         .windows(4)
         .rposition(|w| w == EOCD_SIG)
         .map(|p| search_start + p)?;
-    if bytes.len() < eocd_pos + 22 {
-        return None;
-    }
-    let cd_count =
-        u16::from_le_bytes(bytes[eocd_pos + 10..eocd_pos + 12].try_into().ok()?) as usize;
-    let cd_offset =
-        u32::from_le_bytes(bytes[eocd_pos + 16..eocd_pos + 20].try_into().ok()?) as usize;
+    let le16 = |at: usize| {
+        bytes
+            .get(at..at + 2)
+            .map(|b| u16::from_le_bytes([b[0], b[1]]) as usize)
+    };
+    let cd_count = le16(eocd_pos + 10)?;
+    let cd_offset = bytes
+        .get(eocd_pos + 16..eocd_pos + 20)
+        .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)?;
 
     let mut seen: HashSet<String> = HashSet::new();
     let mut pos = cd_offset;
     for _ in 0..cd_count {
-        if bytes.len() < pos + 46 || bytes[pos..pos + 4] != CD_SIG {
+        if bytes.get(pos..pos + 46).is_none() || !bytes.is_at(pos, &CD_SIG) {
             break;
         }
-        let name_len = u16::from_le_bytes(bytes[pos + 28..pos + 30].try_into().ok()?) as usize;
-        let extra_len = u16::from_le_bytes(bytes[pos + 30..pos + 32].try_into().ok()?) as usize;
-        let comment_len = u16::from_le_bytes(bytes[pos + 32..pos + 34].try_into().ok()?) as usize;
+        let (name_len, extra_len, comment_len) =
+            (le16(pos + 28)?, le16(pos + 30)?, le16(pos + 32)?);
         let name_start = pos + 46;
-        if bytes.len() < name_start + name_len {
+        let Some(name) = bytes.get(name_start..name_start + name_len) else {
             break;
-        }
-        let name = String::from_utf8_lossy(&bytes[name_start..name_start + name_len]).into_owned();
+        };
+        let name = String::from_utf8_lossy(&name).into_owned();
         if !seen.insert(name.clone()) {
             return Some(name);
         }
@@ -477,7 +486,7 @@ fn find_exact_duplicate_entry(bytes: &[u8]) -> Option<String> {
 /// because the `zip` crate does not expose the field; a structure it cannot
 /// follow yields nothing, as "is this a ZIP" is reported elsewhere. ZIP64
 /// counts and offsets are not followed.
-fn bad_version_needed(bytes: &[u8]) -> Vec<(String, u16)> {
+fn bad_version_needed(bytes: &Raw) -> Vec<(String, u16)> {
     const EOCD_SIG: [u8; 4] = [0x50, 0x4B, 0x05, 0x06];
     const CD_SIG: [u8; 4] = [0x50, 0x4B, 0x01, 0x02];
     const LH_SIG: [u8; 4] = [0x50, 0x4B, 0x03, 0x04];
@@ -493,7 +502,8 @@ fn bad_version_needed(bytes: &[u8]) -> Vec<(String, u16)> {
             .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
     };
     let search_start = bytes.len().saturating_sub(22 + 65535);
-    let Some(eocd) = bytes[search_start..]
+    let Some(eocd) = bytes
+        .from(search_start)
         .windows(4)
         .rposition(|w| w == EOCD_SIG)
         .map(|p| search_start + p)
@@ -505,7 +515,7 @@ fn bad_version_needed(bytes: &[u8]) -> Vec<(String, u16)> {
     };
     let mut pos = offset as usize;
     for _ in 0..count {
-        if bytes.get(pos..pos + 4) != Some(&CD_SIG[..]) {
+        if !bytes.is_at(pos, &CD_SIG) {
             break;
         }
         let (Some(nl), Some(el), Some(cl), Some(lho)) = (
@@ -520,11 +530,11 @@ fn bad_version_needed(bytes: &[u8]) -> Vec<(String, u16)> {
         let Some(name) = bytes.get(pos + 46..pos + 46 + nl) else {
             break;
         };
-        if bytes.get(lho..lho + 4) == Some(&LH_SIG[..])
+        if bytes.is_at(lho, &LH_SIG)
             && let Some(v) = le16(lho + 4)
             && !matches!(v, 10 | 20 | 45)
         {
-            out.push((String::from_utf8_lossy(name).into_owned(), v));
+            out.push((String::from_utf8_lossy(&name).into_owned(), v));
         }
         pos += 46 + nl + el + cl;
     }
@@ -557,7 +567,7 @@ pub(crate) enum ZipFault {
 /// directory's compressed size, with or without its optional signature.
 /// ZIP64 sizes are not followed, and a structure the walk cannot follow
 /// yields nothing, as elsewhere.
-pub(crate) fn zip_structure_faults(bytes: &[u8]) -> Vec<(String, ZipFault)> {
+pub(crate) fn zip_structure_faults(bytes: &Raw) -> Vec<(String, ZipFault)> {
     const EOCD_SIG: [u8; 4] = [0x50, 0x4B, 0x05, 0x06];
     const CD_SIG: [u8; 4] = [0x50, 0x4B, 0x01, 0x02];
     const LH_SIG: [u8; 4] = [0x50, 0x4B, 0x03, 0x04];
@@ -574,7 +584,8 @@ pub(crate) fn zip_structure_faults(bytes: &[u8]) -> Vec<(String, ZipFault)> {
             .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
     };
     let search_start = bytes.len().saturating_sub(22 + 65535);
-    let Some(eocd) = bytes[search_start..]
+    let Some(eocd) = bytes
+        .from(search_start)
         .windows(4)
         .rposition(|w| w == EOCD_SIG)
         .map(|p| search_start + p)
@@ -597,7 +608,7 @@ pub(crate) fn zip_structure_faults(bytes: &[u8]) -> Vec<(String, ZipFault)> {
     };
     let mut pos = cd_start;
     for _ in 0..count {
-        if bytes.get(pos..pos + 4) != Some(&CD_SIG[..]) {
+        if !bytes.is_at(pos, &CD_SIG) {
             break;
         }
         let (Some(flags), Some(crc), Some(csize), Some(nl), Some(el), Some(cl), Some(lho)) = (
@@ -615,13 +626,13 @@ pub(crate) fn zip_structure_faults(bytes: &[u8]) -> Vec<(String, ZipFault)> {
         let Some(name) = bytes.get(pos + 46..pos + 46 + nl) else {
             break;
         };
-        let name = String::from_utf8_lossy(name).into_owned();
+        let name = String::from_utf8_lossy(&name).into_owned();
         pos += 46 + nl + el + cl;
         if lho == u32::MAX {
             continue;
         }
         let local = lho as usize + shift;
-        if bytes.get(local..local + 4) != Some(&LH_SIG[..]) {
+        if !bytes.is_at(local, &LH_SIG) {
             out.push((name, ZipFault::NoLocalHeader));
             continue;
         }
@@ -633,9 +644,8 @@ pub(crate) fn zip_structure_faults(bytes: &[u8]) -> Vec<(String, ZipFault)> {
         };
         let end = local + 30 + lnl as usize + lel as usize + csize as usize;
         let crc = crc.to_le_bytes();
-        let signed = bytes.get(end..end + 4) == Some(&DD_SIG[..])
-            && bytes.get(end + 4..end + 8) == Some(&crc[..]);
-        let unsigned = bytes.get(end..end + 4) == Some(&crc[..]);
+        let signed = bytes.is_at(end, &DD_SIG) && bytes.is_at(end + 4, &crc);
+        let unsigned = bytes.is_at(end, &crc);
         if !signed && !unsigned {
             out.push((name, ZipFault::MissingDataDescriptor));
         }
@@ -643,9 +653,218 @@ pub(crate) fn zip_structure_faults(bytes: &[u8]) -> Vec<(String, ZipFault)> {
     out
 }
 
+/// Where a book's bytes are. A file stays on disk and is read as the checks
+/// ask, so a book costs the memory of what is looked at, not of its images,
+/// audio and fonts.
+pub(crate) enum Source {
+    Memory(Cursor<Vec<u8>>),
+    File(BufReader<File>, Watch),
+}
+
+/// Tells a book that is broken from one that could not be read: a disk that
+/// is unplugged, or a file rewritten while the checks run, must end as an
+/// I/O error and not as findings about the book.
+#[derive(Clone)]
+pub(crate) struct Watch {
+    file: Arc<File>,
+    before: (u64, Option<SystemTime>),
+    failed: Arc<Mutex<Option<std::io::Error>>>,
+}
+
+impl Watch {
+    fn new(file: &File) -> std::io::Result<Watch> {
+        let file = file.try_clone()?;
+        Ok(Watch {
+            before: Watch::state(&file)?,
+            file: Arc::new(file),
+            failed: Arc::default(),
+        })
+    }
+
+    fn state(file: &File) -> std::io::Result<(u64, Option<SystemTime>)> {
+        let m = file.metadata()?;
+        Ok((m.len(), m.modified().ok()))
+    }
+
+    /// Keep the first error the operating system gave. A read past the end
+    /// or a seek before the start is the archive's own fault and has no
+    /// error number, or is `InvalidInput`.
+    fn note<T>(&self, result: std::io::Result<T>) -> std::io::Result<T> {
+        if let Err(e) = &result
+            && let Some(code) = e.raw_os_error()
+            && e.kind() != std::io::ErrorKind::InvalidInput
+            && let Ok(mut failed) = self.failed.lock()
+        {
+            failed.get_or_insert_with(|| std::io::Error::from_raw_os_error(code));
+        }
+        result
+    }
+
+    /// Asked once the checks are done.
+    pub(crate) fn finish(&self) -> std::io::Result<()> {
+        if let Some(e) = self.failed.lock().ok().and_then(|mut f| f.take()) {
+            return Err(e);
+        }
+        if Watch::state(&self.file)? != self.before {
+            return Err(std::io::Error::other(
+                "the file was changed while it was being checked",
+            ));
+        }
+        Ok(())
+    }
+}
+
+impl Source {
+    /// `None` for a book held in memory, which nothing can change.
+    pub(crate) fn watch(&self) -> Option<Watch> {
+        match self {
+            Source::Memory(_) => None,
+            Source::File(_, watch) => Some(watch.clone()),
+        }
+    }
+
+    /// A book on disk. What cannot be sought in (a pipe, `/dev/stdin`) is
+    /// read whole.
+    pub(crate) fn open(path: &Path) -> std::io::Result<Source> {
+        let mut file = File::open(path)?;
+        if file.metadata()?.is_file() {
+            let watch = Watch::new(&file)?;
+            return Ok(Source::File(BufReader::new(file), watch));
+        }
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
+        Ok(Source::Memory(Cursor::new(bytes)))
+    }
+
+    fn raw(&mut self) -> Raw<'_> {
+        match self {
+            Source::Memory(c) => Raw::Memory(c.get_ref()),
+            Source::File(f, watch) => Raw::file(f.get_mut(), watch),
+        }
+    }
+}
+
+impl Read for Source {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        match self {
+            Source::Memory(c) => c.read(buf),
+            Source::File(f, watch) => watch.note(f.read(buf)),
+        }
+    }
+}
+
+impl Seek for Source {
+    fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
+        match self {
+            Source::Memory(c) => c.seek(pos),
+            Source::File(f, watch) => watch.note(f.seek(pos)),
+        }
+    }
+}
+
+/// The archive's raw bytes, for the scans zip has no answer to. Of a file,
+/// the end is held (the end record and the central directory), and the rest
+/// is read where a scan looks: 30 bytes or fewer per entry.
+pub(crate) enum Raw<'a> {
+    Memory(&'a [u8]),
+    File {
+        file: RefCell<&'a mut File>,
+        watch: &'a Watch,
+        len: usize,
+        tail_at: usize,
+        tail: Vec<u8>,
+    },
+}
+
+impl<'a> Raw<'a> {
+    fn file(file: &'a mut File, watch: &'a Watch) -> Raw<'a> {
+        let len = watch.before.0 as usize;
+        let mut raw = Raw::File {
+            file: RefCell::new(file),
+            watch,
+            len,
+            tail_at: len,
+            tail: Vec::new(),
+        };
+        raw.hold_from(len.saturating_sub(22 + 65535));
+        // The central directory ends where the end record starts.
+        let end = raw.from(raw.len().saturating_sub(22 + 65535));
+        let directory = end
+            .windows(4)
+            .rposition(|w| w == b"PK\x05\x06")
+            .and_then(|p| {
+                let size = end.get(p + 12..p + 16)?;
+                let size = u32::from_le_bytes([size[0], size[1], size[2], size[3]]) as usize;
+                (len - end.len() + p).checked_sub(size)
+            });
+        drop(end);
+        if let Some(at) = directory {
+            raw.hold_from(at);
+        }
+        raw
+    }
+
+    fn hold_from(&mut self, at: usize) {
+        let held = self.get(at..self.len()).map(Cow::into_owned);
+        if let (Raw::File { tail_at, tail, .. }, Some(held)) = (self, held)
+            && at < *tail_at
+        {
+            (*tail_at, *tail) = (at, held);
+        }
+    }
+
+    fn len(&self) -> usize {
+        match self {
+            Raw::Memory(b) => b.len(),
+            Raw::File { len, .. } => *len,
+        }
+    }
+
+    fn get(&self, r: Range<usize>) -> Option<Cow<'_, [u8]>> {
+        match self {
+            Raw::Memory(b) => b.get(r).map(Cow::Borrowed),
+            Raw::File {
+                file,
+                watch,
+                len,
+                tail_at,
+                tail,
+            } => {
+                if r.start > r.end || r.end > *len {
+                    return None;
+                }
+                if r.start >= *tail_at {
+                    return tail
+                        .get(r.start - tail_at..r.end - tail_at)
+                        .map(Cow::Borrowed);
+                }
+                let mut file = file.borrow_mut();
+                let mut buf = vec![0; r.len()];
+                watch
+                    .note(file.seek(SeekFrom::Start(r.start as u64)))
+                    .ok()?;
+                watch.note(file.read_exact(&mut buf)).ok()?;
+                Some(Cow::Owned(buf))
+            }
+        }
+    }
+
+    fn is_at(&self, at: usize, sig: &[u8]) -> bool {
+        self.get(at..at + sig.len()).is_some_and(|b| *b == *sig)
+    }
+
+    fn from(&self, at: usize) -> Cow<'_, [u8]> {
+        self.get(at..self.len()).unwrap_or_default()
+    }
+
+    fn head(&self, n: usize) -> Cow<'_, [u8]> {
+        self.get(0..n.min(self.len())).unwrap_or_default()
+    }
+}
+
 /// An opened EPUB container.
 pub struct Ocf {
-    archive: ZipArchive<Cursor<Vec<u8>>>,
+    archive: ZipArchive<Source>,
     /// All entry names, in archive order.
     pub names: Vec<String>,
     /// File-name findings only EPUB 3.3 makes, held until the version is
@@ -676,8 +895,7 @@ pub struct Ocf {
     book_budget: u64,
     /// Entries already inflated, so reading one again is a copy rather than
     /// a second decompression. See [`MAX_READ_CACHE_BYTES`].
-    read_cache: HashMap<String, Vec<u8>>,
-    read_cache_bytes: u64,
+    read_cache: ReadCache,
     /// Container paths named by a `<CipherReference>` in
     /// `META-INF/encryption.xml`, filled in by [`check_encryption`].
     encrypted: std::collections::HashSet<String>,
@@ -866,10 +1084,50 @@ pub(crate) const MAX_ENTRY_BYTES: u64 = 64 * 1024 * 1024;
 /// The checks ask for the same entry many times: on the shelf, one book's 413
 /// entries were read 4,777 times, its stylesheets about 400 times each, once
 /// per chapter that links them, and decompression was 15% of the whole run.
-/// The largest book on the shelf reads 25.5 MB in all, so 64 MiB holds every
-/// real book whole, while a hostile one can add at most this much to the
-/// peak; past it, entries are simply read the old way.
-pub(crate) const MAX_READ_CACHE_BYTES: u64 = 64 * 1024 * 1024;
+/// What is read again soon is a chapter's own file and the style sheets, so
+/// the entries read last are kept and the rest let go. It was 64 MiB and kept
+/// every book whole: a textbook with 25 MB of markup took 94 MB, against 76
+/// at 4 MiB, in the same time (2026-12-27).
+pub(crate) const MAX_READ_CACHE_BYTES: usize = 4 * 1024 * 1024;
+
+/// The entries read last, up to [`MAX_READ_CACHE_BYTES`]. The newest is kept
+/// whatever its size.
+#[derive(Default)]
+struct ReadCache {
+    /// Each entry's bytes, and when it was last asked for.
+    entries: HashMap<String, (Vec<u8>, u64)>,
+    /// The same, oldest first.
+    by_age: BTreeMap<u64, String>,
+    clock: u64,
+    bytes: usize,
+}
+
+impl ReadCache {
+    fn get(&mut self, name: &str) -> Option<Vec<u8>> {
+        let (bytes, used) = self.entries.get_mut(name)?;
+        self.clock += 1;
+        if let Some(name) = self.by_age.remove(used) {
+            self.by_age.insert(self.clock, name);
+        }
+        *used = self.clock;
+        Some(bytes.clone())
+    }
+
+    /// `name` is not in the cache.
+    fn insert(&mut self, name: &str, bytes: Vec<u8>) {
+        self.bytes += bytes.len();
+        while self.bytes > MAX_READ_CACHE_BYTES
+            && let Some((_, oldest)) = self.by_age.pop_first()
+        {
+            if let Some((gone, _)) = self.entries.remove(&oldest) {
+                self.bytes -= gone.len();
+            }
+        }
+        self.clock += 1;
+        self.by_age.insert(self.clock, name.to_string());
+        self.entries.insert(name.to_string(), (bytes, self.clock));
+    }
+}
 
 /// How many bytes [`Ocf::read`] inflates for one publication, summed over
 /// distinct entries. Past it, an entry not yet read is refused and reported
@@ -918,7 +1176,7 @@ impl Ocf {
             return None;
         }
         if let Some(bytes) = self.read_cache.get(name) {
-            return Some(bytes.clone());
+            return Some(bytes);
         }
         // One byte past the cap: reading *more* than it is what separates an
         // oversized entry from one that happens to end exactly on it.
@@ -938,10 +1196,7 @@ impl Ocf {
             self.read_total += buf.len() as u64;
             self.charged.insert(name.to_string());
         }
-        if self.read_cache_bytes + buf.len() as u64 <= MAX_READ_CACHE_BYTES {
-            self.read_cache_bytes += buf.len() as u64;
-            self.read_cache.insert(name.to_string(), buf.clone());
-        }
+        self.read_cache.insert(name, buf.clone());
         Some(buf)
     }
 }
@@ -1093,8 +1348,8 @@ enum RawHeader {
 /// so one matching byte falls through to the name checks (#80). A file
 /// shorter than 58 bytes is PKG-003, reported by the caller, and gets none
 /// of these.
-fn judge_raw_header(bytes: &[u8]) -> Option<RawHeader> {
-    let h = bytes.get(..58)?;
+fn judge_raw_header(bytes: &Raw) -> Option<RawHeader> {
+    let h = bytes.get(0..58)?;
     if h[0] != b'P' && h[1] != b'K' {
         return Some(RawHeader::BadSignature);
     }
@@ -1154,14 +1409,14 @@ fn report_raw_header(finding: RawHeader, report: &mut Report) {
 /// stable for many releases, but other JDKs were not measured. A ZIP64
 /// locator ahead of the record is left to zip. The central directory itself
 /// goes to [`java_central_directory_error`].
-fn java_end_header_error(bytes: &[u8]) -> Option<String> {
+fn java_end_header_error(bytes: &Raw) -> Option<String> {
     const ENDHDR: usize = 22;
     const CENHDR: u64 = 46;
     let sig_at = |pos: u64, sig: &[u8; 4]| {
         usize::try_from(pos)
             .ok()
             .and_then(|p| bytes.get(p..p.checked_add(4)?))
-            .is_some_and(|b| b == sig)
+            .is_some_and(|b| *b == sig[..])
     };
     let len = bytes.len();
     if len < ENDHDR {
@@ -1169,7 +1424,7 @@ fn java_end_header_error(bytes: &[u8]) -> Option<String> {
     }
     let lowest = len.saturating_sub(0xFFFF + ENDHDR);
     for pos in (lowest..=len - ENDHDR).rev() {
-        let end = &bytes[pos..pos + ENDHDR];
+        let end = bytes.get(pos..pos + ENDHDR)?;
         if end[..4] != *b"PK\x05\x06" {
             continue;
         }
@@ -1189,7 +1444,7 @@ fn java_end_header_error(bytes: &[u8]) -> Option<String> {
                 continue;
             }
         }
-        if pos >= 20 && bytes[pos - 20..pos - 16] == *b"PK\x06\x07" {
+        if pos >= 20 && bytes.is_at(pos - 20, b"PK\x06\x07") {
             return None;
         }
         if end_pos == 0 {
@@ -1205,7 +1460,7 @@ fn java_end_header_error(bytes: &[u8]) -> Option<String> {
             return Some("invalid END header (total entries count too large)".to_string());
         }
         let cen = (end_pos - cen_len) as usize..end_pos as usize;
-        return java_central_directory_error(&bytes[cen]);
+        return java_central_directory_error(&bytes.get(cen)?);
     }
     Some("zip END header not found".to_string())
 }
@@ -1321,6 +1576,12 @@ fn java_central_directory_error(cen: &[u8]) -> Option<String> {
 /// fatal condition, so nothing else is checked (confirmed via real
 /// fixtures pairing PKG-008 alone with "no other errors or warnings").
 pub fn open(bytes: Vec<u8>, report: &mut Report) -> Option<Ocf> {
+    open_source(Source::Memory(Cursor::new(bytes)), report)
+}
+
+/// [`open`] for a book wherever it is.
+pub(crate) fn open_source(mut source: Source, report: &mut Report) -> Option<Ocf> {
+    let bytes = source.raw();
     // PKG-003: epubcheck's `OCFZipChecker` reads a **58-byte** header and
     // reports this when the file cannot fill it - so it covers any container
     // shorter than that, not only an empty one, which is all we had (#80).
@@ -1342,7 +1603,7 @@ pub fn open(bytes: Vec<u8>, report: &mut Report) -> Option<Ocf> {
             if n == 0 { vec![] } else { vec![n.to_string()] },
         );
     }
-    if bytes.is_empty() {
+    if bytes.len() == 0 {
         report.push_rule(
             PKG_008,
             Severity::Fatal,
@@ -1359,7 +1620,8 @@ pub fn open(bytes: Vec<u8>, report: &mut Report) -> Option<Ocf> {
     // expecting *both* PKG-004 and PKG-008 together, vs. others (a
     // generic truncated archive with no recognizable format) expecting
     // PKG-008 alone.
-    let looks_like_other_format = crate::image::sniff_image_type(&bytes).is_some();
+    let looks_like_other_format =
+        crate::image::sniff_image_type(&bytes.head(SIGNATURE_BYTES as usize)).is_some();
     // The `zip` crate's own `ZipArchive` de-duplicates entries sharing a
     // name into a single slot internally (a later central-directory record
     // silently overwrites an earlier one in its IndexMap), so its own
@@ -1373,9 +1635,11 @@ pub fn open(bytes: Vec<u8>, report: &mut Report) -> Option<Ocf> {
     let raw_header = judge_raw_header(&bytes);
     // Java's reader is asked first: where it and zip choose different
     // end records, epubcheck has already refused the archive.
-    let opened = match java_end_header_error(&bytes) {
+    let java = java_end_header_error(&bytes);
+    drop(bytes);
+    let opened = match java {
         Some(e) => Err(e),
-        None => ZipArchive::new(Cursor::new(bytes)).map_err(|e| e.to_string()),
+        None => ZipArchive::new(source).map_err(|e| e.to_string()),
     };
     let mut archive = match opened {
         Ok(a) => a,
@@ -1672,8 +1936,7 @@ pub fn open(bytes: Vec<u8>, report: &mut Report) -> Option<Ocf> {
         charged: std::collections::HashSet::new(),
         over_budget: Vec::new(),
         book_budget: MAX_BOOK_BYTES,
-        read_cache: HashMap::new(),
-        read_cache_bytes: 0,
+        read_cache: ReadCache::default(),
         encrypted: std::collections::HashSet::new(),
         encrypted_forbidden: std::collections::HashSet::new(),
         reads_suspended: false,
@@ -2818,6 +3081,43 @@ mod book_budget_tests {
         z.finish().unwrap().into_inner()
     }
 
+    /// The style sheet every chapter links stays, whatever passes by.
+    #[test]
+    fn the_cache_lets_the_oldest_go() {
+        let mut c = super::ReadCache::default();
+        let quarter = super::MAX_READ_CACHE_BYTES / 4;
+        c.insert("css", vec![1; quarter]);
+        for i in 0..20 {
+            c.insert(&format!("chapter{i}"), vec![2; quarter]);
+            assert_eq!(c.get("css").map(|b| b.len()), Some(quarter), "{i}");
+            assert!(c.bytes <= super::MAX_READ_CACHE_BYTES);
+        }
+        assert!(c.get("chapter19").is_some() && c.get("chapter0").is_none());
+        assert_eq!(c.entries.len(), c.by_age.len());
+        c.insert("huge", vec![3; super::MAX_READ_CACHE_BYTES + 1]);
+        assert!(c.get("huge").is_some() && c.get("css").is_none());
+        c.insert("next", vec![4; 1]);
+        assert_eq!((c.entries.len(), c.bytes), (1, 1));
+    }
+
+    /// A file that changes, or a disk that fails, is not a broken book.
+    #[test]
+    fn a_failed_read_is_no_finding() {
+        let path = std::env::temp_dir().join(format!("epubveri-watch-{}", std::process::id()));
+        std::fs::write(&path, container(&[("a", 10)])).unwrap();
+        let watch = super::Source::open(&path).unwrap().watch().unwrap();
+        assert!(watch.finish().is_ok());
+        let past_the_end = std::io::Error::from(std::io::ErrorKind::UnexpectedEof);
+        assert!(watch.note::<()>(Err(past_the_end)).is_err());
+        assert!(watch.finish().is_ok(), "the archive's own fault");
+        let unplugged = std::io::Error::from_raw_os_error(5);
+        assert!(watch.note::<()>(Err(unplugged)).is_err());
+        assert_eq!(watch.finish().unwrap_err().raw_os_error(), Some(5));
+        std::fs::write(&path, b"shorter").unwrap();
+        assert!(watch.finish().is_err(), "rewritten");
+        std::fs::remove_file(&path).unwrap();
+    }
+
     /// The budget is charged once per entry on its first read; once it is
     /// spent, a new entry is refused and reported by name, and an entry
     /// already read stays readable.
@@ -3297,7 +3597,7 @@ mod unreadable_header_tests {
         let mut d = w.finish().unwrap().into_inner();
         let second = d.windows(4).rposition(|b| b == b"PK\x01\x02").unwrap();
         patch(&mut d, second);
-        crate::ocf::java_end_header_error(&d)
+        crate::ocf::java_end_header_error(&crate::ocf::Raw::Memory(&d))
     }
 
     /// Grow the central directory by `data`, placed after the entry's name.
@@ -3604,7 +3904,7 @@ mod container_document_tests {
         let x = c("version=\"1.0\"", &format!("<rootfiles>{RF}</rootfiles>"));
         for v in ["2.0", "3.0"] {
             let mut b = book(v, &x, &[]);
-            assert!(crate::ocf::bad_version_needed(&b).is_empty());
+            assert!(crate::ocf::bad_version_needed(&crate::ocf::Raw::Memory(&b)).is_empty());
             // The last local header in the file is `toc.ncx`/`nav.xhtml`'s:
             // patch its version-needed field to 63.
             let lh = b
@@ -3612,7 +3912,7 @@ mod container_document_tests {
                 .rposition(|w| w == [0x50, 0x4B, 0x03, 0x04])
                 .unwrap();
             b[lh + 4..lh + 6].copy_from_slice(&63u16.to_le_bytes());
-            let got = crate::ocf::bad_version_needed(&b);
+            let got = crate::ocf::bad_version_needed(&crate::ocf::Raw::Memory(&b));
             assert_eq!(got.len(), 1);
             assert_eq!(got[0].1, 63);
             assert_eq!(
@@ -3636,7 +3936,7 @@ mod container_document_tests {
         let x = c("version=\"1.0\"", &format!("<rootfiles>{RF}</rootfiles>"));
         for v in ["2.0", "3.0"] {
             let mut b = book(v, &x, &[]);
-            assert!(zip_structure_faults(&b).is_empty());
+            assert!(zip_structure_faults(&crate::ocf::Raw::Memory(&b)).is_empty());
             // Set bit 3 on the last entry, in both its headers.
             let lh = b
                 .windows(4)
@@ -3648,7 +3948,7 @@ mod container_document_tests {
                 .unwrap();
             b[lh + 6] |= 0x08;
             b[cd + 8] |= 0x08;
-            let got = zip_structure_faults(&b);
+            let got = zip_structure_faults(&crate::ocf::Raw::Memory(&b));
             assert_eq!(got.len(), 1);
             assert_eq!(got[0].1, ZipFault::MissingDataDescriptor);
             let ids: Vec<_> = crate::validate_bytes(b)
@@ -3669,7 +3969,7 @@ mod container_document_tests {
         streamed.write_all(b"hello hello hello").unwrap();
         let streamed = streamed.finish().unwrap().into_inner();
         assert!(streamed.windows(4).any(|w| w == [0x50, 0x4B, 0x07, 0x08]));
-        assert!(zip_structure_faults(&streamed).is_empty());
+        assert!(zip_structure_faults(&crate::ocf::Raw::Memory(&streamed)).is_empty());
     }
 
     /// SPEC-008, ZIP application note § 4.3.2 (EPUB 3.3 § 4.3.2, OCF 2.0.1
@@ -3684,7 +3984,7 @@ mod container_document_tests {
             // A whole prefix moves every header alike: readers shift, clean.
             let mut prefixed = vec![0u8; 100];
             prefixed.extend_from_slice(&b);
-            assert!(zip_structure_faults(&prefixed).is_empty());
+            assert!(zip_structure_faults(&crate::ocf::Raw::Memory(&prefixed)).is_empty());
             // 22 bytes inside `mimetype`'s data move every header after it,
             // but not `mimetype`'s own: it alone is lost.
             let mut grown = b[..40].to_vec();
@@ -3692,7 +3992,7 @@ mod container_document_tests {
             grown.extend_from_slice(&[0u8; 18]);
             grown.extend_from_slice(&b[40..]);
             assert_eq!(
-                zip_structure_faults(&grown),
+                zip_structure_faults(&crate::ocf::Raw::Memory(&grown)),
                 [("mimetype".to_string(), ZipFault::NoLocalHeader)]
             );
             let ids: Vec<_> = crate::validate_bytes(grown)

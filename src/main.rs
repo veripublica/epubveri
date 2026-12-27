@@ -563,13 +563,9 @@ fn run(
         .map(|(path, r)| {
             (
                 path,
-                r.map(|report| {
-                    if usage {
-                        return report;
-                    }
-                    let mut out = report.clone();
-                    out.messages.retain(|m| shown_to_a_reader(m, usage));
-                    out
+                r.map(|mut report| {
+                    report.messages.retain(|m| shown_to_a_reader(m, usage));
+                    report
                 }),
             )
         })

@@ -121,9 +121,10 @@ The tail matters more than the average here. In a 512 MB container or inside a
 mobile application, epubcheck's typical book is already near the limit and a
 quarter of this library is past it (149 of 574).
 
-Part of epubveri's figure is deliberate: it keeps each decompressed file, up to
-a fixed 64 MiB, instead of decompressing it again, which costs a few MiB and
-saves time.
+Part of epubveri's figure is deliberate: up to 0.62.0 it kept each decompressed
+file, up to a fixed 64 MiB, instead of decompressing it again. Later versions
+keep only the files read last, 4 MiB of them, and leave a book given by path on
+disk instead of reading it whole, so they need less than the table says.
 
 ## Disk and deployment
 

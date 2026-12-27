@@ -8,6 +8,20 @@ epubveri is pre-1.0, so breaking changes land as minor-version bumps
 (`0.x.0`), per [Cargo's SemVer compatibility
 rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 
+## [Unreleased]
+
+### Changed
+
+- **A book given by path stays on disk** (CLI, `validate_path*` and
+  `accessibility::check_path`) instead of being read whole into memory. An
+  85 MB book takes 18 MB of memory, not 103. No finding changes.
+  `validate_bytes*` and the npm package still hold the bytes they are given.
+- **Less memory for the rest:** images in the reading order are no longer read
+  whole, decompressed files are kept up to 4 MiB instead of 64, and the CLI no
+  longer copies the report.
+- `validate_path*` returns an `io::Error` when the file changes, or its disk
+  fails, while it is being checked.
+
 ## [0.62.0] - 2026-12-27
 
 ### Added

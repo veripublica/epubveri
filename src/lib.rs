@@ -247,8 +247,12 @@ pub fn validate_bytes_with_profile(bytes: Vec<u8>, profile: Option<&str>) -> Rep
 
 /// Validate raw EPUB bytes under explicit [`Options`] (profile + advisory).
 pub fn validate_bytes_with_options(bytes: Vec<u8>, options: &Options) -> Report {
+    validate_source(ocf::Source::Memory(std::io::Cursor::new(bytes)), options)
+}
+
+fn validate_source(source: ocf::Source, options: &Options) -> Report {
     let mut report = Report::new();
-    let mut container = match ocf::open(bytes, &mut report) {
+    let mut container = match ocf::open_source(source, &mut report) {
         Some(c) => c,
         None => return report,
     };
@@ -411,7 +415,12 @@ pub fn validate_path_with_profile(path: &Path, profile: Option<&str>) -> std::io
 
 /// Validate an EPUB file on disk under explicit [`Options`] (profile + advisory).
 pub fn validate_path_with_options(path: &Path, options: &Options) -> std::io::Result<Report> {
-    let mut report = validate_bytes_with_options(std::fs::read(path)?, options);
+    let source = ocf::Source::open(path)?;
+    let watch = source.watch();
+    let mut report = validate_source(source, options);
+    if let Some(watch) = watch {
+        watch.finish()?;
+    }
     // The file's own extension - a filesystem-level concern `validate_bytes`
     // alone can't see, since it only ever receives raw bytes with no filename
     // attached. epubcheck's `OCFExtensionChecker` splits three ways:

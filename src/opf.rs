@@ -9318,7 +9318,15 @@ fn check_text(
                                     cur = next.as_str();
                                 }
                             }
-                            if let Some(orig) = name_index.get(&nfc(path)).cloned()
+                            // Only what is asked below is read: a page of a
+                            // comic can be a PNG of several megabytes.
+                            let has_viewport = match mt.as_str() {
+                                "application/xhtml+xml" => is_epub3,
+                                "image/svg+xml" => is_epub3 && is_fixed_layout,
+                                _ => false,
+                            };
+                            if has_viewport
+                                && let Some(orig) = name_index.get(&nfc(path)).cloned()
                                 && let Some(b) = ocf.read_content(&orig)
                             {
                                 let t = crate::encoding::decode_xml(&b);
