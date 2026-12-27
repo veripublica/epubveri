@@ -367,8 +367,9 @@ Each line is a place where epubveri follows the specification and epubcheck
 
 - **It never writes to a book.**
   [epubsana](https://github.com/veripublica/epubsana) does repairs.
-- **It takes no unpacked directories.** Input is a packaged file, so
-  epubcheck's `-mode exp` has no equivalent. A directory gets exit code 2.
+- **The library takes no unpacked directories,** nor does the npm package:
+  their input is the packaged file. The command line takes one with `-i <DIR>`,
+  as epubcheck does with `-mode exp`.
 - **It does not validate DTBook,** so OPF-021, which fires only inside DTBook
   content, will never be implemented. That is the one gap in
   `docs/COVERAGE.md`. SPEC-013 asks only whether a DTBook document holds
@@ -392,7 +393,7 @@ Positional paths are not accepted.
 
 | Option | Meaning |
 |---|---|
-| `-i`, `--input <PATH>` | The input. Repeat for several; the exit code aggregates. |
+| `-i`, `--input <PATH>` | The input: an `.epub`, or a directory that holds one unpacked EPUB. Repeat for several; the exit code aggregates. |
 | `--format human\|json\|ids` | Report format; `human` is the default. |
 | `--profile dict\|edupub\|idx\|preview` | Also check against an extension profile. |
 | `-v`, `--epub-version 2\|2.0\|3\|3.0` | Validate as this version. On a disagreement PKG-001 reports it and the requested version wins, as in epubcheck. |
@@ -411,10 +412,18 @@ Positional paths are not accepted.
 | 2 | A usage error, or an input that could not be processed. |
 
 A readable but broken file gets a verdict and exit 1, even if it is not a ZIP.
-A missing file exits 2 with a full envelope holding a PKG-018 fatal. A directory
-exits 2 with `status: "error"` and the reason in `inputs[].error`. Only a wrong
+A missing file exits 2 with a full envelope holding a PKG-018 fatal. An input
+that cannot be read, or a directory that is no unpacked EPUB, exits 2 with
+`status: "error"` and the reason in `inputs[].error`. Only a wrong
 command line leaves stdout empty, so parse stdout first and fall back to stderr.
 epubcheck has no exit code 2.
+
+**A directory** is read as the package it would be: the same checks run, and
+the files stay on disk. What only a ZIP can get wrong (the order and compression
+of `mimetype`, SPEC-004, SPEC-007) cannot be found there, so check the packed
+book before you publish it. `.git`, `.DS_Store`, `Thumbs.db` and the like are
+left out; any other name is the book's, a hidden one too. A symbolic link, and
+a directory with neither `mimetype` nor `META-INF`, are exit code 2.
 
 ## Output
 

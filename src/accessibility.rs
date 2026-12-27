@@ -319,6 +319,18 @@ pub fn check_path(path: &std::path::Path, options: &Options) -> std::io::Result<
     Ok(out)
 }
 
+/// The CLI's `-i <DIR>`; see [`crate::validate_unpacked`].
+#[doc(hidden)]
+pub fn check_unpacked(root: &std::path::Path, options: &Options) -> std::io::Result<Accessibility> {
+    let source = ocf::Source::open_directory(root)?;
+    let watch = source.watch();
+    let out = check_source(source, options);
+    if let Some(watch) = watch {
+        watch.finish()?;
+    }
+    Ok(out)
+}
+
 /// An entry by its NFC-normalized path, whichever form the zip holds.
 fn read_entry(ocf: &mut Ocf, path: &str) -> Option<Vec<u8>> {
     if ocf.has(path) {

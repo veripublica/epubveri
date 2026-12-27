@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufReader, Cursor, Read, Seek, SeekFrom};
 use std::ops::Range;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
@@ -15,6 +15,7 @@ use zip::ZipArchive;
 
 use crate::ids::*;
 use crate::report::{Position, Report, Severity, XmlErrorKind};
+use crate::unpacked::Unpacked;
 use crate::xmlext::NodeExt;
 use crate::xmlguard;
 
@@ -659,6 +660,7 @@ pub(crate) fn zip_structure_faults(bytes: &Raw) -> Vec<(String, ZipFault)> {
 pub(crate) enum Source {
     Memory(Cursor<Vec<u8>>),
     File(BufReader<File>, Watch),
+    Directory(BufReader<Unpacked>, Watch),
 }
 
 /// Tells a book that is broken from one that could not be read: a disk that
@@ -666,24 +668,35 @@ pub(crate) enum Source {
 /// I/O error and not as findings about the book.
 #[derive(Clone)]
 pub(crate) struct Watch {
-    file: Arc<File>,
-    before: (u64, Option<SystemTime>),
+    files: Arc<Vec<(Watched, State)>>,
     failed: Arc<Mutex<Option<std::io::Error>>>,
 }
 
+/// A file's length and when it was last written.
+type State = (u64, Option<SystemTime>);
+
+enum Watched {
+    Open(File),
+    Path(PathBuf),
+}
+
+impl Watched {
+    fn state(&self) -> std::io::Result<State> {
+        let m = match self {
+            Watched::Open(file) => file.metadata()?,
+            Watched::Path(path) => std::fs::metadata(path)?,
+        };
+        Ok((m.len(), m.modified().ok()))
+    }
+}
+
 impl Watch {
-    fn new(file: &File) -> std::io::Result<Watch> {
-        let file = file.try_clone()?;
+    fn new(files: impl Iterator<Item = Watched>) -> std::io::Result<Watch> {
+        let files = files.map(|f| f.state().map(|state| (f, state)));
         Ok(Watch {
-            before: Watch::state(&file)?,
-            file: Arc::new(file),
+            files: Arc::new(files.collect::<std::io::Result<_>>()?),
             failed: Arc::default(),
         })
-    }
-
-    fn state(file: &File) -> std::io::Result<(u64, Option<SystemTime>)> {
-        let m = file.metadata()?;
-        Ok((m.len(), m.modified().ok()))
     }
 
     /// Keep the first error the operating system gave. A read past the end
@@ -705,10 +718,12 @@ impl Watch {
         if let Some(e) = self.failed.lock().ok().and_then(|mut f| f.take()) {
             return Err(e);
         }
-        if Watch::state(&self.file)? != self.before {
-            return Err(std::io::Error::other(
-                "the file was changed while it was being checked",
-            ));
+        for (file, before) in self.files.iter() {
+            if file.state()? != *before {
+                return Err(std::io::Error::other(
+                    "the file was changed while it was being checked",
+                ));
+            }
         }
         Ok(())
     }
@@ -719,7 +734,7 @@ impl Source {
     pub(crate) fn watch(&self) -> Option<Watch> {
         match self {
             Source::Memory(_) => None,
-            Source::File(_, watch) => Some(watch.clone()),
+            Source::File(_, watch) | Source::Directory(_, watch) => Some(watch.clone()),
         }
     }
 
@@ -728,7 +743,7 @@ impl Source {
     pub(crate) fn open(path: &Path) -> std::io::Result<Source> {
         let mut file = File::open(path)?;
         if file.metadata()?.is_file() {
-            let watch = Watch::new(&file)?;
+            let watch = Watch::new(std::iter::once(Watched::Open(file.try_clone()?)))?;
             return Ok(Source::File(BufReader::new(file), watch));
         }
         let mut bytes = Vec::new();
@@ -736,10 +751,24 @@ impl Source {
         Ok(Source::Memory(Cursor::new(bytes)))
     }
 
+    /// An unpacked book; see [`crate::unpacked`].
+    pub(crate) fn open_directory(root: &Path) -> std::io::Result<Source> {
+        let book = Unpacked::open(root)?;
+        let watch = Watch::new(book.files().map(|p| Watched::Path(p.to_path_buf())))?;
+        Ok(Source::Directory(BufReader::new(book), watch))
+    }
+
     fn raw(&mut self) -> Raw<'_> {
         match self {
             Source::Memory(c) => Raw::Memory(c.get_ref()),
-            Source::File(f, watch) => Raw::file(f.get_mut(), watch),
+            Source::File(f, watch) => {
+                let len = watch.files.first().map_or(0, |(_, state)| state.0);
+                Raw::file(f.get_mut(), len, watch)
+            }
+            Source::Directory(d, watch) => {
+                let len = d.get_ref().len();
+                Raw::file(d.get_mut(), len, watch)
+            }
         }
     }
 }
@@ -749,6 +778,7 @@ impl Read for Source {
         match self {
             Source::Memory(c) => c.read(buf),
             Source::File(f, watch) => watch.note(f.read(buf)),
+            Source::Directory(d, watch) => watch.note(d.read(buf)),
         }
     }
 }
@@ -758,6 +788,7 @@ impl Seek for Source {
         match self {
             Source::Memory(c) => c.seek(pos),
             Source::File(f, watch) => watch.note(f.seek(pos)),
+            Source::Directory(d, watch) => watch.note(d.seek(pos)),
         }
     }
 }
@@ -768,7 +799,7 @@ impl Seek for Source {
 pub(crate) enum Raw<'a> {
     Memory(&'a [u8]),
     File {
-        file: RefCell<&'a mut File>,
+        file: RefCell<&'a mut dyn ReadSeek>,
         watch: &'a Watch,
         len: usize,
         tail_at: usize,
@@ -776,9 +807,13 @@ pub(crate) enum Raw<'a> {
     },
 }
 
+pub(crate) trait ReadSeek: Read + Seek {}
+
+impl<T: Read + Seek> ReadSeek for T {}
+
 impl<'a> Raw<'a> {
-    fn file(file: &'a mut File, watch: &'a Watch) -> Raw<'a> {
-        let len = watch.before.0 as usize;
+    fn file(file: &'a mut dyn ReadSeek, len: u64, watch: &'a Watch) -> Raw<'a> {
+        let len = len as usize;
         let mut raw = Raw::File {
             file: RefCell::new(file),
             watch,

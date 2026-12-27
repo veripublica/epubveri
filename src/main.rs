@@ -28,8 +28,12 @@ USAGE:
     epubveri -i a.epub -i b.epub [OPTIONS]   validate several; report on each
 
 OPTIONS:
-    -i, --input <PATH>     The input. The only input form; positional paths are
-                           not accepted. Repeat to validate several inputs.
+    -i, --input <PATH>     The input: an .epub file, or a directory that holds
+                           ONE unpacked EPUB (not a folder of books). The only
+                           input form; positional paths are not accepted.
+                           Repeat to validate several inputs. In a directory,
+                           .git, .DS_Store and the like are left out, and a
+                           symbolic link is an error.
         --format <FORMAT>  Report format: human (the default), json, or ids.
                            json is the shared machine envelope (one JSON object,
                            see the veripublica FORMATS spec).
@@ -491,7 +495,12 @@ fn run(
     let results: Vec<(&String, Result<epubveri::report::Report, String>)> = inputs
         .iter()
         .map(|path| {
-            let r = match epubveri::validate_path_with_options(Path::new(path), &options) {
+            let book = Path::new(path);
+            let r = match if book.is_dir() {
+                epubveri::validate_unpacked(book, &options)
+            } else {
+                epubveri::validate_path_with_options(book, &options)
+            } {
                 Ok(report) => Ok(report),
                 // A path that simply isn't there is the one I/O failure with
                 // an epubcheck message ID of its own, so it is reported as a
@@ -512,20 +521,10 @@ fn run(
                     );
                     Ok(report)
                 }
-                // A directory is the one wrong input a person arrives at on
-                // purpose rather than by typo: epubcheck validates an
-                // unpacked EPUB with `-mode exp`, so someone porting an
-                // invocation reasonably tries it here. **We take the packaged
-                // file only, by decision** — the file is the unit the
-                // veripublica tools hand to each other — so the message says
-                // that outright instead of surfacing an OS error the reader
-                // has to interpret.
-                Err(e) if e.kind() == std::io::ErrorKind::IsADirectory => Err(format!(
-                    "{path} is a directory. epubveri validates the packaged \
-                     .epub file; unpacked EPUB directories are not supported. \
-                     Zip the directory first (mimetype first and stored), or \
-                     pass the .epub file."
-                )),
+                // Not a book at all, which the message explains.
+                Err(e) if e.kind() == std::io::ErrorKind::InvalidInput && book.is_dir() => {
+                    Err(format!("{path}: {e}"))
+                }
                 Err(e) => Err(format!("cannot read {path}: {e}")),
             };
             (path, r)
@@ -579,7 +578,12 @@ fn run(
             if !accessibility || r.is_err() {
                 return None;
             }
-            epubveri::accessibility::check_path(Path::new(path), &options).ok()
+            let book = Path::new(path);
+            if book.is_dir() {
+                epubveri::accessibility::check_unpacked(book, &options).ok()
+            } else {
+                epubveri::accessibility::check_path(book, &options).ok()
+            }
         })
         .collect();
 
@@ -622,7 +626,15 @@ fn run(
         let multi = results.len() > 1;
         for ((path, r), a11y) in results.iter().zip(&accessibility) {
             match r {
-                Ok(report) => print_report(report, path, format, multi, sort),
+                Ok(report) => {
+                    print_report(report, path, format, multi, sort);
+                    if format == "human" && Path::new(path).is_dir() {
+                        println!(
+                            "  An unpacked directory was checked. What only the packed .epub can \
+                             get wrong, such as a compressed mimetype, was not."
+                        );
+                    }
+                }
                 Err(e) => eprintln!("error: {e}"),
             }
             if let Some(a) = a11y {

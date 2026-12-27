@@ -125,6 +125,9 @@ epubsana/epublift follow in their next releases.
   64 MiB (`LIM-001` past it) and one publication to 256 MiB across its
   entries (`LIM-002`). Neither is a silent skip: a resource refused is
   named in the report.
+- **`unpacked.rs`** — the command line's `-i <DIR>`: an unpacked book as a ZIP
+  archive that exists nowhere. Its headers are made in memory and the files'
+  contents are read from disk, so every check runs on it unchanged.
 - **`opf.rs`** — the package document: metadata, manifest, spine,
   declared media-types, the navigation-document requirement, broken
   internal references. This is the largest file in the project by a

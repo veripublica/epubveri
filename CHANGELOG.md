@@ -10,6 +10,16 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 
 ## [Unreleased]
 
+### Added
+
+- **`-i <DIR>` checks an unpacked EPUB** (milahu, #156, #158), a directory that
+  holds one book. It runs the same checks as on the packed book, and the files
+  stay on disk. Of 1,291 test books, 1,273 give the same result packed and
+  unpacked; the others have a fault only a ZIP can have, or two names macOS
+  cannot keep apart. `.git`, `.DS_Store` and the like are left out. A symbolic
+  link, or a directory with neither `mimetype` nor `META-INF`, is exit code 2.
+  Command line only: the library and the npm package take the packaged file.
+
 ### Changed
 
 - **A book given by path stays on disk** (CLI, `validate_path*` and

@@ -57,6 +57,7 @@ pub mod schematron;
 pub mod smil;
 pub mod ssv;
 pub mod svg;
+mod unpacked;
 pub mod url;
 pub mod xmlext;
 pub mod xmlguard;
@@ -248,6 +249,19 @@ pub fn validate_bytes_with_profile(bytes: Vec<u8>, profile: Option<&str>) -> Rep
 /// Validate raw EPUB bytes under explicit [`Options`] (profile + advisory).
 pub fn validate_bytes_with_options(bytes: Vec<u8>, options: &Options) -> Report {
     validate_source(ocf::Source::Memory(std::io::Cursor::new(bytes)), options)
+}
+
+/// The CLI's `-i <DIR>`: an unpacked book. Not part of the library's API,
+/// which takes the packaged file.
+#[doc(hidden)]
+pub fn validate_unpacked(root: &Path, options: &Options) -> std::io::Result<Report> {
+    let source = ocf::Source::open_directory(root)?;
+    let watch = source.watch();
+    let report = validate_source(source, options);
+    if let Some(watch) = watch {
+        watch.finish()?;
+    }
+    Ok(report)
 }
 
 fn validate_source(source: ocf::Source, options: &Options) -> Report {

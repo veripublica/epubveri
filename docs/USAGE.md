@@ -403,6 +403,16 @@ letter apart because epubcheck's flag is `-v`.
 
 ---
 
+**Check a book you have unpacked** (a folder with `mimetype` and `META-INF` in
+it), without packing it first:
+
+```sh
+epubveri -i my-book/
+```
+
+The folder must hold one book, not a collection. Check the finished `.epub` too
+before you publish it: a few faults exist only in the packed file.
+
 ## Getting help or reporting a problem
 
 - Run `epubveri --help` for the full list of options.
