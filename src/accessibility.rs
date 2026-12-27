@@ -1025,11 +1025,8 @@ fn check_document(
             "a11y.document.language_missing",
             Level::A,
             "WCAG 2.1, 3.1.1",
-            format!(
-                "nothing states the language of this {}: no lang or xml:lang on its element or \
-                 around it (the package's dc:language has no effect on content documents). \
-                 Reported once per document",
-                if n.has_attr_no_ns("alt") {
+            {
+                let this = if n.has_attr_no_ns("alt") {
                     "alt text"
                 } else {
                     "text"
@@ -1054,6 +1051,24 @@ fn check_document(
             .descendants()
             .any(|n| n.attr_no_ns("style").is_some_and(sets_colors));
     if missing.is_empty() {
+                };
+                // HTML reads `xml:lang` before `lang`, an empty one too.
+                let overridden = root
+                    .attribute(("http://www.w3.org/XML/1998/namespace", "lang"))
+                    .filter(|v| is_xml_blank(v))
+                    .and(root.attr_no_ns("lang"))
+                    .filter(|v| !is_xml_blank(v));
+                match overridden {
+                    Some(lang) => format!(
+                        "the language of this {this} is not stated: the root element's empty \
+                         xml:lang means \"unknown\" and takes precedence over its lang=\"{lang}\". \
+                         Reported once per document"
+                    ),
+                    None => format!(
+                        "nothing states the language of this {this}: no lang or xml:lang on its \
+                         element or around it (the package's dc:language has no effect on content \
+                         documents). Reported once per document"
+                    ),
         return;
     }
     let labels: HashSet<&str> = doc
@@ -1635,6 +1650,22 @@ mod tests {
     fn what_cannot_be_read_is_said() {
         let a = check_bytes(b"no zip".to_vec(), &Options::default());
         assert!(!a.checked && a.findings.is_empty() && a.not_checked.len() == 1);
+        let message = |attrs: &str| {
+            let page = page("<p>x</p>").replace(" xml:lang=\"en\"", attrs);
+            let a = check(&package("3.0", "", FULL), &page, "");
+            assert_eq!(ids(&a), ["A11Y-103"], "{attrs}");
+            a.findings[0].text.clone()
+        };
+        // `xml:lang` goes before `lang`, so an empty one hides it.
+        assert!(message(" lang=\"tr\" xml:lang=\"\"").contains("lang=\"tr\""));
+        for none in [
+            "",
+            " xml:lang=\"\"",
+            " lang=\"\"",
+            " lang=\"\" xml:lang=\"\"",
+        ] {
+            assert!(message(none).starts_with("nothing states"), "{none}");
+        }
         let a = check("<package", &page(""), "");
         assert!(!a.checked && a.manual.is_empty() && a.not_checked.len() == 1);
         assert!(a.render_human().contains("not checked"));
