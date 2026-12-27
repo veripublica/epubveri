@@ -1228,14 +1228,26 @@ pub(crate) fn classify_resource_ref(
     }
 }
 
-/// Whether a content-document grammar finding is left to another check.
+/// The attributes of the document at `path` already reported as obsolete, by
+/// element path. Collected once: asking the report for each grammar finding
+/// made a document with many of them quadratic.
+fn obsolete_attributes(report: &Report, path: &str) -> HashSet<String> {
+    report
+        .messages
+        .iter()
+        .filter(|m| m.rule == Some("htm.obsolete_attribute") && m.location.as_deref() == Some(path))
+        .filter_map(|m| m.element_path.as_ref().map(|p| p.path.clone()))
+        .collect()
+}
+
+/// Whether a content-document grammar finding is left to another check;
+/// `obsolete` is [`obsolete_attributes`].
 /// Shared by the parsed path and #139's well-formed-prefix path, so a
 /// malformed document cannot report what a well-formed one would suppress.
 fn content_blame_suppressed(
     blame: &crate::rng::Blame,
     is_epub3: bool,
-    report: &Report,
-    path: &str,
+    obsolete: &HashSet<String>,
 ) -> bool {
     // #35 (part of the #31 attribute-allowlist epic): data-* is
     // an open-ended attribute-name family RELAX NG can't
@@ -1284,12 +1296,8 @@ fn content_blame_suppressed(
     // shelf book ten `<br clear>` went from one finding each to
     // two.
     if let crate::rng::Blame::Attribute(node, a, _) = &blame
-        && let here = crate::xmlext::node_path_attr(*node, *a)
-        && report.messages.iter().any(|m| {
-            m.rule == Some("htm.obsolete_attribute")
-                && m.location.as_deref() == Some(path)
-                && m.element_path.as_ref().is_some_and(|p| p.path == here.path)
-        })
+        && !obsolete.is_empty()
+        && obsolete.contains(&crate::xmlext::node_path_attr(*node, *a).path)
     {
         return true;
     }
@@ -6091,9 +6099,8 @@ pub fn check(ocf: &mut Ocf, opf_path: &str, options: &crate::Options, report: &m
 /// survives; positions are ours to move.
 fn keep_first_undeclared(report: &mut Report, start: usize) {
     let mut seen: HashSet<String> = HashSet::new();
-    let mut i = start;
-    while i < report.messages.len() {
-        let m = &report.messages[i];
+    let found = report.messages.split_off(start);
+    report.messages.extend(found.into_iter().filter(|m| {
         if m.id == RSC_008
             && let (Some(loc), Some(raw)) = (m.location.as_deref(), m.params.first())
         {
@@ -6102,13 +6109,10 @@ fn keep_first_undeclared(report: &mut Report, start: usize) {
             } else {
                 nfc(&resolve(&parent_dir(loc), &strip_url_fragment(raw)))
             };
-            if !seen.insert(target) {
-                report.messages.remove(i);
-                continue;
-            }
+            return seen.insert(target);
         }
-        i += 1;
-    }
+        true
+    }));
 }
 
 fn check_rendition(ocf: &mut Ocf, opf_path: &str, options: &crate::Options, report: &mut Report) {
@@ -10018,6 +10022,13 @@ fn check_text(
     let mut pending_dtd_fix: Option<(usize, String, crate::htm::DtdShift)> = None;
     // ADV-004's content-document half; only ever read for an EPUB 2 book.
     let mut version_signals = ContentVersionSignals::default();
+    // The leaking hrefs the manifest pass reported, for RSC-026 on a reference.
+    let leaking_items: HashSet<String> = report
+        .messages
+        .iter()
+        .filter(|m| m.rule == Some("opf.manifest_item.href_leaks_container_root"))
+        .filter_map(|m| m.params.first().cloned())
+        .collect();
     for path in content_docs {
         if let Some((from, p, sh)) = pending_dtd_fix.take() {
             crate::htm::correct_dtd_shift(&mut report.messages[from..], &p, sh);
@@ -10273,6 +10284,7 @@ fn check_text(
                     && let Ok(pd) = parse_xml(&prefix)
                 {
                     let _positions = crate::report::LocationIndex::scope(&prefix);
+                    let obsolete = obsolete_attributes(report, &path);
                     for blame in crate::rng::validate_node_report(&xhtml_grammar, pd.root_element())
                     {
                         let node = blame.node();
@@ -10287,7 +10299,7 @@ fn check_text(
                         {
                             continue;
                         }
-                        if content_blame_suppressed(&blame, is_epub3, report, &path) {
+                        if content_blame_suppressed(&blame, is_epub3, &obsolete) {
                             continue;
                         }
                         push_blame(
@@ -10348,6 +10360,7 @@ fn check_text(
         if !is_epub3 {
             crate::htm::check_dom_epub2(&d, &path, report);
         }
+        let obsolete = obsolete_attributes(report, &path);
         if is_epub3 && is_dict_pub {
             crate::dict::check_content_doc(&d, &path, report);
         }
@@ -10583,7 +10596,7 @@ fn check_text(
         if schema_validated {
             let rule = "opf.content_document.schema_violation";
             for blame in crate::rng::validate_node_report(&xhtml_grammar, md.root_element()) {
-                if content_blame_suppressed(&blame, is_epub3, report, &path) {
+                if content_blame_suppressed(&blame, is_epub3, &obsolete) {
                     continue;
                 }
                 push_blame(report, &path, rule, &blame);
@@ -10681,7 +10694,7 @@ fn check_text(
                 if schema_validated {
                     for el in misplaced {
                         for blame in crate::rng::validate_misplaced_element(&xhtml_grammar, el) {
-                            if content_blame_suppressed(&blame, is_epub3, report, &path) {
+                            if content_blame_suppressed(&blame, is_epub3, &obsolete) {
                                 continue;
                             }
                             push_blame(
@@ -10750,12 +10763,14 @@ fn check_text(
 
         // --- MathML content model: Presentation-only at the top level,
         // annotation-xml encoding/name/content validation ---
+        let blamed = std::cell::OnceCell::new();
         for math_el in md.descendants().filter(|n| {
             n.is_element()
                 && n.tag_name().name() == "math"
                 && n.tag_name().namespace() == Some(crate::mathml::MATHML_NS)
         }) {
-            crate::mathml::check_math_element(math_el, &path, report);
+            let blamed = blamed.get_or_init(|| crate::mathml::grammar_blamed(report, &path));
+            crate::mathml::check_math_element(math_el, &path, blamed, report);
         }
 
         // **Two Schematron rules with two different contexts**, and they are
@@ -12773,19 +12788,10 @@ fn check_text(
                     // document and ours sits at the manifest. That is our
                     // position policy rather than an accident — the URL is
                     // *declared* there, which is where it has to be fixed.
-                    let already = {
-                        let u = v.trim_matches(crate::url::is_url_edge_space);
-                        report.messages.iter().any(|m| {
-                            // **The manifest pass only.** Two content
-                            // documents naming the same leaking URL are two
-                            // faults - epubcheck reports both, measured - so
-                            // this must not dedupe across them. Matching on
-                            // the rule rather than on the id is what keeps
-                            // the two cases apart.
-                            m.rule == Some("opf.manifest_item.href_leaks_container_root")
-                                && m.params.first().is_some_and(|p| p == u)
-                        })
-                    };
+                    // `leaking_items` holds **the manifest pass only.** Two
+                    // content documents naming the same leaking URL are two
+                    // faults - epubcheck reports both, measured - so this
+                    // must not dedupe across them.
                     // `remote_base_at(node).is_none()` for the same reason its two
                     // neighbours above carry it: under a `<base href>` that
                     // points somewhere remote, a relative reference resolves
@@ -12794,14 +12800,14 @@ fn check_text(
                     // the one in the loop that did not ask, and `<a href="/">`
                     // in such a document drew RSC-026 where epubcheck is
                     // silent (measured, one book).
-                    if !already
-                        && remote_base_at(node).is_none()
+                    if remote_base_at(node).is_none()
                         && !is_external(v)
                         && !v.trim_matches(crate::url::is_url_edge_space).is_empty()
                         && href_leaks_container_root(
                             &dir,
                             v.trim_matches(crate::url::is_url_edge_space),
                         )
+                        && !leaking_items.contains(v.trim_matches(crate::url::is_url_edge_space))
                     {
                         report.push_node(
                             RSC_026,

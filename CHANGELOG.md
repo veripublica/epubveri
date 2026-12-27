@@ -41,6 +41,10 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 
 ### Fixed
 
+- **A document with very many findings no longer takes quadratic time.**
+  100,000 images without `alt` took over 25 s and take 0.7 s. The same for
+  documents with many attributes that are not allowed, unknown MathML
+  elements or `<style>` elements. No finding changes.
 - **A `url()` in a `style="…"` attribute is checked** (see #160, BeckyDTP).
   It was not read at all, so a book whose image there was missing (RSC-007),
   undeclared (RSC-008) or remote (RSC-006, OPF-014) was reported valid, and

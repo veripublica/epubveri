@@ -17,6 +17,8 @@
 //!   content must also be Presentation MathML (reuses the same allowlist
 //!   walk as the top-level check).
 
+use std::collections::HashSet;
+
 use crate::ids::*;
 use crate::report::{Position, Report, Severity};
 use crate::xmlext::NodeExt;
@@ -94,17 +96,37 @@ const PRESENTATION_ENCODINGS: &[&str] = &[
 const XHTML_ENCODINGS: &[&str] = &["application/xhtml+xml", "text/html"];
 const SVG_ENCODINGS: &[&str] = &["SVG1.1"];
 
+/// Where a grammar already reported RSC-005 in the document at `path`, as line
+/// and column. Collected once per document, not asked per element.
+pub(crate) fn grammar_blamed(report: &Report, path: &str) -> HashSet<(u32, u32)> {
+    report
+        .messages
+        .iter()
+        .filter(|m| {
+            m.id == RSC_005 && m.violation_kind.is_some() && m.location.as_deref() == Some(path)
+        })
+        .filter_map(|m| m.position.map(|p| (p.line, p.column)))
+        .collect()
+}
+
 /// Entry point: checks a `<math>` element's own top-level content, plus
 /// every `annotation-xml` found anywhere within it (however deeply nested
 /// under `semantics`).
-pub(crate) fn check_math_element(math: roxmltree::Node, path: &str, report: &mut Report) {
-    check_presentation_content(math, path, report);
+///
+/// `blamed` is [`grammar_blamed`] for the document at `path`.
+pub(crate) fn check_math_element(
+    math: roxmltree::Node,
+    path: &str,
+    blamed: &HashSet<(u32, u32)>,
+    report: &mut Report,
+) {
+    check_presentation_content(math, path, blamed, report);
     for anno in math.descendants().skip(1).filter(|n| {
         n.is_element()
             && n.tag_name().name() == "annotation-xml"
             && n.tag_name().namespace() == Some(MATHML_NS)
     }) {
-        check_annotation_xml(anno, path, report);
+        check_annotation_xml(anno, path, blamed, report);
     }
 }
 
@@ -112,7 +134,12 @@ pub(crate) fn check_math_element(math: roxmltree::Node, path: &str, report: &mut
 /// `annotation`/`annotation-xml` (their content has its own, separate
 /// rules - `check_annotation_xml`). Anything else not in
 /// `PRESENTATION_ELEMENTS` is `RSC-005`.
-fn check_presentation_content(node: roxmltree::Node, path: &str, report: &mut Report) {
+fn check_presentation_content(
+    node: roxmltree::Node,
+    path: &str,
+    blamed: &HashSet<(u32, u32)>,
+    report: &mut Report,
+) {
     for child in node.children().filter(|n| n.is_element()) {
         if child.tag_name().namespace() != Some(MATHML_NS) {
             continue;
@@ -130,13 +157,7 @@ fn check_presentation_content(node: roxmltree::Node, path: &str, report: &mut Re
             // misses two fixtures without it), and stands aside where the
             // grammar already spoke.
             let at = Position::of(child);
-            let already = report.messages.iter().any(|m| {
-                m.id == RSC_005
-                    && m.violation_kind.is_some()
-                    && m.position == Some(at)
-                    && m.location.as_deref() == Some(path)
-            });
-            if already {
+            if blamed.contains(&(at.line, at.column)) {
                 continue;
             }
             report.push_node(
@@ -154,11 +175,16 @@ fn check_presentation_content(node: roxmltree::Node, path: &str, report: &mut Re
             // nested elements aren't separately flagged too).
             continue;
         }
-        check_presentation_content(child, path, report);
+        check_presentation_content(child, path, blamed, report);
     }
 }
 
-fn check_annotation_xml(anno: roxmltree::Node, path: &str, report: &mut Report) {
+fn check_annotation_xml(
+    anno: roxmltree::Node,
+    path: &str,
+    blamed: &HashSet<(u32, u32)>,
+    report: &mut Report,
+) {
     let encoding = anno.attr_no_ns("encoding");
     let is_content = encoding.is_some_and(|e| CONTENT_ENCODINGS.contains(&e));
     let is_presentation = encoding.is_some_and(|e| PRESENTATION_ENCODINGS.contains(&e));
@@ -212,7 +238,7 @@ fn check_annotation_xml(anno: roxmltree::Node, path: &str, report: &mut Report) 
     }
 
     if is_presentation {
-        check_presentation_content(anno, path, report);
+        check_presentation_content(anno, path, blamed, report);
     }
 }
 
@@ -253,7 +279,7 @@ mod tests {
         );
         let d = doc(xml);
         let mut report = Report::new();
-        check_math_element(math_of(&d), "c.xhtml", &mut report);
+        check_math_element(math_of(&d), "c.xhtml", &HashSet::new(), &mut report);
         assert!(
             report.messages.is_empty(),
             "valid Presentation MathML must be accepted; got {:?}",
@@ -272,7 +298,7 @@ mod tests {
         );
         let d = doc(xml);
         let mut report = Report::new();
-        check_math_element(math_of(&d), "c.xhtml", &mut report);
+        check_math_element(math_of(&d), "c.xhtml", &HashSet::new(), &mut report);
         assert!(
             !report.messages.is_empty(),
             "Content MathML must still fail"
@@ -288,7 +314,7 @@ mod tests {
         );
         let d = doc(xml);
         let mut report = Report::new();
-        check_math_element(math_of(&d), "c.xhtml", &mut report);
+        check_math_element(math_of(&d), "c.xhtml", &HashSet::new(), &mut report);
         assert_eq!(ids(&report), vec![RSC_005]);
     }
 
@@ -301,7 +327,7 @@ mod tests {
         );
         let d = doc(xml);
         let mut report = Report::new();
-        check_math_element(math_of(&d), "c.xhtml", &mut report);
+        check_math_element(math_of(&d), "c.xhtml", &HashSet::new(), &mut report);
         assert!(report.messages.is_empty());
     }
 
@@ -315,7 +341,7 @@ mod tests {
         );
         let d = doc(xml);
         let mut report = Report::new();
-        check_math_element(math_of(&d), "c.xhtml", &mut report);
+        check_math_element(math_of(&d), "c.xhtml", &HashSet::new(), &mut report);
         assert_eq!(ids(&report), vec![RSC_005]);
     }
 
@@ -330,7 +356,7 @@ mod tests {
         );
         let d = doc(xml);
         let mut report = Report::new();
-        check_math_element(math_of(&d), "c.xhtml", &mut report);
+        check_math_element(math_of(&d), "c.xhtml", &HashSet::new(), &mut report);
         assert_eq!(ids(&report), vec![RSC_005]);
     }
 
@@ -345,7 +371,7 @@ mod tests {
         );
         let d = doc(xml);
         let mut report = Report::new();
-        check_math_element(math_of(&d), "c.xhtml", &mut report);
+        check_math_element(math_of(&d), "c.xhtml", &HashSet::new(), &mut report);
         assert!(report.messages.is_empty());
     }
 
@@ -360,7 +386,7 @@ mod tests {
         );
         let d = doc(xml);
         let mut report = Report::new();
-        check_math_element(math_of(&d), "c.xhtml", &mut report);
+        check_math_element(math_of(&d), "c.xhtml", &HashSet::new(), &mut report);
         assert_eq!(ids(&report), vec![RSC_005]);
     }
 
@@ -375,7 +401,7 @@ mod tests {
         );
         let d = doc(xml);
         let mut report = Report::new();
-        check_math_element(math_of(&d), "c.xhtml", &mut report);
+        check_math_element(math_of(&d), "c.xhtml", &HashSet::new(), &mut report);
         assert!(report.messages.is_empty());
     }
 
@@ -390,7 +416,7 @@ mod tests {
         );
         let d = doc(xml);
         let mut report = Report::new();
-        check_math_element(math_of(&d), "c.xhtml", &mut report);
+        check_math_element(math_of(&d), "c.xhtml", &HashSet::new(), &mut report);
         assert_eq!(ids(&report), vec![RSC_005]);
     }
 
@@ -405,7 +431,7 @@ mod tests {
         );
         let d = doc(xml);
         let mut report = Report::new();
-        check_math_element(math_of(&d), "c.xhtml", &mut report);
+        check_math_element(math_of(&d), "c.xhtml", &HashSet::new(), &mut report);
         assert!(report.messages.is_empty());
     }
 
@@ -424,7 +450,7 @@ mod tests {
         );
         let d = doc(xml);
         let mut report = Report::new();
-        check_math_element(math_of(&d), "c.xhtml", &mut report);
+        check_math_element(math_of(&d), "c.xhtml", &HashSet::new(), &mut report);
         assert!(report.messages.is_empty());
     }
 }

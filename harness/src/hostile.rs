@@ -394,6 +394,34 @@ fn gen_finding_count(out: &Path) {
         nav("", &"<p>a &bogus; b</p>\n".repeat(400_000)),
         Vec::new(),
     );
+    // Found 2026-12-27: a check that asked the whole report, for each
+    // reference, each grammar finding or each MathML element, whether it held
+    // some earlier finding; and one that indexed the document again for each
+    // `<style>`.
+    book(
+        &out.join("findings-xhtml-images.epub"),
+        opf("", ""),
+        nav(
+            "",
+            &"<p foo=\"1\"><img src=\"gone.png\"/></p>\n".repeat(200_000),
+        ),
+        Vec::new(),
+    );
+    book(
+        &out.join("findings-xhtml-mathml.epub"),
+        opf("", ""),
+        nav(
+            "",
+            &"<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><foo/></math>\n".repeat(400_000),
+        ),
+        Vec::new(),
+    );
+    book(
+        &out.join("findings-xhtml-styles.epub"),
+        opf("", ""),
+        nav("", &"<style>p{color red}</style>\n".repeat(150_000)),
+        Vec::new(),
+    );
 }
 
 /// Memory per element: 60 MiB of `<b/>` is 15.7 million elements from a

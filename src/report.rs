@@ -188,8 +188,10 @@ pub(crate) struct LocationIndex {
     element_indexes: std::cell::RefCell<std::collections::HashMap<usize, usize>>,
 }
 
-/// Removes its index from the thread's stack when dropped.
+/// Removes the index it added from the thread's stack when dropped.
 pub(crate) struct LocationScope<'t> {
+    /// Whether this scope put an index on the stack, or found one there.
+    own: bool,
     _text: std::marker::PhantomData<&'t str>,
 }
 
@@ -201,8 +203,21 @@ thread_local! {
 impl LocationIndex {
     /// Answer `of_offset` calls about `text` from an index until the
     /// returned guard drops. Scopes nest; an inner one over a different text
-    /// does not hide an outer one.
+    /// does not hide an outer one, and one over the same text uses the outer
+    /// one's index: a document with many `<style>` elements opens a scope over
+    /// itself for each, and building an index reads the whole text.
     pub(crate) fn scope(text: &str) -> LocationScope<'_> {
+        let there = LOCATION_INDEXES.with(|s| {
+            s.borrow()
+                .iter()
+                .any(|i| i.ptr == text.as_ptr() as usize && i.len == text.len())
+        });
+        if there {
+            return LocationScope {
+                own: false,
+                _text: std::marker::PhantomData,
+            };
+        }
         let index = LocationIndex {
             ptr: text.as_ptr() as usize,
             len: text.len(),
@@ -212,6 +227,7 @@ impl LocationIndex {
         };
         LOCATION_INDEXES.with(|s| s.borrow_mut().push(index));
         LocationScope {
+            own: true,
             _text: std::marker::PhantomData,
         }
     }
@@ -284,9 +300,11 @@ impl LocationIndex {
 
 impl Drop for LocationScope<'_> {
     fn drop(&mut self) {
-        LOCATION_INDEXES.with(|s| {
-            s.borrow_mut().pop();
-        });
+        if self.own {
+            LOCATION_INDEXES.with(|s| {
+                s.borrow_mut().pop();
+            });
+        }
     }
 }
 
