@@ -219,7 +219,7 @@ pub(crate) fn url_reference(value: &str) -> Option<&str> {
 /// `<textPath xlink:href="missing.svg#p">`, `<tref>` likewise, a gradient's
 /// `xlink:href`, and — at the time — a **plain** `href` on `<use>` or
 /// `<image>`. The last of those is no longer invented at EPUB 3: 5.4.0
-/// registers it, which is what `plain_href_counts` turns on.
+/// registers it, at EPUB 3 only.
 ///
 /// What it registers, and nothing else:
 ///
@@ -233,22 +233,23 @@ pub(crate) fn url_reference(value: &str) -> Option<&str> {
 ///
 /// Two details of that dispatch are load-bearing and both were probed:
 ///
-/// - **`xlink:href` only *through 5.3.0*, and that is why `plain_href_counts`
-///   exists.** Every call site used to pass the namespace explicitly, so SVG
+/// - **`xlink:href` only *through 5.3.0*, and that is why the version is
+///   asked.** Every call site used to pass the namespace explicitly, so SVG
 ///   2's unprefixed `href` was not a reference to epubcheck at all — the same
 ///   finding as issue #77 made about `<a>`. We filed it as w3c/epubcheck#1677
 ///   and 5.4.0 fixed it: `getSVGHrefs` now reads both spellings, and reports
 ///   HTM-062/063 on the mismatch (see `check_deprecated_xlink_href`). The
-///   flag is the EPUB version — the fix lives in the EPUB 3 handler only, so
+///   flag is `is_epub3` — the fix lives in the EPUB 3 handler only, so
 ///   an EPUB 2 book still gets the 5.3.0 answer, and reading a plain `href`
 ///   there would invent exactly the RSC-007s listed below.
 /// - **`checkPaint` takes the value literally**: `startsWith("url(")` and
-///   `endsWith(")")`, so `fill="url(#a) red"` registers nothing. Probed.
+///   `endsWith(")")`, so `fill="url(#a) red"` registers nothing there. Probed.
 ///
 /// `clip-path` is registered since 5.4.0 (w3c/epubcheck#1678, ours). The
-/// attributes in [`CSS_URL_ATTRS`] are not registered there at all; we ask
-/// about the file they name, because EPUB 3.3 §§ 3.6 and 5.6.1 have every resource
-/// a publication uses in the container and the manifest. The callback receives
+/// attributes in [`CSS_URL_ATTRS`] and the elements in [`FILE_HREF_ELEMENTS`]
+/// are not registered there at all; in EPUB 3 we ask about the file they name,
+/// because EPUB 3.3 § 4.2.5 has it exist and §§ 3.6 and 5.6.1 have it in the
+/// container and the manifest. The callback receives
 /// the reference **already unwrapped** from `url(...)`.
 /// Where a reference was written, which decides what its target may be.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -262,9 +263,10 @@ pub(crate) enum RefSource {
     /// existed and nothing registered the reference, so both a dangling and
     /// a wrong-typed clip-path passed silently.
     ClipPath,
-    /// An attribute in [`CSS_URL_ATTRS`]. Only its file is asked about: no
-    /// EPUB rule says what its fragment must reach.
-    CssUrl,
+    /// An attribute in [`CSS_URL_ATTRS`], the `href` of one of
+    /// [`FILE_HREF_ELEMENTS`], or a paint with a fallback. Only the file is
+    /// asked about: no EPUB rule says what the fragment must reach.
+    FileOnly,
 }
 
 /// Presentation attributes whose value may name files, in a list with other
@@ -279,28 +281,46 @@ const CSS_URL_ATTRS: [&str; 6] = [
     "cursor",
 ];
 
+/// Elements whose `href` names a file epubcheck does not ask about. EPUB 3.3
+/// § 4.2.5 does: every relative URL is that of a file in the container. `tref`
+/// is left out, since SVG 2 has no such element.
+const FILE_HREF_ELEMENTS: [&str; 5] = [
+    "textPath",
+    "linearGradient",
+    "radialGradient",
+    "pattern",
+    "feImage",
+];
+
+/// `is_epub3` decides two things: whether a plain `href` counts, and whether
+/// the references only EPUB 3.3 asks about ([`RefSource::FileOnly`]) do.
 fn for_each_reference<'a>(
     root: roxmltree::Node<'a, 'a>,
-    plain_href_counts: bool,
+    is_epub3: bool,
     mut f: impl FnMut(roxmltree::Node<'a, 'a>, &str, RefSource),
 ) {
     for n in root.descendants().filter(|n| n.is_element()) {
         if n.tag_name().namespace() != Some(SVG_NS) {
             continue;
         }
-        if matches!(n.tag_name().name(), "use" | "image" | "a" | "font-face-uri") {
+        let href_source = match n.tag_name().name() {
+            "use" | "image" | "a" | "font-face-uri" => Some(RefSource::Href),
+            t if is_epub3 && FILE_HREF_ELEMENTS.contains(&t) => Some(RefSource::FileOnly),
+            _ => None,
+        };
+        if let Some(source) = href_source {
             let xhref = n.attribute((XLINK_NS, "href"));
-            let href = plain_href_counts.then(|| n.attr_no_ns("href")).flatten();
+            let href = is_epub3.then(|| n.attr_no_ns("href")).flatten();
             // epubcheck's `getSVGHrefs`, both arms: with the two spellings
             // present and different, *both* are references; otherwise
             // whichever one is there.
             match (href, xhref) {
                 (Some(h), Some(x)) if h != x => {
-                    f(n, h, RefSource::Href);
-                    f(n, x, RefSource::Href);
+                    f(n, h, source);
+                    f(n, x, source);
                 }
-                (Some(h), _) => f(n, h, RefSource::Href),
-                (None, Some(x)) => f(n, x, RefSource::Href),
+                (Some(h), _) => f(n, h, source),
+                (None, Some(x)) => f(n, x, source),
                 (None, None) => {}
             }
         }
@@ -309,11 +329,20 @@ fn for_each_reference<'a>(
             ("stroke", RefSource::Paint),
             ("clip-path", RefSource::ClipPath),
         ] {
-            if let Some(v) = n.attr_no_ns(attr)
-                && let Some(inner) = url_reference(v)
-            {
+            let Some(v) = n.attr_no_ns(attr) else {
+                continue;
+            };
+            if let Some(inner) = url_reference(v) {
                 f(n, inner, source);
+            } else if is_epub3 {
+                // `url(a.svg#p) red`, which epubcheck does not read.
+                for url in crate::css::value_urls(v) {
+                    f(n, &url, RefSource::FileOnly);
+                }
             }
+        }
+        if !is_epub3 {
+            continue;
         }
         for attr in CSS_URL_ATTRS {
             for url in n
@@ -321,7 +350,7 @@ fn for_each_reference<'a>(
                 .map(crate::css::value_urls)
                 .unwrap_or_default()
             {
-                f(n, &url, RefSource::CssUrl);
+                f(n, &url, RefSource::FileOnly);
             }
         }
     }
@@ -463,15 +492,21 @@ pub(crate) fn check_resource_references(
 /// `font-face-uri` is left out: a remote font is a different question
 /// (`remote-resources`), and it is unmeasured here.
 ///
+/// Returns the remote files it named, without their fragments: the document
+/// does use them, so OPF-018, OPF-097 and the manifest item's own RSC-006 must
+/// not say that it does not (epub-test-books `remote-svg-filter`).
+///
 /// EPUB 3 only, because only that was measured.
+#[must_use]
 pub(crate) fn check_remote_references(
     svg_root: roxmltree::Node,
     path: &str,
     is_epub3: bool,
     report: &mut Report,
-) {
+) -> Vec<String> {
+    let mut named = Vec::new();
     if !is_epub3 {
-        return;
+        return named;
     }
     for_each_reference(svg_root, is_epub3, |n, v, source| {
         let pulls_in = match source {
@@ -480,6 +515,7 @@ pub(crate) fn check_remote_references(
         };
         let v = crate::url::trim_url(v);
         if pulls_in && crate::opf::is_remote_url(v) {
+            named.push(crate::opf::strip_url_fragment(v));
             report.push_node(
                 RSC_006,
                 Severity::Error,
@@ -493,6 +529,7 @@ pub(crate) fn check_remote_references(
             );
         }
     });
+    named
 }
 
 pub(crate) fn resource_refs(svg_xml: &str, base_dir: &str) -> Vec<String> {
@@ -510,11 +547,11 @@ pub(crate) fn resource_refs(svg_xml: &str, base_dir: &str) -> Vec<String> {
     for_each_reference(doc.root_element(), true, |_, v, _| {
         {
             let v = crate::url::trim_url(v);
-            // Remote targets come back unresolved, as the SMIL extractor's do
-            // and for the same reason: they have no container path, and the
-            // caller keys them by the href as written.
+            // Remote targets come back unresolved, as the SMIL extractor's do:
+            // they have no container path. The caller looks them up by the
+            // manifest's href, which has no fragment.
             if crate::opf::is_remote_url(v) {
-                out.push(v.to_string());
+                out.push(crate::opf::strip_url_fragment(v));
                 return;
             }
             if v.is_empty() || v.starts_with('#') || is_external(v) {
@@ -1653,7 +1690,7 @@ pub(crate) fn check_fragments(
         }
     }
     for_each_reference(svg_root, is_epub3, |n, v, source| {
-        if source == RefSource::CssUrl {
+        if source == RefSource::FileOnly {
             return;
         }
         let v = crate::url::trim_url(v);
@@ -1683,7 +1720,7 @@ pub(crate) fn check_fragments(
         // both, and 5.4.0's downgrade made it a usage message.
         let kind = crate::opf::IdKind::of(*target);
         let wanted = match source {
-            RefSource::Href | RefSource::CssUrl => return,
+            RefSource::Href | RefSource::FileOnly => return,
             RefSource::Paint => crate::opf::IdKind::SvgPaint,
             RefSource::ClipPath => crate::opf::IdKind::SvgClipPath,
         };
@@ -4799,7 +4836,7 @@ mod tests {
     /// Asserted as a whole set rather than case by case, because the failure
     /// this guards against is the set quietly widening again.
     #[test]
-    fn the_svg_reference_set_is_epubchecks_and_the_css_url_attributes() {
+    fn the_svg_reference_set_is_epubchecks_and_what_epub_33_adds() {
         use std::collections::{HashMap, HashSet};
         let index: HashMap<String, String> = HashMap::new();
         let named_at = |body: &str, is_epub3: bool| -> Vec<String> {
@@ -4852,6 +4889,14 @@ mod tests {
             // the list below until the specification became the reference.
             r#"<line marker-start="url(gone.svg)"/>"#,
             r#"<rect filter="url(gone.svg) blur(2px)"/>"#,
+            // Ours too: EPUB 3.3 § 4.2.5 (epub-test-books #1108 to #1113).
+            r#"<text><textPath xlink:href="gone.svg"/></text>"#,
+            r#"<text><textPath href="gone.svg"/></text>"#,
+            r#"<linearGradient xlink:href="gone.svg"/>"#,
+            r#"<radialGradient href="gone.svg"/>"#,
+            r#"<pattern href="gone.svg"/>"#,
+            r#"<filter><feImage href="gone.svg"/></filter>"#,
+            r#"<rect fill="url(gone.svg) red"/>"#,
         ] {
             assert_eq!(
                 named(body),
@@ -4860,16 +4905,16 @@ mod tests {
             );
         }
 
-        // Not registered — every one of these was a false positive.
+        assert!(named(r#"<text><tref xlink:href="gone.svg"/></text>"#).is_empty());
+
+        // What EPUB 3.3 adds is not asked of an EPUB 2 book.
         for body in [
             r#"<text><textPath xlink:href="gone.svg"/></text>"#,
-            r#"<text><tref xlink:href="gone.svg"/></text>"#,
             r#"<linearGradient xlink:href="gone.svg"/>"#,
-            // `checkPaint` takes the value literally: it must be exactly
-            // `url(…)`, so a paint list registers nothing. Probed.
             r#"<rect fill="url(gone.svg) red"/>"#,
+            r#"<rect filter="url(gone.svg)"/>"#,
         ] {
-            assert!(named(body).is_empty(), "not registered: {body}");
+            assert!(named_at(body, false).is_empty(), "EPUB 2: {body}");
         }
 
         // EPUB 2 keeps the 5.3.0 answer, because the fix lives in
@@ -5690,7 +5735,7 @@ mod tests {
             );
             let d = doc(&xml);
             let mut report = Report::new();
-            check_remote_references(d.root_element(), "x.svg", true, &mut report);
+            let _ = check_remote_references(d.root_element(), "x.svg", true, &mut report);
             report.messages.iter().map(|m| m.id).collect()
         };
         const R: &str = "https://example.com/a";

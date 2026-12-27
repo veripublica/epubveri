@@ -10646,6 +10646,8 @@ fn check_text(
                         && a.tag_name().namespace() == Some(crate::svg::SVG_NS)
                 })
         };
+        // The remote files this document's SVG names.
+        let mut svg_remote: Vec<String> = Vec::new();
         // Inside a `template`, what EPUB asks of an `svg` and nothing else.
         if markup_doc.is_some() {
             for svg_root in d
@@ -10653,7 +10655,9 @@ fn check_text(
                 .filter(|n| is_outer_svg(n) && crate::htm::in_template(*n))
             {
                 crate::svg::check_epub_attributes(svg_root, &path, report);
-                crate::svg::check_remote_references(svg_root, &path, is_epub3, report);
+                svg_remote.extend(crate::svg::check_remote_references(
+                    svg_root, &path, is_epub3, report,
+                ));
             }
         }
         for svg_root in md.descendants().filter(is_outer_svg) {
@@ -10722,7 +10726,9 @@ fn check_text(
             if is_epub3 {
                 crate::svg::check_html_ids(svg_root, &path, true, report);
             }
-            crate::svg::check_remote_references(svg_root, &path, is_epub3, report);
+            svg_remote.extend(crate::svg::check_remote_references(
+                svg_root, &path, is_epub3, report,
+            ));
             // `check_ids` is standalone-SVG-only: a real fixture confirms
             // `id="1"` on an SVG root is fine when the SVG is embedded
             // inline inside an XHTML document (a shared XML id-space with
@@ -13697,7 +13703,7 @@ fn check_text(
             for (required, allowed, name, unused_id, unused_sev) in [
                 (
                     has_remote,
-                    has_remote.is_some() || remote_link_stylesheet,
+                    has_remote.is_some() || remote_link_stylesheet || !svg_remote.is_empty(),
                     "remote-resources",
                     OPF_018,
                     Severity::Warning,
@@ -13857,6 +13863,7 @@ fn check_text(
         // confirmed via `resources-remote-iframe-undeclared-error` etc.,
         // where only RSC-006 is expected, never RSC-008 too).
         remote_resource_refs.extend(remote_refs.keys().cloned());
+        remote_resource_refs.extend(svg_remote);
         // **Sorted before reporting.** These are `HashMap`s, whose iteration
         // order is seeded per process, and one element can hold several of the
         // findings below (a `<style>` with two remote urls), so nothing
@@ -14394,7 +14401,12 @@ fn check_text(
         crate::svg::check_ids(d.root_element(), doc_path, report);
         if is_epub3 {
             crate::svg::check_html_ids(d.root_element(), doc_path, false, report);
-            crate::svg::check_remote_references(d.root_element(), doc_path, is_epub3, report);
+            remote_resource_refs.extend(crate::svg::check_remote_references(
+                d.root_element(),
+                doc_path,
+                is_epub3,
+                report,
+            ));
         }
         // **CSS in a standalone SVG's `<style>`.** epubcheck runs every
         // `style` element's text through the same `CSSChecker` as an XHTML
@@ -24362,6 +24374,48 @@ mod tests {
         };
         assert!(svg("fill:url(gone.svg#a)").contains(&"RSC-007"));
         assert!(!svg("fill:url(#a)").contains(&"RSC-007"));
+    }
+
+    /// A remote file an SVG attribute names is used, so nothing may say that it
+    /// is not (epub-test-books `remote-svg-filter`): RSC-006 at the attribute,
+    /// and neither OPF-018, OPF-097 nor a second RSC-006 at the manifest item.
+    #[test]
+    fn a_remote_file_an_svg_attribute_names_is_not_called_unused() {
+        let ids = |body: &str| -> Vec<&'static str> {
+            let ch1 = format!(
+                "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
+                 <html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>t</title></head>\
+                 <body><svg xmlns=\"http://www.w3.org/2000/svg\">{body}</svg></body></html>"
+            );
+            let opf = r#"<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="id">urn:uuid:12345678-1234-1234-1234-123456789abc</dc:identifier>
+    <dc:title>T</dc:title><dc:language>en</dc:language>
+    <meta property="dcterms:modified">2020-01-01T00:00:00Z</meta>
+  </metadata>
+  <manifest>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml" properties="svg remote-resources"/>
+    <item id="f" href="https://example.org/f.svg" media-type="image/svg+xml"/>
+  </manifest>
+  <spine><itemref idref="ch1"/></spine>
+</package>"#;
+            crate::validate_bytes(epub_with_opf(Some(opf), &ch1))
+                .messages
+                .iter()
+                .filter(|m| matches!(m.id, "RSC-006" | "OPF-018" | "OPF-097"))
+                .map(|m| m.id)
+                .collect()
+        };
+        for body in [
+            r#"<path d="M0 0" filter="url(https://example.org/f.svg#a)"/>"#,
+            r#"<path d="M0 0" fill="url(https://example.org/f.svg#a)"/>"#,
+            r#"<linearGradient id="g" href="https://example.org/f.svg#a"/>"#,
+        ] {
+            assert_eq!(ids(body), ["RSC-006"], "{body}");
+        }
+        assert_eq!(ids(r#"<path d="M0 0"/>"#).len(), 3, "nothing names it");
     }
 
     /// The SVG inside an XHTML document names files too. Measured on 5.4.0,

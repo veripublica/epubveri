@@ -19,11 +19,13 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
   cannot keep apart. `.git`, `.DS_Store` and the like are left out. A symbolic
   link, or a directory with neither `mimetype` nor `META-INF`, is exit code 2.
   Command line only: the library and the npm package take the packaged file.
-- **SVG `filter`, `mask`, `marker-start`, `marker-mid`, `marker-end` and
-  `cursor` attributes are asked about the file their `url()` names:** RSC-007,
-  RSC-008, RSC-006, RSC-026, RSC-033 and RSC-020, as for `fill`. Such a file
-  also counts as used (OPF-097). epubcheck 5.4.0 does not read them; the clause
-  is in `AGENTS.md`. None of 513 real books uses them.
+- **EPUB 3: more SVG references are asked about the file they name:** `url()`
+  in `filter`, `mask`, `marker-start`, `marker-mid`, `marker-end` and `cursor`,
+  or before a fallback (`fill="url(a.svg#p) red"`), and the `href` of
+  `textPath`, `linearGradient`, `radialGradient`, `pattern` and `feImage`.
+  RSC-007, RSC-008, RSC-006, RSC-026, RSC-033 and RSC-020, as for `fill`. Such a
+  file also counts as used (OPF-097). epubcheck 5.4.0 does not read them; the
+  clauses are in `AGENTS.md`.
 
 ### Changed
 
@@ -37,6 +39,13 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
   them.
 - `validate_path*` returns an `io::Error` when the file changes, or its disk
   fails, while it is being checked.
+
+### Fixed
+
+- **A remote file that an SVG attribute names is no longer called unused.** It
+  drew RSC-006 where it is used, and beside it OPF-018 (the `remote-resources`
+  property is not needed), OPF-097 (nothing references the file) and a second
+  RSC-006 at the manifest item. Found by epub-test-books.
 
 ## [0.62.0] - 2026-12-27
 
