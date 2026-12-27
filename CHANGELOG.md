@@ -47,6 +47,23 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
   OPF-097 called an image used only there unreferenced. It now gets every
   check a `<style>` element's gets. On an SVG element epubcheck 5.4.0 does not
   read it; EPUB 3.3 § 3.6 and the manifest rule make no exception, so we do.
+- **SVG references are asked about the file they name.** In SVG inside an
+  XHTML document, `fill`, `stroke`, `clip-path`, `use` and `font-face-uri`
+  were not checked at all: a file that is missing is now RSC-007, undeclared
+  RSC-008. There and in SVG files, a path that leaves the container is
+  RSC-026, a query string RSC-033 and a malformed URL RSC-020; in SVG files an
+  undeclared target is RSC-008. An SVG used only that way inside XHTML no
+  longer draws OPF-097. epubcheck 5.4.0 reports the same, except that it calls
+  an undeclared file with a fragment missing (w3c/epubcheck#1794).
+- **RSC-032 for a foreign image in a document's own CSS:** a `url()` in a
+  `<style>` element or a `style` attribute that names a resource which is not
+  a core media type and has no fallback. A linked stylesheet's was reported
+  already.
+- **EPUB 2: an `@import` of a `text/x-oeb1-css` style sheet no longer draws
+  RSC-032.** OPS 2.0.1 § 1.3.7 lists the type as a core media type, though a
+  deprecated one.
+- **A `srcset` candidate that leaves the container is RSC-026, and one with a
+  query string RSC-033,** as in `src`.
 - **EPUB 3: a `refines` that references nothing, or is not path-relative, is
   now RSC-005** (milahu, #157), as EPUB 3.3 `attrdef-refines` requires: "a
   path-relative-scheme-less-URL string, optionally followed by U+0023 (#) and

@@ -912,7 +912,7 @@ impl IdKind {
 
 /// What the declared/present matrix says about one resolved reference.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ResourceRef {
+pub(crate) enum ResourceRef {
     /// Declared in the manifest, or structural. Nothing to report here.
     Fine,
     /// Present in the container but nobody declared it — RSC-008.
@@ -1212,7 +1212,7 @@ fn keep_findings_before_fatal(
     report.messages.extend(kept);
 }
 
-fn classify_resource_ref(
+pub(crate) fn classify_resource_ref(
     resolved: &str,
     manifest_paths: &HashSet<String>,
     name_index: &HashMap<String, String>,
@@ -11896,7 +11896,10 @@ fn check_text(
                 } else {
                     nfc(&resolve(&dir, path_part))
                 };
-                if target_nfc == nfc(opf_path) {
+                // An undeclared target stops at RSC-007 or RSC-008 first.
+                if target_nfc == nfc(opf_path)
+                    || !(path_part.is_empty() || manifest_paths.contains(&target_nfc))
+                {
                     continue;
                 }
                 if !frag_id_cache.contains_key(&target_nfc) {
@@ -11938,6 +11941,22 @@ fn check_text(
                 }
             }
         }
+
+        // The SVG in this document: `fill`, `stroke`, `clip-path`, `use` and
+        // `font-face-uri` were asked nothing about the file they name.
+        resource_refs.extend(crate::svg::check_resource_references(
+            d.root_element(),
+            &path,
+            &dir,
+            opf_path,
+            &name_index,
+            &manifest_paths,
+            true,
+            &|n| remote_base_at(n).is_some(),
+            is_epub3,
+            advisory,
+            report,
+        ));
 
         // RSC-013: a stylesheet reference must not carry a fragment.
         for n in d.descendants().filter(|n| {
@@ -12021,6 +12040,30 @@ fn check_text(
                     let url = candidate.xml_tokens().next().unwrap_or("");
                     if url.is_empty() || is_external(url) || !seen.insert(url) {
                         continue;
+                    }
+                    if strip_url_fragment(url).contains('?') {
+                        report.push_node_attr(
+                            RSC_033,
+                            Severity::Error,
+                            format!("srcset candidate '{url}' must not have a query string"),
+                            path.clone(),
+                            n,
+                            srcset_attr,
+                            "opf.content_document.reference_query_string",
+                            vec![url.to_string()],
+                        );
+                    }
+                    if remote_base_at(n).is_none() && href_leaks_container_root(&dir, url) {
+                        report.push_node_attr(
+                            RSC_026,
+                            Severity::Error,
+                            format!("srcset candidate '{url}' leaks outside the container"),
+                            path.clone(),
+                            n,
+                            srcset_attr,
+                            "opf.content_document.reference_leaks_container_root",
+                            vec![url.to_string()],
+                        );
                     }
                     let resolved = nfc(&resolve(&dir, url));
                     // The reference list and the manifest check are two
@@ -13356,7 +13399,25 @@ fn check_text(
                         .into_iter()
                         .map(|s| s.node)
                         .collect();
-                for crate::css::CssUrl { url: u, .. } in crate::css::stylesheet_urls(&sheet) {
+                for crate::css::CssUrl {
+                    url: u,
+                    nested,
+                    start,
+                } in crate::css::stylesheet_urls(&sheet)
+                {
+                    if !nested && !inline_font_srcs.contains(&u) {
+                        check_css_url_fallback(
+                            &u,
+                            &dir,
+                            &items,
+                            &items_by_path,
+                            &fallback_map,
+                            &path,
+                            || origin.position(&css_text, start),
+                            is_epub3,
+                            report,
+                        );
+                    }
                     // A stylesheet's url()/@import targets are consumed
                     // resources too (fonts, images, imported sheets) - see
                     // OPF-097 below. Inline <style> resolves against this
@@ -13544,17 +13605,32 @@ fn check_text(
                 // Its urls are resources the document uses, on the terms of
                 // the `<style>` walk above; an attribute has no `@import` and
                 // no `@font-face`.
-                for u in crate::css::check_style_attribute_urls(
-                    style,
-                    &path,
-                    &dir,
-                    &name_index,
-                    &manifest_paths,
-                    || Position::of(node),
-                    advisory,
-                    is_epub3,
-                    report,
-                ) {
+                for crate::css::CssUrl { url: u, nested, .. } in
+                    crate::css::check_style_attribute_urls(
+                        style,
+                        &path,
+                        &dir,
+                        &name_index,
+                        &manifest_paths,
+                        || Position::of(node),
+                        advisory,
+                        is_epub3,
+                        report,
+                    )
+                {
+                    if !nested {
+                        check_css_url_fallback(
+                            &u,
+                            &dir,
+                            &items,
+                            &items_by_path,
+                            &fallback_map,
+                            &path,
+                            || Position::of(node),
+                            is_epub3,
+                            report,
+                        );
+                    }
                     let bare = strip_url_fragment(&u);
                     if is_file_url(&u) {
                         has_remote.get_or_insert(node);
@@ -14281,8 +14357,11 @@ fn check_text(
             d.root_element(),
             doc_path,
             &parent_dir(doc_path),
+            opf_path,
             &name_index,
             &manifest_paths,
+            false,
+            &|_| false,
             is_epub3,
             advisory,
             report,
@@ -14358,7 +14437,29 @@ fn check_text(
             let sheet = styloria::parse_stylesheet(&css_text).0;
             let imports: HashSet<String> = crate::css::import_targets(&sheet).into_iter().collect();
             let mut uses_remote = false;
-            for crate::css::CssUrl { url: u, .. } in crate::css::stylesheet_urls(&sheet) {
+            let font_srcs: HashSet<String> = crate::css::font_face_src_urls_spanned(&css_text)
+                .into_iter()
+                .map(|s| s.node)
+                .collect();
+            for crate::css::CssUrl {
+                url: u,
+                nested,
+                start,
+            } in crate::css::stylesheet_urls(&sheet)
+            {
+                if !nested && !font_srcs.contains(&u) {
+                    check_css_url_fallback(
+                        &u,
+                        &dir,
+                        &items,
+                        &items_by_path,
+                        &fallback_map,
+                        doc_path,
+                        || origin.position(&css_text, start),
+                        is_epub3,
+                        report,
+                    );
+                }
                 if is_remote_url(&u) {
                     remote_resource_refs.insert(strip_url_fragment(&u));
                     // A reason for OPF-014 inside another function too: the
@@ -14393,7 +14494,7 @@ fn check_text(
             let Some(style) = n.attr_no_ns("style") else {
                 continue;
             };
-            for u in crate::css::check_style_attribute_urls(
+            for crate::css::CssUrl { url: u, nested, .. } in crate::css::check_style_attribute_urls(
                 style,
                 doc_path,
                 &dir,
@@ -14404,6 +14505,19 @@ fn check_text(
                 is_epub3,
                 report,
             ) {
+                if !nested {
+                    check_css_url_fallback(
+                        &u,
+                        &dir,
+                        &items,
+                        &items_by_path,
+                        &fallback_map,
+                        doc_path,
+                        || Position::of(n),
+                        is_epub3,
+                        report,
+                    );
+                }
                 if !is_external(&u) {
                     resource_refs.insert(nfc(&resolve(&dir, &strip_url_fragment(&u))));
                 } else if is_remote_url(&u) {
@@ -14949,20 +15063,17 @@ fn check_text(
                 // Not asked of a nested url: `image-set(url(a.foo) type(..),
                 // url(a.png))` carries its own fallback, so "no fallback"
                 // would not be true of every one.
-                if let Some((id, mt)) = items_by_path.get(target.as_str())
-                    && !nested
-                    && !font_srcs.contains(&u)
-                    && !crate::cmt::is_core_media_type(mt)
-                    && !crate::foreign::fallback_reaches_core(id, &items, &fallback_map)
-                {
-                    report.push_full(
-                        RSC_032,
-                        Severity::Error,
-                        format!("URL '{u}' {}", crate::foreign::no_fallback(mt)),
-                        path.clone(),
-                        at(),
-                        "css.url.foreign_resource_no_fallback",
-                        vec![u.clone()],
+                if !nested && !font_srcs.contains(&u) {
+                    check_css_url_fallback(
+                        &u,
+                        &dir,
+                        &items,
+                        &items_by_path,
+                        &fallback_map,
+                        &path,
+                        at,
+                        is_epub3,
+                        report,
                     );
                 }
             }
@@ -17163,6 +17274,44 @@ impl LinkedSheet {
             overlay_classes,
             refs,
         }
+    }
+}
+
+/// RSC-032 for one `url()` in CSS: the resource it names is not a core media
+/// type and no fallback reaches one. The caller leaves out fonts, which need
+/// none, and urls inside another function, which can carry their own.
+#[allow(clippy::too_many_arguments)]
+fn check_css_url_fallback(
+    url: &str,
+    dir: &str,
+    items: &ManifestItems,
+    items_by_path: &ItemsByPath,
+    fallback_map: &HashMap<String, String>,
+    path: &str,
+    at: impl Fn() -> Position,
+    is_epub3: bool,
+    report: &mut Report,
+) {
+    if is_external(url) {
+        return;
+    }
+    let target = nfc(&resolve(dir, &strip_url_fragment(url)));
+    if let Some((id, mt)) = items_by_path.get(target.as_str())
+        // OPS 2.0.1 § 1.3.7 has OEBPS 1.2's type among the core media types,
+        // as deprecated, so an `@import` in EPUB 2 may name such a sheet.
+        && !(!is_epub3 && crate::cmt::base_media_type(mt) == "text/x-oeb1-css")
+        && !crate::cmt::is_core_media_type(mt)
+        && !crate::foreign::fallback_reaches_core(id, items, fallback_map)
+    {
+        report.push_full(
+            RSC_032,
+            Severity::Error,
+            format!("URL '{url}' {}", crate::foreign::no_fallback(mt)),
+            path,
+            at(),
+            "css.url.foreign_resource_no_fallback",
+            vec![url.to_string()],
+        );
     }
 }
 
@@ -24197,6 +24346,115 @@ mod tests {
         };
         assert!(svg("fill:url(gone.svg#a)").contains(&"RSC-007"));
         assert!(!svg("fill:url(#a)").contains(&"RSC-007"));
+    }
+
+    /// The SVG inside an XHTML document names files too. Measured on 5.4.0,
+    /// one book per shape (2026-12-27); `meta.xml` is present and undeclared.
+    #[test]
+    fn inline_svg_references_are_asked_about_their_file() {
+        let ids = |body: &str| -> Vec<&'static str> {
+            let ch1 = format!(
+                "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
+                 <html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:xlink=\"http://www.w3.org/1999/xlink\">\
+                 <head><title>t</title></head><body><svg xmlns=\"http://www.w3.org/2000/svg\">{body}</svg></body></html>"
+            );
+            crate::validate_bytes(epub_with_ch1(&ch1))
+                .messages
+                .iter()
+                .filter(|m| m.id.starts_with("RSC-0") && m.id != "RSC-025")
+                .map(|m| m.id)
+                .collect()
+        };
+        for attr in ["fill", "stroke", "clip-path"] {
+            let at = |v: &str| ids(&format!(r#"<rect width="1" height="1" {attr}="{v}"/>"#));
+            assert_eq!(at("url(gone.svg#a)"), ["RSC-007"], "{attr}");
+            assert_eq!(at("url(meta.xml#a)"), ["RSC-008"], "{attr}");
+            assert_eq!(at("url(ch1.xhtml?x)"), ["RSC-033"], "{attr}");
+            assert_eq!(
+                at("url(../../gone.svg#a)"),
+                ["RSC-026", "RSC-007"],
+                "{attr}"
+            );
+            assert_eq!(at("url(g o.svg#a)"), ["RSC-020", "RSC-007"], "{attr}");
+            assert!(at("red").is_empty(), "{attr}");
+        }
+        assert_eq!(ids(r#"<use xlink:href="gone.svg#a"/>"#), ["RSC-007"]);
+        // One fact, one finding: the XHTML walk has `a` and `image`.
+        assert_eq!(
+            ids(r#"<image width="1" height="1" xlink:href="gone.png"/>"#),
+            ["RSC-007"]
+        );
+        assert_eq!(
+            ids(r#"<a xlink:href="gone.xhtml"><text>x</text></a>"#),
+            ["RSC-007"]
+        );
+        assert_eq!(
+            ids(r#"<image width="1" height="1" xlink:href="ch1.xhtml?x"/>"#)
+                .iter()
+                .filter(|i| **i == "RSC-033")
+                .count(),
+            1
+        );
+        // Once per undeclared resource.
+        assert_eq!(
+            ids(r#"<g fill="url(meta.xml#a)" stroke="url(meta.xml#b)"/>"#),
+            ["RSC-008"]
+        );
+    }
+
+    /// RSC-032 on a `url()` in a `<style>` element or a `style` attribute, as
+    /// in a linked stylesheet.
+    #[test]
+    fn a_foreign_image_in_a_documents_own_css_needs_a_fallback() {
+        let count = |head: &str, body: &str, media_type: &str, fallback: &str| {
+            let opf = format!(
+                r#"<?xml version="1.0"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">x</dc:identifier><dc:title>t</dc:title><dc:language>en</dc:language><meta property="dcterms:modified">2026-01-01T00:00:00Z</meta></metadata>
+<manifest><item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/><item id="m" href="meta.xml" media-type="{media_type}"{fallback}/></manifest>
+<spine><itemref idref="ch1"/></spine></package>"#
+            );
+            let ch1 = format!(
+                "<?xml version=\"1.0\"?><html xmlns=\"http://www.w3.org/1999/xhtml\">\
+                 <head><title>t</title>{head}</head><body><p {body}>x</p></body></html>"
+            );
+            crate::validate_bytes(epub_with_opf(Some(&opf), &ch1))
+                .messages
+                .iter()
+                .filter(|m| m.id == crate::ids::RSC_032)
+                .count()
+        };
+        const FOREIGN: &str = "image/x-foo";
+        let both = |value: &str, media_type: &str, fallback: &str| {
+            (
+                count(
+                    &format!("<style>p {{ {value} }}</style>"),
+                    "",
+                    media_type,
+                    fallback,
+                ),
+                count("", &format!("style=\"{value}\""), media_type, fallback),
+            )
+        };
+        assert_eq!(both("background: url(meta.xml)", FOREIGN, ""), (1, 1));
+        assert_eq!(both("background: url(meta.xml)", "image/png", ""), (0, 0));
+        assert_eq!(
+            both("background: url(meta.xml)", FOREIGN, " fallback=\"ch1\""),
+            (0, 0)
+        );
+        assert_eq!(
+            both("background: image-set(url(meta.xml) 1x)", FOREIGN, ""),
+            (0, 0)
+        );
+        assert_eq!(
+            count(
+                "<style>@font-face { font-family: a; src: url(meta.xml) }</style>",
+                "",
+                "application/x-font-ttf",
+                ""
+            ),
+            0
+        );
     }
 
     /// How many references epubcheck makes of image markup, measured on

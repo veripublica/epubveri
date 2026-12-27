@@ -303,32 +303,84 @@ fn for_each_reference<'a>(
     }
 }
 
-/// `RSC-007`: a reference from a **standalone** SVG document to something the
-/// container does not hold.
+/// What the references of an SVG document, or of the SVG inside an XHTML one
+/// (`inline`), are asked: that they name a declared file of the container
+/// (RSC-007, RSC-008), stay inside it (RSC-026), have no query (RSC-033) and
+/// parse (RSC-020). An error at both versions, because these are questions
+/// about the reference and not about the SVG grammar; measured on 5.4.0, one
+/// book per shape and version. Returns the container paths they name.
 ///
-/// Normative in EPUB 2 and informative in EPUB 3 like the rest of the SVG
-/// family? **No** — measured, and this one is an error at both versions,
-/// because it is `ResourceReferencesChecker`'s question rather than the
-/// grammar's. One book per version.
+/// Inline, the XHTML walk already asks all of it of `a` and most of it of
+/// `image`; only what it leaves out is asked here.
+///
+/// RSC-008 is once per undeclared resource, as everywhere. epubcheck gives
+/// RSC-007 where such a reference has a fragment (w3c/epubcheck#1794).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn check_resource_references(
     svg_root: roxmltree::Node,
     path: &str,
     base_dir: &str,
+    opf_path: &str,
     name_index: &std::collections::HashMap<String, String>,
     manifest_paths: &std::collections::HashSet<String>,
+    inline: bool,
+    under_remote_base: &dyn Fn(roxmltree::Node) -> bool,
     is_epub3: bool,
     advisory: bool,
     report: &mut Report,
-) {
-    use crate::opf::{is_external, nfc, resolve};
-    for_each_reference(svg_root, is_epub3, |n, v, _| {
+) -> Vec<String> {
+    use crate::opf::{ResourceRef, classify_resource_ref, is_external, nfc, resolve};
+    let mut targets = Vec::new();
+    let mut undeclared = std::collections::HashSet::new();
+    for_each_reference(svg_root, is_epub3, |n, v, source| {
+        let tag = n.tag_name().name();
+        let html_walk = inline && source == RefSource::Href && matches!(tag, "a" | "image");
+        if (html_walk && tag == "a") || under_remote_base(n) {
+            return;
+        }
         let v = crate::url::trim_url(v);
-        if v.is_empty() || v.starts_with('#') || is_external(v) || crate::opf::is_remote_url(v) {
+        if v.is_empty() || v.starts_with('#') {
+            return;
+        }
+        let params = || vec![v.to_string()];
+        if !html_walk && let Some(err) = crate::url::unit_error(v, is_epub3) {
+            report.push_node(
+                RSC_020,
+                Severity::Error,
+                format!("URL '{v}' is not conforming: {}", err.describe()),
+                path,
+                n,
+                "svg.reference_malformed_url",
+                params(),
+            );
+        }
+        if is_external(v) || crate::opf::is_remote_url(v) {
             return;
         }
         let path_part = v.split('#').next().unwrap_or(v);
-        if path_part.is_empty() {
+        if path_part.contains('?') {
+            report.push_node(
+                RSC_033,
+                Severity::Error,
+                format!("URL '{v}' must not have a query string"),
+                path,
+                n,
+                "svg.reference_query_string",
+                params(),
+            );
+        }
+        if crate::opf::href_leaks_container_root(base_dir, v) {
+            report.push_node(
+                RSC_026,
+                Severity::Error,
+                format!("'{v}' leaks outside the container"),
+                path,
+                n,
+                "svg.reference_leaks_container_root",
+                params(),
+            );
+        }
+        if html_walk {
             return;
         }
         let resolved = nfc(&resolve(base_dir, path_part));
@@ -336,27 +388,43 @@ pub(crate) fn check_resource_references(
         // nothing more here: epubcheck registers every declared item, so
         // `checkUndeclaredReference`'s RSC-007 never sees it (probed one book
         // against 5.4.0, declared-and-missing vs undeclared-and-missing).
-        if name_index.contains_key(&resolved) || manifest_paths.contains(&resolved) {
-            // ADV-025, for a target that is both declared and
-            // present; see `refspell.rs`.
-            if manifest_paths.contains(&resolved)
-                && let Some(entry) = name_index.get(&resolved)
-                && let Some(f) = crate::refspell::check(is_epub3, advisory, base_dir, v, entry)
-            {
-                report.push_node(f.id, f.severity, f.text, path, n, f.rule, f.params);
+        match classify_resource_ref(&resolved, manifest_paths, name_index, opf_path) {
+            ResourceRef::Fine => {
+                // ADV-025, for a target that is both declared and
+                // present; see `refspell.rs`.
+                if manifest_paths.contains(&resolved)
+                    && let Some(entry) = name_index.get(&resolved)
+                    && let Some(f) = crate::refspell::check(is_epub3, advisory, base_dir, v, entry)
+                {
+                    report.push_node(f.id, f.severity, f.text, path, n, f.rule, f.params);
+                }
             }
-            return;
+            ResourceRef::Undeclared => {
+                if undeclared.insert(resolved.clone()) {
+                    report.push_node(
+                        RSC_008,
+                        Severity::Error,
+                        format!("resource '{v}' is not declared in the manifest"),
+                        path,
+                        n,
+                        "svg.reference_undeclared_resource",
+                        params(),
+                    );
+                }
+            }
+            ResourceRef::Missing => report.push_node(
+                RSC_007,
+                Severity::Error,
+                crate::opf::missing_target("", v, &resolved),
+                path,
+                n,
+                "svg.reference_missing_resource",
+                params(),
+            ),
         }
-        report.push_node(
-            RSC_007,
-            Severity::Error,
-            crate::opf::missing_target("", v, &resolved),
-            path,
-            n,
-            "svg.reference_missing_resource",
-            vec![v.to_string()],
-        );
+        targets.push(resolved);
     });
+    targets
 }
 
 /// RSC-006 for a remote resource an SVG element pulls in: `image`, `use`, and
@@ -4526,6 +4594,8 @@ mod tests {
         index.insert("EPUB/there.png".to_string(), "EPUB/there.png".to_string());
         index.insert("EPUB/pic.svg".to_string(), "EPUB/pic.svg".to_string());
 
+        let declared: HashSet<String> = ["EPUB/there.png".to_string()].into();
+
         let refs = |body: &str| -> Vec<String> {
             let xml = format!(
                 r#"<svg xmlns="http://www.w3.org/2000/svg"
@@ -4538,8 +4608,11 @@ mod tests {
                 d.root_element(),
                 "EPUB/pic.svg",
                 "EPUB",
+                "EPUB/content.opf",
                 &index,
-                &HashSet::new(),
+                &declared,
+                false,
+                &|_| false,
                 true,
                 false,
                 &mut report,
@@ -4599,8 +4672,11 @@ mod tests {
                 d.root_element(),
                 "EPUB/pic.svg",
                 "EPUB",
+                "EPUB/content.opf",
                 &index,
                 declared,
+                false,
+                &|_| false,
                 true,
                 false,
                 &mut report,
@@ -4710,8 +4786,11 @@ mod tests {
                 d.root_element(),
                 "EPUB/pic.svg",
                 "EPUB",
+                "EPUB/content.opf",
                 &index,
                 &HashSet::new(),
+                false,
+                &|_| false,
                 is_epub3,
                 false,
                 &mut report,

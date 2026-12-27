@@ -663,7 +663,7 @@ pub(crate) fn check_style_attribute_urls(
     advisory: bool,
     is_epub3: bool,
     report: &mut Report,
-) -> Vec<String> {
+) -> Vec<CssUrl> {
     // Every form of `url(…)` has a parenthesis, and most attributes have none.
     if !value.contains('(') {
         return Vec::new();
@@ -681,7 +681,14 @@ pub(crate) fn check_style_attribute_urls(
             Some((checked_url(r)?, nested))
         })
         .collect();
-    let found = urls.iter().map(|(u, _)| u.node.clone()).collect();
+    let found = urls
+        .iter()
+        .map(|(u, nested)| CssUrl {
+            url: u.node.clone(),
+            nested: *nested,
+            start: u.span.start,
+        })
+        .collect();
     let book = Book {
         base_dir,
         name_index,
