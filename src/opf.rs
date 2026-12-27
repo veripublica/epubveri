@@ -12754,8 +12754,8 @@ fn check_text(
                     // references for a/area, img, object, link and iframe
                     // only - plus SVG's own `<script>`, which is a different
                     // element - so an HTML `<script src>` pointing at a
-                    // missing file draws nothing there. (One that is there
-                    // and undeclared is RSC-008, ours: see below.) Gating RSC-007
+                    // missing file draws nothing there. (We
+                    // say RSC-007 or RSC-008, see below.) Gating RSC-007
                     // itself would instead silence it for EPUB 2 entirely,
                     // which is a rule the format really has.
                     if !is_epub3 && attr == "src" && node.tag_name().name() == "script" {
@@ -12771,33 +12771,46 @@ fn check_text(
                         // applied or loaded by nothing (MobileRead #284).
                         // One `continue` was serving two questions; only one
                         // of them is epubcheck's.
-                        if remote_base_at(node).is_none() && !is_external(v) {
-                            let target = nfc(&resolve(&dir, &strip_url_fragment(v)));
+                        let bare = strip_url_fragment(crate::url::trim_url(v));
+                        let file = bare.split('?').next().unwrap_or_default();
+                        if remote_base_at(node).is_none() && !is_external(v) && !file.is_empty() {
+                            let target = nfc(&resolve(&dir, file));
                             // A script file has to be in the manifest: OPF
-                            // 2.0.1 § 1.4.1.2, "one and only one manifest
-                            // entry corresponding to each other file in the
-                            // OPS Publication", and W3C's answer that scripts
-                            // are publication resources (w3c/epub-specs
-                            // discussion 3147). Whether one that is missing is
-                            // an error was not asked, so nothing is said.
-                            if !is_oeb12
-                                && matches!(
-                                    classify_resource_ref(
-                                        &target,
-                                        &manifest_paths,
-                                        &name_index,
-                                        opf_path
-                                    ),
-                                    ResourceRef::Undeclared
-                                )
-                            {
-                                report.push_node(
+                            // 2.0.1 § 2.3, a list of "all the files that are
+                            // part of the publication", and W3C's answer that
+                            // scripts are publication resources (w3c/epub-specs
+                            // discussion 3147). One that does not exist cannot
+                            // be, since OCF 2.0.1 § 3.5.1 has every listed file
+                            // in the container (epub-test-books
+                            // `script-file-missing`).
+                            let found = classify_resource_ref(
+                                &target,
+                                &manifest_paths,
+                                &name_index,
+                                opf_path,
+                            );
+                            let finding = match found {
+                                _ if is_oeb12 => None,
+                                ResourceRef::Fine => None,
+                                ResourceRef::Undeclared => Some((
                                     RSC_008,
-                                    Severity::Error,
                                     format!("resource '{v}' is not declared in the manifest"),
+                                    "opf.content_document.undeclared_resource",
+                                )),
+                                ResourceRef::Missing => Some((
+                                    RSC_007,
+                                    missing_target("", v, &target),
+                                    "opf.content_document.reference_missing_resource",
+                                )),
+                            };
+                            if let Some((id, text, rule)) = finding {
+                                report.push_node(
+                                    id,
+                                    Severity::Error,
+                                    text,
                                     path.clone(),
                                     node,
-                                    "opf.content_document.undeclared_resource",
+                                    rule,
                                     vec![v.to_string()],
                                 );
                             }
@@ -24512,10 +24525,11 @@ mod tests {
         assert_eq!(ids(r#"<path d="M0 0"/>"#).len(), 3, "nothing names it");
     }
 
-    /// An EPUB 2 script file has to be in the manifest (epub-test-books
-    /// `script-file-not-in-manifest`). `meta.xml` is present and undeclared.
+    /// An EPUB 2 script file has to be in the manifest and in the container
+    /// (epub-test-books `script-file-not-in-manifest`, `script-file-missing`).
+    /// `meta.xml` is present and undeclared.
     #[test]
-    fn an_epub2_script_file_the_manifest_does_not_list_is_rsc_008() {
+    fn an_epub2_script_file_must_be_listed_and_exist() {
         let ids = |src: &str| -> Vec<&'static str> {
             let ch1 = format!(
                 "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
@@ -24539,7 +24553,15 @@ mod tests {
                 .collect()
         };
         assert_eq!(ids("nav.xhtml"), ["RSC-008"]);
-        for silent in ["gone.js", "ch1.xhtml", "https://example.org/a.js", "#a"] {
+        assert_eq!(ids("gone.js"), ["RSC-007"]);
+        assert_eq!(ids(" nav.xhtml?v=1"), ["RSC-008"]);
+        for silent in [
+            "ch1.xhtml",
+            "ch1.xhtml?v=1",
+            "https://example.org/a.js",
+            "#a",
+            "",
+        ] {
             assert!(ids(silent).is_empty(), "{silent}");
         }
     }
@@ -30136,18 +30158,12 @@ mod tests {
     /// nothing).
     ///
     /// The defect was one `continue` serving two questions. epubcheck's EPUB 2
-    /// `OPSHandler` registers no reference for an HTML `<script src>`, so a
-    /// missing target draws no RSC-007 there and we skip the existence check
-    /// to match — but the skip took the `resource_refs` insert with it, and
-    /// *that* half answers a question epubcheck does not ask at EPUB 2 at all.
-    /// There was no parity to preserve by staying silent, only a false
-    /// positive to make.
-    ///
-    /// So this pins both halves, because fixing one by breaking the other is
-    /// exactly what the shape invites: the reference is **registered**, and
-    /// the existence check is still **skipped**.
+    /// `OPSHandler` registers no reference for an HTML `<script src>`, and
+    /// following it there also lost the answer to ADV-010, which epubcheck
+    /// does not ask. The existence check followed epubcheck until 2026-12-27;
+    /// now a missing file is RSC-007 (epub-test-books `script-file-missing`).
     #[test]
-    fn an_epub2_script_src_is_a_reference_but_not_an_existence_check() {
+    fn an_epub2_script_src_is_a_reference_and_an_existence_check() {
         let opf = |item: &str| {
             format!(
                 r#"<?xml version="1.0" encoding="utf-8"?>
@@ -30209,17 +30225,14 @@ mod tests {
             orphan.messages
         );
 
-        // And the parity the skip exists for, still skipped: epubcheck
-        // registers no reference for an EPUB 2 HTML `<script src>`, so a
-        // target that is not in the container draws nothing.
         let missing = run(
             "",
             "<script type=\"text/javascript\" src=\"nosuch.js\"></script>",
         );
         assert_eq!(
             ids(&missing, crate::ids::RSC_007),
-            0,
-            "EPUB 2 asks no existence question of a script src: {:?}",
+            1,
+            "{:?}",
             missing.messages
         );
     }
@@ -36097,16 +36110,11 @@ mod tests {
         assert_eq!(count("2.0"), 0, "HTM-060b still fires on an EPUB 2 book");
     }
 
-    /// RSC-007 through a `<script src>`, which is the one member of this
-    /// class fixed at the *collection* site rather than the reporting one.
-    ///
-    /// epubcheck's EPUB 2 `OPSHandler` registers references for a/area, img,
-    /// object, link and iframe only, so a script pointing at a missing file
-    /// draws nothing there. The rest of RSC-007 must survive on EPUB 2 - the
-    /// second half of this test is the one that matters, since gating the
-    /// report instead of the collection would pass the first half alone.
+    /// RSC-007 through a `<script src>`, once at either version. epubcheck's
+    /// EPUB 2 `OPSHandler` registers references for a/area, img, object, link
+    /// and iframe only, so there it says nothing of a script.
     #[test]
-    fn script_src_is_a_resource_reference_in_epub3_only() {
+    fn a_missing_script_file_is_reported_once_in_both_versions() {
         let missing = |ver: &str, body: &str| {
             crate::validate_bytes(epub_with_body(ver, body))
                 .messages
@@ -36115,14 +36123,8 @@ mod tests {
                 .count()
         };
         let script = r#"<p>x</p><script src="gone.js"/>"#;
-        assert_eq!(missing("3.0", script), 1, "the control: EPUB 3 still asks");
-        assert_eq!(
-            missing("2.0", script),
-            0,
-            "script@src still collected at 2.0"
-        );
-
-        // The control that gating the *report* would have broken.
+        assert_eq!(missing("3.0", script), 1);
+        assert_eq!(missing("2.0", script), 1);
         let img = r#"<p><img src="gone.png" alt="a"/></p>"#;
         assert_eq!(missing("2.0", img), 1, "EPUB 2 lost the rest of RSC-007");
     }

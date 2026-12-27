@@ -116,13 +116,14 @@ Each line is a place where epubveri follows the specification and epubcheck
   Code list" or a value that begins with `oth.`. epubcheck 5.4.0 checks only
   `dc:creator`, and its list lacks 37 codes of the present one, such as `edd`,
   which pass here.
-- **EPUB 2: a `<script src>` whose file is not in the manifest is RSC-008.** OPF
-  2.0.1 § 1.4.1.2 asks for "one and only one manifest entry corresponding to
-  each other file in the OPS Publication", and scripts "are publication
-  resources so they only have to be listed in the manifest"
-  ([w3c/epub-specs#3147](https://github.com/w3c/epub-specs/discussions/3147)).
-  epubcheck 5.4.0 gives only the usage note OPF-003. A script file that is
-  missing altogether draws nothing in EPUB 2.
+- **EPUB 2: a `<script src>` whose file is not in the manifest is RSC-008, and
+  one whose file does not exist RSC-007.** OPF 2.0.1 § 2.3: the manifest "must
+  provide a list of all the files that are part of the publication", and
+  scripts "are publication resources so they only have to be listed in the
+  manifest"
+  ([w3c/epub-specs#3147](https://github.com/w3c/epub-specs/discussions/3147));
+  OCF 2.0.1 § 3.5.1 has every listed file in the container. epubcheck 5.4.0
+  gives at most the usage note OPF-003.
 - **A `dc:date` whose month or day has one digit, such as `2010-1-1`, is
   OPF-054 in EPUB 2, an error, and OPF-053 in EPUB 3, a warning.** So is, in
   EPUB 2, any date without a time that is not `YYYY[-MM[-DD]]`, such as `10`.
