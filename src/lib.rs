@@ -252,16 +252,30 @@ pub fn validate_bytes_with_options(bytes: Vec<u8>, options: &Options) -> Report 
 }
 
 /// The CLI's `-i <DIR>`: an unpacked book. Not part of the library's API,
-/// which takes the packaged file.
+/// which takes the packaged file. With `ignore_undeclared`, the files no
+/// manifest lists are left out. Returns how many were.
 #[doc(hidden)]
-pub fn validate_unpacked(root: &Path, options: &Options) -> std::io::Result<Report> {
-    let source = ocf::Source::open_directory(root)?;
+pub fn validate_unpacked(
+    root: &Path,
+    options: &Options,
+    ignore_undeclared: bool,
+) -> std::io::Result<(Report, usize)> {
+    let source = ocf::Source::open_directory(root, undeclared(ignore_undeclared))?;
     let watch = source.watch();
+    let skipped = source.skipped().len();
     let report = validate_source(source, options);
     if let Some(watch) = watch {
         watch.finish()?;
     }
-    Ok(report)
+    Ok((report, skipped))
+}
+
+pub(crate) fn undeclared(ignore: bool) -> unpacked::Undeclared {
+    if ignore {
+        unpacked::Undeclared::Skip
+    } else {
+        unpacked::Undeclared::Keep
+    }
 }
 
 fn validate_source(source: ocf::Source, options: &Options) -> Report {

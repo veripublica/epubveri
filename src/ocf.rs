@@ -15,7 +15,7 @@ use zip::ZipArchive;
 
 use crate::ids::*;
 use crate::report::{Position, Report, Severity, XmlErrorKind};
-use crate::unpacked::Unpacked;
+use crate::unpacked::{Undeclared, Unpacked};
 use crate::xmlext::NodeExt;
 use crate::xmlguard;
 
@@ -752,10 +752,21 @@ impl Source {
     }
 
     /// An unpacked book; see [`crate::unpacked`].
-    pub(crate) fn open_directory(root: &Path) -> std::io::Result<Source> {
-        let book = Unpacked::open(root)?;
+    pub(crate) fn open_directory(root: &Path, undeclared: Undeclared) -> std::io::Result<Source> {
+        Source::of_directory(Unpacked::open(root, undeclared)?)
+    }
+
+    pub(crate) fn of_directory(book: Unpacked) -> std::io::Result<Source> {
         let watch = Watch::new(book.files().map(|p| Watched::Path(p.to_path_buf())))?;
         Ok(Source::Directory(BufReader::new(book), watch))
+    }
+
+    /// The files of a directory that were left out, by name.
+    pub(crate) fn skipped(&self) -> &[String] {
+        match self {
+            Source::Directory(d, _) => d.get_ref().skipped(),
+            _ => &[],
+        }
     }
 
     fn raw(&mut self) -> Raw<'_> {
@@ -902,6 +913,10 @@ pub struct Ocf {
     archive: ZipArchive<Source>,
     /// All entry names, in archive order.
     pub names: Vec<String>,
+    /// Files of an unpacked book that were left out, since no manifest lists
+    /// them. They exist, so a reference to one is undeclared and not missing;
+    /// nothing else is asked of them.
+    pub(crate) skipped: Vec<String>,
     /// File-name findings only EPUB 3.3 makes, held until the version is
     /// known and reported by [`check_epub3_names`].
     epub3_names: Vec<Epub3Name>,
@@ -1630,6 +1645,7 @@ pub fn open(bytes: Vec<u8>, report: &mut Report) -> Option<Ocf> {
 
 /// [`open`] for a book wherever it is.
 pub(crate) fn open_source(mut source: Source, report: &mut Report) -> Option<Ocf> {
+    let skipped = source.skipped().to_vec();
     let bytes = source.raw();
     // PKG-003: epubcheck's `OCFZipChecker` reads a **58-byte** header and
     // reports this when the file cannot fill it - so it covers any container
@@ -1978,6 +1994,7 @@ pub(crate) fn open_source(mut source: Source, report: &mut Report) -> Option<Ocf
     let mut ocf = Ocf {
         archive,
         names,
+        skipped,
         epub3_names,
         oversized: Vec::new(),
         unreadable: Vec::new(),
@@ -2464,7 +2481,12 @@ pub fn check_encryption(
             // PKG-026 check resolves against, confirmed there against real
             // fixtures whose OPF sits in a subdirectory.
             let resolved = crate::opf::nfc(&crate::opf::resolve("", uri));
-            if !ocf.names.iter().any(|n| crate::opf::nfc(n) == resolved) {
+            if !ocf
+                .names
+                .iter()
+                .chain(&ocf.skipped)
+                .any(|n| crate::opf::nfc(n) == resolved)
+            {
                 report.push_node(
                     RSC_007,
                     Severity::Error,

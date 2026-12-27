@@ -321,8 +321,12 @@ pub fn check_path(path: &std::path::Path, options: &Options) -> std::io::Result<
 
 /// The CLI's `-i <DIR>`; see [`crate::validate_unpacked`].
 #[doc(hidden)]
-pub fn check_unpacked(root: &std::path::Path, options: &Options) -> std::io::Result<Accessibility> {
-    let source = ocf::Source::open_directory(root)?;
+pub fn check_unpacked(
+    root: &std::path::Path,
+    options: &Options,
+    ignore_undeclared: bool,
+) -> std::io::Result<Accessibility> {
+    let source = ocf::Source::open_directory(root, crate::undeclared(ignore_undeclared))?;
     let watch = source.watch();
     let out = check_source(source, options);
     if let Some(watch) = watch {

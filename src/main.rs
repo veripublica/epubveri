@@ -34,6 +34,11 @@ OPTIONS:
                            Repeat to validate several inputs. In a directory,
                            .git, .DS_Store and the like are left out, and a
                            symbolic link is an error.
+        --ignore-undeclared-files
+                           With a directory: leave out the files the manifest
+                           does not list, symbolic links included, and say how
+                           many. A file the book uses and does not list is
+                           still an error.
         --format <FORMAT>  Report format: human (the default), json, or ids.
                            json is the shared machine envelope (one JSON object,
                            see the veripublica FORMATS spec).
@@ -163,6 +168,7 @@ enum Cli {
         epub_version: Option<String>,
         advisory: bool,
         accessibility: bool,
+        ignore_undeclared: bool,
         usage: bool,
         /// How the **human** report is ordered. Never reaches `json`/`ids`.
         sort: String,
@@ -195,6 +201,7 @@ fn parse(args: &[String]) -> Cli {
     let mut explain: Option<String> = None;
     let mut advisory = false;
     let mut accessibility = false;
+    let mut ignore_undeclared = false;
     let mut usage = false;
     let mut help = false;
     let mut version = false;
@@ -231,6 +238,7 @@ fn parse(args: &[String]) -> Cli {
                 "version" => version = true,
                 "advisory" => advisory = true,
                 "accessibility" => accessibility = true,
+                "ignore-undeclared-files" => ignore_undeclared = true,
                 "usage" => usage = true,
                 "input" | "format" | "profile" | "epub-version" | "sort" | "explain" => {
                     let value = match attached {
@@ -378,6 +386,7 @@ fn parse(args: &[String]) -> Cli {
             || sort.is_some()
             || advisory
             || accessibility
+            || ignore_undeclared
             || usage
         {
             fail!("--explain stands alone; remove the other options");
@@ -408,6 +417,7 @@ fn parse(args: &[String]) -> Cli {
         epub_version,
         advisory,
         accessibility,
+        ignore_undeclared,
         usage,
         sort: sort.unwrap_or_else(|| "severity".to_string()),
     }
@@ -448,6 +458,7 @@ fn main() -> ExitCode {
             epub_version,
             advisory,
             accessibility,
+            ignore_undeclared,
             usage,
             sort,
         } => run(
@@ -457,6 +468,7 @@ fn main() -> ExitCode {
             epub_version,
             advisory,
             accessibility,
+            ignore_undeclared,
             usage,
             &sort,
         ),
@@ -482,6 +494,7 @@ fn run(
     epub_version: Option<String>,
     advisory: bool,
     accessibility: bool,
+    ignore_undeclared: bool,
     usage: bool,
     sort: &str,
 ) -> ExitCode {
@@ -490,14 +503,27 @@ fn run(
         epub_version,
         advisory,
     };
+    // A packed book is judged whole: what lies in it is what readers get.
+    if ignore_undeclared && let Some(file) = inputs.iter().find(|p| Path::new(p).is_file()) {
+        eprintln!(
+            "error: --ignore-undeclared-files is for an unpacked directory, and '{file}' is a \
+             file (see --help)"
+        );
+        return ExitCode::from(2);
+    }
+    let mut skipped = vec![0; inputs.len()];
     // Validate everything first; an input that can't be read carries its own
     // message rather than a verdict.
     let results: Vec<(&String, Result<epubveri::report::Report, String>)> = inputs
         .iter()
-        .map(|path| {
+        .zip(&mut skipped)
+        .map(|(path, skipped)| {
             let book = Path::new(path);
             let r = match if book.is_dir() {
-                epubveri::validate_unpacked(book, &options)
+                epubveri::validate_unpacked(book, &options, ignore_undeclared).map(|(r, n)| {
+                    *skipped = n;
+                    r
+                })
             } else {
                 epubveri::validate_path_with_options(book, &options)
             } {
@@ -580,7 +606,7 @@ fn run(
             }
             let book = Path::new(path);
             if book.is_dir() {
-                epubveri::accessibility::check_unpacked(book, &options).ok()
+                epubveri::accessibility::check_unpacked(book, &options, ignore_undeclared).ok()
             } else {
                 epubveri::accessibility::check_path(book, &options).ok()
             }
@@ -624,7 +650,7 @@ fn run(
         println!("{}", serde_json::to_string_pretty(&envelope).unwrap());
     } else {
         let multi = results.len() > 1;
-        for ((path, r), a11y) in results.iter().zip(&accessibility) {
+        for (((path, r), a11y), skipped) in results.iter().zip(&accessibility).zip(&skipped) {
             match r {
                 Ok(report) => {
                     print_report(report, path, format, multi, sort);
@@ -633,6 +659,9 @@ fn run(
                             "  An unpacked directory was checked. What only the packed .epub can \
                              get wrong, such as a compressed mimetype, was not."
                         );
+                        if ignore_undeclared {
+                            println!("  Files left out, since no manifest lists them: {skipped}.");
+                        }
                     }
                 }
                 Err(e) => eprintln!("error: {e}"),
@@ -765,6 +794,7 @@ mod tests {
             &["--explain", "RSC-007", "--format", "json"],
             &["--explain", "RSC-007", "--explain", "RSC-012"],
             &["--explain", "RSC-007", "--accessibility"],
+            &["--explain", "RSC-007", "--ignore-undeclared-files"],
             &["-i", "a.epub", "--accessibility", "--format", "ids"],
         ] {
             assert!(matches!(p(bad), Cli::Usage(_)), "{bad:?}");

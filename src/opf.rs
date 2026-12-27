@@ -5673,7 +5673,7 @@ fn check_declared_version_advisory(
 /// `ocf::find_rootfiles` answers the same question but reports as it goes, so
 /// calling it a second time would duplicate its findings. OPF-003 needs the
 /// list only to know what the *other* renditions declare.
-fn container_rootfiles_silently(ocf: &mut Ocf) -> Vec<String> {
+pub(crate) fn container_rootfiles_silently(ocf: &mut Ocf) -> Vec<String> {
     let Some(bytes) = ocf.read_shared("META-INF/container.xml") else {
         return Vec::new();
     };
@@ -5733,6 +5733,16 @@ fn container_link_targets_silently(ocf: &mut Ocf) -> HashSet<String> {
                 out.insert(nfc(&resolve("", &href)));
             }
         }
+    }
+    out
+}
+
+/// Everything the package documents at `packages` and the container declare,
+/// by NFC path: what OPF-003 calls listed.
+pub(crate) fn declared_in_container(ocf: &mut Ocf, packages: &[String]) -> HashSet<String> {
+    let mut out = container_link_targets_silently(ocf);
+    for package in packages {
+        out.extend(declared_resources_of(ocf, package));
     }
     out
 }
@@ -7531,7 +7541,12 @@ fn check_text(
     // NFC-normalized index of container entry names -> original name (for
     // existence checks and for reading members back regardless of Unicode form).
     let name_index: HashMap<String, String> =
-        ocf.names.iter().map(|n| (nfc(n), n.clone())).collect();
+        // A file that was left out is there (`Ocf::skipped`), and an entry wins.
+        ocf.skipped
+            .iter()
+            .chain(&ocf.names)
+            .map(|n| (nfc(n), n.clone()))
+            .collect();
 
     // --- manifest ---
     // id -> (resolved-path, media-type)

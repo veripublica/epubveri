@@ -410,6 +410,16 @@ it), without packing it first:
 epubveri -i my-book/
 ```
 
+If the folder also holds files that are not part of the book, such as scripts or
+a `node_modules` folder, leave them out:
+
+```sh
+epubveri -i my-book/ --ignore-undeclared-files
+```
+
+This skips every file the book's manifest does not list. If a page uses such a
+file, that is still reported.
+
 The folder must hold one book, not a collection. Check the finished `.epub` too
 before you publish it: a few faults exist only in the packed file.
 

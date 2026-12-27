@@ -34,7 +34,12 @@ impl Book {
 
     /// Exit code, ids and the reason an input was not read.
     fn check(&self) -> (i32, Vec<String>, String) {
-        let (code, out) = run(&self.0, &["--format", "json", "-u"]);
+        self.check_with(&[])
+    }
+
+    fn check_with(&self, more: &[&str]) -> (i32, Vec<String>, String) {
+        let args = [&["--format", "json", "-u"], more].concat();
+        let (code, out) = run(&self.0, &args);
         let json: serde_json::Value = serde_json::from_str(&out).unwrap();
         let input = &json["inputs"][0];
         let ids = input["items"].as_array().map_or(Vec::new(), |items| {
@@ -136,4 +141,79 @@ fn a_symbolic_link_is_refused() {
     std::os::unix::fs::symlink("/etc/hosts", book.0.join("E/hosts")).unwrap();
     let (code, _, error) = book.check();
     assert!(code == 2 && error.contains("symbolic link"), "{error}");
+}
+
+const IGNORE: &str = "--ignore-undeclared-files";
+
+#[test]
+fn undeclared_files_can_be_left_out() {
+    let book = Book::new("stray");
+    book.write("node_modules/a b/c:d.txt", "x");
+    std::fs::create_dir_all(book.0.join("E/empty")).unwrap();
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("/nowhere", book.0.join("node_modules/l")).unwrap();
+        assert!(book.check().2.contains(IGNORE), "the refusal names it");
+    }
+    let sound = (0, vec![], String::new());
+    assert_eq!(book.check_with(&[IGNORE]), sound);
+    let (_, out) = run(&book.0, &[IGNORE]);
+    let n = if cfg!(unix) { 2 } else { 1 };
+    assert!(out.contains(&format!("lists them: {n}.")), "{out}");
+    assert!(
+        run(&book.0, &[IGNORE, "--accessibility"])
+            .1
+            .contains("A11Y-001")
+    );
+}
+
+/// A file the book uses is asked for as before: undeclared, not missing.
+#[test]
+fn an_undeclared_file_the_book_uses_is_still_an_error() {
+    let book = Book::new("used");
+    let nav = NAV.replace("</body>", r#"<p><img src="i.png" alt="i"/></p></body>"#);
+    book.write("E/n.xhtml", &nav);
+    let missing = book.check_with(&[IGNORE]).1;
+    assert_eq!(missing, ["RSC-007"]);
+    book.write("E/i.png", "x");
+    let (code, ids, _) = book.check_with(&[IGNORE]);
+    assert_eq!((code, ids), (1, vec!["RSC-008".to_string()]));
+    // So is one `encryption.xml` names: it is there.
+    book.write("E/n.xhtml", NAV);
+    book.write("META-INF/encryption.xml", r#"<encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container" xmlns:e="http://www.w3.org/2001/04/xmlenc#"><e:EncryptedData><e:EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#aes256-cbc"/><e:CipherData><e:CipherReference URI="E/i.png"/></e:CipherData></e:EncryptedData></encryption>"#);
+    let ids = book.check_with(&[IGNORE]).1;
+    assert!(!ids.contains(&"RSC-007".to_string()), "{ids:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_the_book_needs_is_refused_even_so() {
+    let link = |name: &str, at: &str, to: &str| {
+        let book = Book::new(name);
+        if at == "E/n.xhtml" {
+            book.remove(at);
+        }
+        let opf = OPF.replace(
+            "</manifest>",
+            r#"<item id="x" href="d/x.css" media-type="text/css"/></manifest>"#,
+        );
+        book.write("E/p.opf", if at == "E/d" { &opf } else { OPF });
+        std::os::unix::fs::symlink(to, book.0.join(at)).unwrap();
+        book.check_with(&[IGNORE])
+    };
+    for (name, at) in [("own", "E/n.xhtml"), ("dir", "E/d"), ("meta", "META-INF/x")] {
+        let (code, _, error) = link(name, at, "/etc");
+        assert!(
+            code == 2 && error.contains("symbolic link"),
+            "{at}: {error}"
+        );
+        assert!(!error.contains(IGNORE), "{error}");
+    }
+}
+
+#[test]
+fn ignoring_undeclared_files_is_for_directories() {
+    let book = Book::new("packed");
+    let (code, out) = run(&book.0.join("mimetype"), &[IGNORE]);
+    assert!(code == 2 && out.is_empty());
 }

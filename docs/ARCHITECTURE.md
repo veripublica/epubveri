@@ -127,7 +127,9 @@ epubsana/epublift follow in their next releases.
   named in the report.
 - **`unpacked.rs`** — the command line's `-i <DIR>`: an unpacked book as a ZIP
   archive that exists nowhere. Its headers are made in memory and the files'
-  contents are read from disk, so every check runs on it unchanged.
+  contents are read from disk, so every check runs on it unchanged. With
+  `--ignore-undeclared-files` it leaves out what no manifest lists and keeps
+  the names (`Ocf::skipped`), so a used file is undeclared and not missing.
 - **`opf.rs`** — the package document: metadata, manifest, spine,
   declared media-types, the navigation-document requirement, broken
   internal references. This is the largest file in the project by a

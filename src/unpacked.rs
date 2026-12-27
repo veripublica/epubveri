@@ -8,6 +8,8 @@
 //! judged by different code. The faults only a real archive has, such as a
 //! compressed `mimetype`, cannot occur in it.
 
+use crate::report::Report;
+use std::collections::HashSet;
 use std::fs::File;
 use std::io::{Error, ErrorKind, Read, Result, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -41,20 +43,63 @@ pub(crate) struct Unpacked {
     parts: Vec<(u64, Part)>,
     len: u64,
     pos: u64,
+    /// Files left out because no manifest lists them, by name: see
+    /// [`Undeclared::Skip`].
+    skipped: Vec<String>,
     /// The file read last, so a book of small reads opens each file once.
     open: Option<(usize, File)>,
+}
+
+/// What becomes of a file no manifest lists.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Undeclared {
+    /// It is checked as it would be in a package.
+    Keep,
+    /// It is left out, a symbolic link too, and only its name is kept, so that
+    /// a book that uses it still hears that it is not declared and not that it
+    /// is missing (`--ignore-undeclared-files`).
+    Skip,
 }
 
 struct Entry {
     name: Vec<u8>,
     path: PathBuf,
     size: u64,
+    /// A symbolic link or a special file, which no book may hold.
+    not_a_file: bool,
+}
+
+impl Entry {
+    fn key(&self) -> String {
+        crate::opf::nfc(&String::from_utf8_lossy(&self.name))
+    }
+
+    /// What OCF puts in a container beside the publication's own files.
+    fn is_container_file(&self) -> bool {
+        self.name == b"mimetype" || self.name.starts_with(b"META-INF/")
+    }
+
+    fn refuse(&self, undeclared: Undeclared) -> Error {
+        let hint = match undeclared {
+            Undeclared::Keep => {
+                ". --ignore-undeclared-files leaves it out if the manifest does not list it"
+            }
+            Undeclared::Skip => "",
+        };
+        Error::new(
+            ErrorKind::InvalidInput,
+            format!(
+                "{} is a symbolic link or a special file; an EPUB holds only files{hint}",
+                self.path.display()
+            ),
+        )
+    }
 }
 
 impl Unpacked {
     /// The files in `root`, as entries. A symbolic link is an error: packing
     /// would follow it, and it can name anything on the disk.
-    pub(crate) fn open(root: &Path) -> Result<Unpacked> {
+    pub(crate) fn open(root: &Path, undeclared: Undeclared) -> Result<Unpacked> {
         if !root.join("mimetype").exists() && !root.join("META-INF").exists() {
             return Err(Error::new(
                 ErrorKind::InvalidInput,
@@ -70,6 +115,32 @@ impl Unpacked {
         entries.sort_by(|a, b| {
             (a.name != b"mimetype", &a.name).cmp(&(b.name != b"mimetype", &b.name))
         });
+        let mut skipped = Vec::new();
+        if undeclared == Undeclared::Skip {
+            let declared = declared(&entries)?;
+            entries.retain(|e| {
+                let key = e.key();
+                // A link to a directory hides what is under it.
+                let keep = e.is_container_file()
+                    || declared.contains(&key)
+                    || (e.not_a_file && declared.iter().any(|d| is_under(d, &key)));
+                if !keep && !key.ends_with('/') {
+                    skipped.push(String::from_utf8_lossy(&e.name).into_owned());
+                }
+                keep
+            });
+        }
+        if let Some(e) = entries.iter().find(|e| e.not_a_file) {
+            return Err(e.refuse(undeclared));
+        }
+        let mut book = Unpacked::pack(&entries)?;
+        book.skipped = skipped;
+        Ok(book)
+    }
+
+    /// The archive these entries would make.
+    fn pack<'a>(entries: impl IntoIterator<Item = &'a Entry>) -> Result<Unpacked> {
+        let entries: Vec<&Entry> = entries.into_iter().collect();
         let too_large = || Error::new(ErrorKind::InvalidInput, "the directory is too large");
         let count = u16::try_from(entries.len())
             .ok()
@@ -112,7 +183,7 @@ impl Unpacked {
             let header = local.len() as u64;
             parts.push((at, Part::Header(local)));
             if e.size > 0 {
-                parts.push((at + header, Part::File(e.path)));
+                parts.push((at + header, Part::File(e.path.clone())));
             }
             at += header + e.size;
         }
@@ -129,6 +200,7 @@ impl Unpacked {
         Ok(Unpacked {
             parts,
             len,
+            skipped: Vec::new(),
             pos: 0,
             open: None,
         })
@@ -138,6 +210,10 @@ impl Unpacked {
         self.len
     }
 
+    pub(crate) fn skipped(&self) -> &[String] {
+        &self.skipped
+    }
+
     /// The files the book's bytes come from.
     pub(crate) fn files(&self) -> impl Iterator<Item = &Path> {
         self.parts.iter().filter_map(|(_, p)| match p {
@@ -145,6 +221,31 @@ impl Unpacked {
             Part::Header(_) => None,
         })
     }
+}
+
+fn is_under(path: &str, dir: &str) -> bool {
+    path.strip_prefix(dir).is_some_and(|r| r.starts_with('/'))
+}
+
+/// What the book declares, read as the checks read it. The container's own
+/// files name the package documents, and those name the rest, so each is
+/// opened on its own first. A link among them is met again by the caller.
+fn declared(entries: &[Entry]) -> Result<HashSet<String>> {
+    let open = |keep: &dyn Fn(&Entry) -> bool| {
+        let book = Unpacked::pack(entries.iter().filter(|e| !e.not_a_file && keep(e)))?;
+        let source = crate::ocf::Source::of_directory(book)?;
+        Ok::<_, Error>(crate::ocf::open_source(source, &mut Report::new()))
+    };
+    let Some(mut container) = open(&Entry::is_container_file)? else {
+        return Ok(HashSet::new());
+    };
+    let packages = crate::opf::container_rootfiles_silently(&mut container);
+    let with_packages = open(&|e| e.is_container_file() || packages.contains(&e.key()))?;
+    let mut out = with_packages.map_or_else(HashSet::new, |mut ocf| {
+        crate::opf::declared_in_container(&mut ocf, &packages)
+    });
+    out.extend(packages);
+    Ok(out)
 }
 
 /// Add what `dir` holds, `prefix` being its own name as an entry's. An empty
@@ -173,15 +274,19 @@ fn collect(dir: &Path, prefix: &[u8], depth: usize, out: &mut Vec<Entry>) -> Res
             collect(&path, &name, depth + 1, out)?;
         } else if kind.is_file() {
             let size = item.metadata()?.len();
-            out.push(Entry { name, path, size });
+            out.push(Entry {
+                name,
+                path,
+                size,
+                not_a_file: false,
+            });
         } else {
-            return Err(Error::new(
-                ErrorKind::InvalidInput,
-                format!(
-                    "{} is a symbolic link or a special file; an EPUB holds only files",
-                    path.display()
-                ),
-            ));
+            out.push(Entry {
+                name,
+                path,
+                size: 0,
+                not_a_file: true,
+            });
         }
     }
     if empty && !prefix.is_empty() {
@@ -189,6 +294,7 @@ fn collect(dir: &Path, prefix: &[u8], depth: usize, out: &mut Vec<Entry>) -> Res
             name: prefix.to_vec(),
             path: dir.to_path_buf(),
             size: 0,
+            not_a_file: false,
         });
     }
     Ok(())

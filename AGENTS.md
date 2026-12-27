@@ -428,6 +428,7 @@ Positional paths are not accepted.
 | Option | Meaning |
 |---|---|
 | `-i`, `--input <PATH>` | The input: an `.epub`, or a directory that holds one unpacked EPUB. Repeat for several; the exit code aggregates. |
+| `--ignore-undeclared-files` | With a directory: leave out the files the manifest does not list. Off by default; with an `.epub` it is a usage error. |
 | `--format human\|json\|ids` | Report format; `human` is the default. |
 | `--profile dict\|edupub\|idx\|preview` | Also check against an extension profile. |
 | `-v`, `--epub-version 2\|2.0\|3\|3.0` | Validate as this version. On a disagreement PKG-001 reports it and the requested version wins, as in epubcheck. |
@@ -458,6 +459,11 @@ of `mimetype`, SPEC-004, SPEC-007) cannot be found there, so check the packed
 book before you publish it. `.git`, `.DS_Store`, `Thumbs.db` and the like are
 left out; any other name is the book's, a hidden one too. A symbolic link, and
 a directory with neither `mimetype` nor `META-INF`, are exit code 2.
+With `--ignore-undeclared-files`, files that no manifest lists are left out as
+well, symbolic links included, and the human report says how many. So a
+`node_modules` beside the book draws nothing. What the book uses and does not
+list is RSC-008 all the same, `META-INF` is always checked, and a link the
+manifest does list is still exit code 2.
 
 ## Output
 

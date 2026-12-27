@@ -19,6 +19,10 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
   cannot keep apart. `.git`, `.DS_Store` and the like are left out. A symbolic
   link, or a directory with neither `mimetype` nor `META-INF`, is exit code 2.
   Command line only: the library and the npm package take the packaged file.
+- **`--ignore-undeclared-files`** (milahu, #158), for a directory that holds more
+  than the book, such as `node_modules`: files the manifest does not list are
+  left out, symbolic links included, and the report says how many. A file the
+  book uses and does not list is still RSC-008. Off by default.
 - **EPUB 3: more SVG references are asked about the file they name:** `url()`
   in `filter`, `mask`, `marker-start`, `marker-mid`, `marker-end` and `cursor`,
   or before a fallback (`fill="url(a.svg#p) red"`), and the `href` of
