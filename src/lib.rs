@@ -74,7 +74,7 @@ use report::Report;
 /// legitimate EPUB 3 Multiple Renditions feature or an EPUB 2 error
 /// (PKG-013); the real, fully-reporting parse happens in `opf::check`.
 fn peek_opf_version(ocf: &mut ocf::Ocf, opf_path: &str) -> Option<String> {
-    let bytes = ocf.read(opf_path)?;
+    let bytes = ocf.read_shared(opf_path)?;
     let text = crate::encoding::decode_xml(&bytes);
     let doc = ocf::parse_xml(&text).ok()?;
     doc.root_element().attr_no_ns("version").map(String::from)
@@ -84,7 +84,7 @@ fn peek_opf_version(ocf: &mut ocf::Ocf, opf_path: &str) -> Option<String> {
 /// What epubcheck's `PackageDocumentPeekerHandler` collects before it picks a
 /// validation profile.
 fn peek_dc_types(ocf: &mut ocf::Ocf, opf_path: &str) -> Vec<String> {
-    let Some(bytes) = ocf.read(opf_path) else {
+    let Some(bytes) = ocf.read_shared(opf_path) else {
         return Vec::new();
     };
     let text = crate::encoding::decode_xml(&bytes);

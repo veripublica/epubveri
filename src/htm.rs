@@ -12,6 +12,7 @@ use crate::ids::*;
 use crate::report::{Position, Report, Severity};
 use crate::xmlext::NodeExt;
 use crate::xmlext::XmlTokens;
+use std::borrow::Cow;
 
 /// The byte offset of `needle` within `haystack`, assuming `needle` is
 /// literally a subslice of `haystack` (as produced by `&haystack[a..b]` or
@@ -593,6 +594,15 @@ fn check_entities(orig_text: &str, path: &str, is_epub3: bool, report: &mut Repo
 /// CHANGELOG). The EPUB 3 refusal will not: a converter that needs EPUB 3
 /// named references to parse needs its own path.
 pub fn declare_dtd_entities(text: String, is_epub3: bool) -> (String, Option<DtdShift>) {
+    let (text, shift) = with_dtd_entities(text.into(), is_epub3);
+    (text.into_owned(), shift)
+}
+
+/// [`declare_dtd_entities`] without a copy of a text that needs none.
+pub(crate) fn with_dtd_entities(
+    text: Cow<'_, str>,
+    is_epub3: bool,
+) -> (Cow<'_, str>, Option<DtdShift>) {
     if is_epub3 || !has_epub2_xhtml_doctype(&text) {
         return (text, None);
     }
@@ -645,7 +655,7 @@ pub fn declare_dtd_entities(text: String, is_epub3: bool) -> (String, Option<Dtd
     out.push_str(&text[..at]);
     out.push_str(&decls);
     out.push_str(&text[at..]);
-    (out, Some(shift))
+    (out.into(), Some(shift))
 }
 
 /// Where `declare_dtd_entities` inserted its declarations, and how far that

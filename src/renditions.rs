@@ -24,7 +24,7 @@ const METADATA: &str = "META-INF/metadata.xml";
 /// (checked by the caller) - everything here is genuinely about the
 /// publication as a whole, not any single rendition's OPF.
 pub(crate) fn check(ocf: &mut Ocf, report: &mut Report) {
-    let Some(bytes) = ocf.read(CONTAINER) else {
+    let Some(bytes) = ocf.read_shared(CONTAINER) else {
         return;
     };
     let text = crate::encoding::decode_xml(&bytes);
@@ -43,7 +43,7 @@ pub(crate) fn check(ocf: &mut Ocf, report: &mut Report) {
 /// is a different element in the `http://www.idpf.org/2013/metadata`
 /// namespace entirely.
 fn check_metadata_file(ocf: &mut Ocf, report: &mut Report) {
-    let Some(bytes) = ocf.read(METADATA) else {
+    let Some(bytes) = ocf.read_shared(METADATA) else {
         report.push_at_rule(
             RSC_019,
             Severity::Warning,
@@ -218,7 +218,7 @@ fn check_mapping_document(ocf: &mut Ocf, container_doc: &roxmltree::Document, re
     let Some(href) = link.attr_no_ns("href") else {
         return;
     };
-    let Some(bytes) = ocf.read(href) else {
+    let Some(bytes) = ocf.read_shared(href) else {
         return;
     };
     // Graded as XHTML (`MappingDocumentChecker` is given

@@ -30,6 +30,7 @@
 
 use crate::ids::{HTM_058, RSC_016, RSC_027, RSC_028};
 use crate::report::{Position, Report, Severity};
+use std::borrow::Cow;
 
 /// What [`sniff`] found. Non-exhaustive: epubcheck's sniffer could grow a
 /// signature, and this enum follows it.
@@ -457,13 +458,13 @@ pub(crate) fn decode_utf32(bytes: &[u8], big_endian: bool) -> String {
 /// every check after it (measured on 5.4.0, 2026-10-14: a UTF-16 SVG and a
 /// BOM-less UTF-16 XHTML, each RSC-027 / HTM-058 alone there). UCS-4 and
 /// EBCDIC are not decoded here; those are rare enough to leave to the parse.
-pub(crate) fn decode_xml(bytes: &[u8]) -> String {
+pub(crate) fn decode_xml(bytes: &[u8]) -> Cow<'_, str> {
     match bytes {
-        [0xFE, 0xFF, rest @ ..] => decode_utf16(rest, true),
-        [0xFF, 0xFE, rest @ ..] => decode_utf16(rest, false),
-        [0, 0x3C, 0, 0x3F, ..] => decode_utf16(bytes, true),
-        [0x3C, 0, 0x3F, 0, ..] => decode_utf16(bytes, false),
-        _ => String::from_utf8_lossy(bytes).into_owned(),
+        [0xFE, 0xFF, rest @ ..] => decode_utf16(rest, true).into(),
+        [0xFF, 0xFE, rest @ ..] => decode_utf16(rest, false).into(),
+        [0, 0x3C, 0, 0x3F, ..] => decode_utf16(bytes, true).into(),
+        [0x3C, 0, 0x3F, 0, ..] => decode_utf16(bytes, false).into(),
+        _ => String::from_utf8_lossy(bytes),
     }
 }
 

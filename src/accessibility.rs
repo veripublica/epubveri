@@ -332,7 +332,7 @@ pub fn check_unpacked(root: &std::path::Path, options: &Options) -> std::io::Res
 }
 
 /// An entry by its NFC-normalized path, whichever form the zip holds.
-fn read_entry(ocf: &mut Ocf, path: &str) -> Option<Vec<u8>> {
+fn read_entry(ocf: &mut Ocf, path: &str) -> Option<std::sync::Arc<Vec<u8>>> {
     if ocf.has(path) {
         return ocf.read_content(path);
     }

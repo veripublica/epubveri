@@ -1670,7 +1670,7 @@ fn target_id_kinds_uncached(
     let bytes = ocf.read_content(orig)?;
     // The shift is irrelevant here: this reads an id map out of the DOM and
     // never reports a position.
-    let (text, _) = crate::htm::declare_dtd_entities(crate::encoding::decode_xml(&bytes), is_epub3);
+    let (text, _) = crate::htm::with_dtd_entities(crate::encoding::decode_xml(&bytes), is_epub3);
     let doc = parse_xml(&text).ok()?;
     Some(dom_id_kinds(&doc))
 }
@@ -5647,7 +5647,7 @@ fn check_declared_version_advisory(
 /// calling it a second time would duplicate its findings. OPF-003 needs the
 /// list only to know what the *other* renditions declare.
 fn container_rootfiles_silently(ocf: &mut Ocf) -> Vec<String> {
-    let Some(bytes) = ocf.read("META-INF/container.xml") else {
+    let Some(bytes) = ocf.read_shared("META-INF/container.xml") else {
         return Vec::new();
     };
     let text = crate::encoding::decode_xml(&bytes);
@@ -5686,7 +5686,7 @@ fn container_rootfiles_silently(ocf: &mut Ocf) -> Vec<String> {
 /// already reports on this file and a second pass would duplicate it.
 fn container_link_targets_silently(ocf: &mut Ocf) -> HashSet<String> {
     let mut out = HashSet::new();
-    let Some(bytes) = ocf.read("META-INF/container.xml") else {
+    let Some(bytes) = ocf.read_shared("META-INF/container.xml") else {
         return out;
     };
     let text = crate::encoding::decode_xml(&bytes);
@@ -5718,7 +5718,7 @@ fn container_link_targets_silently(ocf: &mut Ocf) -> HashSet<String> {
 /// resources are declared somewhere this package's manifest cannot see.
 fn declared_resources_of(ocf: &mut Ocf, package_path: &str) -> HashSet<String> {
     let mut out = HashSet::new();
-    let Some(bytes) = ocf.read(package_path) else {
+    let Some(bytes) = ocf.read_shared(package_path) else {
         return out;
     };
     let text = crate::encoding::decode_xml(&bytes);
@@ -6116,7 +6116,7 @@ fn keep_first_undeclared(report: &mut Report, start: usize) {
 }
 
 fn check_rendition(ocf: &mut Ocf, opf_path: &str, options: &crate::Options, report: &mut Report) {
-    let bytes = match ocf.read(opf_path) {
+    let bytes = match ocf.read_shared(opf_path) {
         Some(b) => b,
         // There but unreadable: PKG-008 comes at the end of the run, and
         // "not found" would be false. epubcheck's `PackageDocumentPeeker`
@@ -9841,7 +9841,7 @@ fn check_text(
             Some(b) => Some((b, true)),
             None => ocf
                 .read_head_content(&orig, crate::encoding::SNIFF_LEN as u64)
-                .map(|b| (b, false)),
+                .map(|b| (std::sync::Arc::new(b), false)),
         };
         if let Some((bytes, whole)) = read {
             if whole {
@@ -10088,7 +10088,7 @@ fn check_text(
         // and silently skip every check below (issue #23). Line numbers are
         // preserved, and `t` stays the text `d` was parsed from - checks
         // below pass both together and must not disagree.
-        let (t, dtd_shift) = crate::htm::declare_dtd_entities(t, is_epub3);
+        let (t, dtd_shift) = crate::htm::with_dtd_entities(t, is_epub3);
         // Every finding this iteration is about to push carries a position
         // taken from `t`, which the injection above moved. Record where this
         // document's findings start; they get corrected back onto the real
@@ -10332,8 +10332,8 @@ fn check_text(
             .as_deref()
             .map(crate::report::LocationIndex::scope);
         let (mt, md) = match (&markup_text, &markup_doc) {
-            (Some(text), Some(doc)) => (text, doc),
-            _ => (&t, &d),
+            (Some(text), Some(doc)) => (text.as_str(), doc),
+            _ => (&*t, &d),
         };
 
         // **A viewport meta in a document that is not in the spine.**
@@ -14230,8 +14230,8 @@ fn check_text(
                 };
                 match crate::htm::well_formed_prefix(&raw, err_offset) {
                     Some((prefix, cut)) if parse_xml(&prefix).is_ok() => {
-                        prefix_cut = Some((cut, raw.clone()));
-                        prefix
+                        prefix_cut = Some((cut, raw.to_string()));
+                        prefix.into()
                     }
                     _ => continue,
                 }
@@ -16027,7 +16027,7 @@ fn check_text(
             let text = name_index
                 .get(&nfc(overlay))
                 .and_then(|orig| ocf.read_content(orig))
-                .map(|b| crate::encoding::decode_xml(&b))
+                .map(|b| crate::encoding::decode_xml(&b).into_owned())
                 .unwrap_or_default();
             positions.insert(overlay, crate::smil::text_link_positions(&text, &wanted));
         }
@@ -17564,7 +17564,9 @@ fn check_font_obfuscation(
     report: &mut Report,
 ) {
     const ENC: &str = "META-INF/encryption.xml";
-    let Some(bytes) = ocf.read(ENC) else { return };
+    let Some(bytes) = ocf.read_shared(ENC) else {
+        return;
+    };
     let text = crate::encoding::decode_xml(&bytes);
     let Ok(doc) = parse_xml(&text) else { return };
 

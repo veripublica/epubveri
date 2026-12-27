@@ -28,7 +28,8 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
   `validate_bytes*` and the npm package still hold the bytes they are given.
 - **Less memory for the rest:** images in the reading order are no longer read
   whole, decompressed files are kept up to 4 MiB instead of 64, and the CLI no
-  longer copies the report.
+  longer copies the report. Checks share a file's bytes instead of copying
+  them.
 - `validate_path*` returns an `io::Error` when the file changes, or its disk
   fails, while it is being checked.
 

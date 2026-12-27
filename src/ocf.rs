@@ -991,11 +991,11 @@ impl Ocf {
         out
     }
 
-    pub(crate) fn read_content(&mut self, name: &str) -> Option<Vec<u8>> {
+    pub(crate) fn read_content(&mut self, name: &str) -> Option<Arc<Vec<u8>>> {
         if self.is_encrypted(name) {
             return None;
         }
-        self.read(name)
+        self.read_shared(name)
     }
 
     /// The first `n` bytes of an entry, for a check that decides from a
@@ -1052,6 +1052,14 @@ impl Ocf {
             .archive
             .by_index_raw(index)
             .map_err(|e| e.to_string())?;
+        // The size the header gives saves growing the buffer step by step.
+        // It is only a hint: deflate cannot shrink a file to less than a
+        // thousandth, so a header that lies reserves little.
+        let hint = raw
+            .size()
+            .min(limit)
+            .min(raw.compressed_size().saturating_mul(1032));
+        buf.reserve_exact(usize::try_from(hint).unwrap_or(0));
         if !raw.encrypted() {
             let method = raw.compression();
             if method == zip::CompressionMethod::Stored {
@@ -1130,7 +1138,7 @@ pub(crate) const MAX_READ_CACHE_BYTES: usize = 4 * 1024 * 1024;
 #[derive(Default)]
 struct ReadCache {
     /// Each entry's bytes, and when it was last asked for.
-    entries: HashMap<String, (Vec<u8>, u64)>,
+    entries: HashMap<String, (Arc<Vec<u8>>, u64)>,
     /// The same, oldest first.
     by_age: BTreeMap<u64, String>,
     clock: u64,
@@ -1138,7 +1146,7 @@ struct ReadCache {
 }
 
 impl ReadCache {
-    fn get(&mut self, name: &str) -> Option<Vec<u8>> {
+    fn get(&mut self, name: &str) -> Option<Arc<Vec<u8>>> {
         let (bytes, used) = self.entries.get_mut(name)?;
         self.clock += 1;
         if let Some(name) = self.by_age.remove(used) {
@@ -1149,7 +1157,7 @@ impl ReadCache {
     }
 
     /// `name` is not in the cache.
-    fn insert(&mut self, name: &str, bytes: Vec<u8>) {
+    fn insert(&mut self, name: &str, bytes: Arc<Vec<u8>>) {
         self.bytes += bytes.len();
         while self.bytes > MAX_READ_CACHE_BYTES
             && let Some((_, oldest)) = self.by_age.pop_first()
@@ -1187,6 +1195,11 @@ impl Ocf {
     /// per-entry cap; an entry over it reads as `None` and is reported by
     /// `check_resource_limits` rather than materialised.
     pub fn read(&mut self, name: &str) -> Option<Vec<u8>> {
+        self.read_shared(name).map(|b| b.to_vec())
+    }
+
+    /// [`Ocf::read`] without a copy: the cache's own bytes.
+    pub(crate) fn read_shared(&mut self, name: &str) -> Option<Arc<Vec<u8>>> {
         if self.reads_suspended {
             return None;
         }
@@ -1231,6 +1244,7 @@ impl Ocf {
             self.read_total += buf.len() as u64;
             self.charged.insert(name.to_string());
         }
+        let buf = Arc::new(buf);
         self.read_cache.insert(name, buf.clone());
         Some(buf)
     }
@@ -1983,11 +1997,11 @@ pub(crate) fn open_source(mut source: Source, report: &mut Report) -> Option<Ocf
     // contents, and ignores an `IOException` from reading them ("missing file
     // is reported elsewhere"), so a `mimetype` that cannot be read is no
     // PKG-008 there.
-    let mimetype = ocf.read("mimetype");
+    let mimetype = ocf.read_shared("mimetype");
     ocf.claim_unreadable("mimetype");
     if ocf.has("mimetype")
         && let Some(b) = mimetype
-        && b != b"application/epub+zip"
+        && *b != b"application/epub+zip"
     {
         report.push_rule(
             PKG_007,
@@ -2022,7 +2036,7 @@ pub fn find_rootfiles(ocf: &mut Ocf, report: &mut Report) -> Vec<String> {
         return Vec::new();
     }
 
-    let Some(bytes) = ocf.read(CONTAINER) else {
+    let Some(bytes) = ocf.read_shared(CONTAINER) else {
         // Unreadable rather than absent (absence was reported above): PKG-008
         // comes at the end of the run, and epubcheck, having found no
         // rootfile in what it could not read, adds RSC-003.
@@ -2198,7 +2212,7 @@ pub fn check_container_schema(
     if !first_parses {
         return;
     }
-    let Some(bytes) = ocf.read(CONTAINER) else {
+    let Some(bytes) = ocf.read_shared(CONTAINER) else {
         return;
     };
     let text = crate::encoding::decode_xml(&bytes);
@@ -2304,7 +2318,9 @@ pub fn check_encryption(
     if !ocf.has(ENC) {
         return;
     }
-    let Some(bytes) = ocf.read(ENC) else { return };
+    let Some(bytes) = ocf.read_shared(ENC) else {
+        return;
+    };
     // Collected locally and handed to `ocf` at the end: the walk below
     // borrows a document parsed out of these bytes, so `ocf` cannot be
     // mutated while it is alive.
@@ -2729,7 +2745,7 @@ pub fn check_meta_inf_encodings(
             Some(b) => Some((b, true)),
             None => ocf
                 .read_head_content(name, crate::encoding::SNIFF_LEN as u64)
-                .map(|b| (b, false)),
+                .map(|b| (Arc::new(b), false)),
         };
         if let Some((bytes, whole)) = read {
             if whole {
@@ -2775,7 +2791,7 @@ pub fn check_ocf2_meta_files(ocf: &mut Ocf, validated_as_3: bool, report: &mut R
         if !ocf.has(name) {
             continue;
         }
-        let Some(bytes) = ocf.read(name) else {
+        let Some(bytes) = ocf.read_shared(name) else {
             continue;
         };
         let text = crate::encoding::decode_xml(&bytes);
@@ -2843,7 +2859,9 @@ pub fn check_signatures(ocf: &mut Ocf, report: &mut Report) {
     if !ocf.has(SIG) {
         return;
     }
-    let Some(bytes) = ocf.read(SIG) else { return };
+    let Some(bytes) = ocf.read_shared(SIG) else {
+        return;
+    };
     let text = crate::encoding::decode_xml(&bytes);
     let doc = match parse_xml(&text) {
         Ok(d) => d,
@@ -3121,17 +3139,17 @@ mod book_budget_tests {
     fn the_cache_lets_the_oldest_go() {
         let mut c = super::ReadCache::default();
         let quarter = super::MAX_READ_CACHE_BYTES / 4;
-        c.insert("css", vec![1; quarter]);
+        c.insert("css", vec![1; quarter].into());
         for i in 0..20 {
-            c.insert(&format!("chapter{i}"), vec![2; quarter]);
+            c.insert(&format!("chapter{i}"), vec![2; quarter].into());
             assert_eq!(c.get("css").map(|b| b.len()), Some(quarter), "{i}");
             assert!(c.bytes <= super::MAX_READ_CACHE_BYTES);
         }
         assert!(c.get("chapter19").is_some() && c.get("chapter0").is_none());
         assert_eq!(c.entries.len(), c.by_age.len());
-        c.insert("huge", vec![3; super::MAX_READ_CACHE_BYTES + 1]);
+        c.insert("huge", vec![3; super::MAX_READ_CACHE_BYTES + 1].into());
         assert!(c.get("huge").is_some() && c.get("css").is_none());
-        c.insert("next", vec![4; 1]);
+        c.insert("next", vec![4; 1].into());
         assert_eq!((c.entries.len(), c.bytes), (1, 1));
     }
 
