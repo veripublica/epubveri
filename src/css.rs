@@ -649,6 +649,21 @@ fn check_urls(
     }
 }
 
+/// Every `url(…)` in one property value, for an SVG presentation attribute
+/// that takes a list, such as `filter="url(a.svg#f) blur(2px)"`.
+pub(crate) fn value_urls(value: &str) -> Vec<String> {
+    if !value.contains('(') {
+        return Vec::new();
+    }
+    let declaration = format!("x:{value}");
+    let (items, _) = styloria::parse_block_contents(&declaration);
+    styloria::block_url_references(&items)
+        .iter()
+        .filter(|r| r.form != UrlForm::String)
+        .filter_map(|r| Some(checked_url(r)?.node))
+        .collect()
+}
+
 /// The urls of a `style="…"` attribute, checked like a `<style>` element's
 /// (issue #160) and returned for the package-level checks. Findings stand at
 /// the element: see [`check_style_attribute`] on offsets.

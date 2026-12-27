@@ -110,6 +110,13 @@ Each line is a place where epubveri follows the specification and epubcheck
   the manifest is RSC-008,** as it is without the fragment. epubcheck 5.4.0
   says RSC-007, that the file could not be found
   ([w3c/epubcheck#1794](https://github.com/w3c/epubcheck/issues/1794)).
+- **The file named by `url()` in SVG's `filter`, `mask`, `marker-start`,
+  `marker-mid`, `marker-end` and `cursor` attributes is checked,** as it is for
+  `fill`: RSC-007 when it is missing, RSC-008 when it is not in the manifest,
+  RSC-006 when it is remote. EPUB 3.3 § 3.6: "EPUB creators MUST store all other
+  resources within the EPUB container", and § 5.6.1: "the manifest MUST list all
+  publication resources". epubcheck 5.4.0 reads only `fill`, `stroke` and
+  `clip-path`.
 - **EPUB 2 content documents are held to OPS 2.0.1's restrictions beyond
   XHTML 1.1:** a `noscript` before every `script` (§ 2.3.7), a `style` type
   other than `text/css` or `text/x-oeb1-css` (§ 2.3.8), `align="char"`

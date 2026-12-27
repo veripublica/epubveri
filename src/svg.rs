@@ -245,10 +245,10 @@ pub(crate) fn url_reference(value: &str) -> Option<&str> {
 /// - **`checkPaint` takes the value literally**: `startsWith("url(")` and
 ///   `endsWith(")")`, so `fill="url(#a) red"` registers nothing. Probed.
 ///
-/// The `marker-*` properties look like paint references and are not
-/// dispatched, which is why they draw nothing. `clip-path` was in that
-/// sentence until 5.4.0 fixed w3c/epubcheck#1678 — ours — and started
-/// registering it. The callback receives
+/// `clip-path` is registered since 5.4.0 (w3c/epubcheck#1678, ours). The
+/// attributes in [`CSS_URL_ATTRS`] are not registered there at all; we ask
+/// about the file they name, because EPUB 3.3 §§ 3.6 and 5.6.1 have every resource
+/// a publication uses in the container and the manifest. The callback receives
 /// the reference **already unwrapped** from `url(...)`.
 /// Where a reference was written, which decides what its target may be.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -262,12 +262,27 @@ pub(crate) enum RefSource {
     /// existed and nothing registered the reference, so both a dangling and
     /// a wrong-typed clip-path passed silently.
     ClipPath,
+    /// An attribute in [`CSS_URL_ATTRS`]. Only its file is asked about: no
+    /// EPUB rule says what its fragment must reach.
+    CssUrl,
 }
+
+/// Presentation attributes whose value may name files, in a list with other
+/// things, so they are read as CSS. The `marker` shorthand is not one: SVG
+/// has it as a property only.
+const CSS_URL_ATTRS: [&str; 6] = [
+    "filter",
+    "mask",
+    "marker-start",
+    "marker-mid",
+    "marker-end",
+    "cursor",
+];
 
 fn for_each_reference<'a>(
     root: roxmltree::Node<'a, 'a>,
     plain_href_counts: bool,
-    mut f: impl FnMut(roxmltree::Node<'a, 'a>, &'a str, RefSource),
+    mut f: impl FnMut(roxmltree::Node<'a, 'a>, &str, RefSource),
 ) {
     for n in root.descendants().filter(|n| n.is_element()) {
         if n.tag_name().namespace() != Some(SVG_NS) {
@@ -298,6 +313,15 @@ fn for_each_reference<'a>(
                 && let Some(inner) = url_reference(v)
             {
                 f(n, inner, source);
+            }
+        }
+        for attr in CSS_URL_ATTRS {
+            for url in n
+                .attr_no_ns(attr)
+                .map(crate::css::value_urls)
+                .unwrap_or_default()
+            {
+                f(n, &url, RefSource::CssUrl);
             }
         }
     }
@@ -428,7 +452,8 @@ pub(crate) fn check_resource_references(
 }
 
 /// RSC-006 for a remote resource an SVG element pulls in: `image`, `use`, and
-/// `url(…)` in `fill`, `stroke` or `clip-path`. epubcheck routes these through
+/// `url(…)` in `fill`, `stroke`, `clip-path` or one of [`CSS_URL_ATTRS`] (ours,
+/// EPUB 3.3 § 3.6). epubcheck routes the first three through
 /// `checkImage`, `checkSymbol` and `checkSVGAttributeURLValue`, which register
 /// a reference no remote resource may satisfy; a remote `<a>` is a hyperlink
 /// and is fine there and here. We skipped every remote URL, so all of these
@@ -1628,6 +1653,9 @@ pub(crate) fn check_fragments(
         }
     }
     for_each_reference(svg_root, is_epub3, |n, v, source| {
+        if source == RefSource::CssUrl {
+            return;
+        }
         let v = crate::url::trim_url(v);
         let Some(frag) = v.strip_prefix('#') else {
             return;
@@ -1655,7 +1683,7 @@ pub(crate) fn check_fragments(
         // both, and 5.4.0's downgrade made it a usage message.
         let kind = crate::opf::IdKind::of(*target);
         let wanted = match source {
-            RefSource::Href => return,
+            RefSource::Href | RefSource::CssUrl => return,
             RefSource::Paint => crate::opf::IdKind::SvgPaint,
             RefSource::ClipPath => crate::opf::IdKind::SvgClipPath,
         };
@@ -4771,7 +4799,7 @@ mod tests {
     /// Asserted as a whole set rather than case by case, because the failure
     /// this guards against is the set quietly widening again.
     #[test]
-    fn the_svg_reference_set_is_the_one_epubcheck_registers() {
+    fn the_svg_reference_set_is_epubchecks_and_the_css_url_attributes() {
         use std::collections::{HashMap, HashSet};
         let index: HashMap<String, String> = HashMap::new();
         let named_at = |body: &str, is_epub3: bool| -> Vec<String> {
@@ -4820,6 +4848,10 @@ mod tests {
             // nothing registering the reference, which is what we filed as
             // w3c/epubcheck#1678 and 5.4.0 fixed.
             r#"<rect clip-path="url(gone.svg)"/>"#,
+            // Ours, not epubcheck's: EPUB 3.3 §§ 3.6 and 5.6.1. It stood in
+            // the list below until the specification became the reference.
+            r#"<line marker-start="url(gone.svg)"/>"#,
+            r#"<rect filter="url(gone.svg) blur(2px)"/>"#,
         ] {
             assert_eq!(
                 named(body),
@@ -4833,7 +4865,6 @@ mod tests {
             r#"<text><textPath xlink:href="gone.svg"/></text>"#,
             r#"<text><tref xlink:href="gone.svg"/></text>"#,
             r#"<linearGradient xlink:href="gone.svg"/>"#,
-            r#"<line marker-start="url(gone.svg)"/>"#,
             // `checkPaint` takes the value literally: it must be exactly
             // `url(…)`, so a paint list registers nothing. Probed.
             r#"<rect fill="url(gone.svg) red"/>"#,

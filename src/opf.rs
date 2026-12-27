@@ -24394,6 +24394,35 @@ mod tests {
             assert_eq!(at("url(g o.svg#a)"), ["RSC-020", "RSC-007"], "{attr}");
             assert!(at("red").is_empty(), "{attr}");
         }
+        // epubcheck 5.4.0 asks nothing of these; EPUB 3.3 §§ 3.6 and 5.6.1 do.
+        for attr in [
+            "filter",
+            "mask",
+            "marker-start",
+            "marker-mid",
+            "marker-end",
+            "cursor",
+        ] {
+            let at = |v: &str| ids(&format!(r#"<path d="M0 0" {attr}="{v}"/>"#));
+            assert_eq!(at("url(gone.svg#a)"), ["RSC-007"], "{attr}");
+            assert_eq!(at("url('meta.xml#a')"), ["RSC-008"], "{attr}");
+            assert_eq!(at("url(ch1.xhtml?x)"), ["RSC-033"], "{attr}");
+            assert_eq!(
+                at("url(https://example.org/a.svg#a)"),
+                ["RSC-006"],
+                "{attr}"
+            );
+            assert_eq!(at("url(#nothing) url(gone.svg#a) blur(2px)"), ["RSC-007"]);
+            for fine in [
+                "none",
+                "url(#nothing)",
+                "blur(2px)",
+                "url(data:,x)",
+                "url(ch1.xhtml#a)",
+            ] {
+                assert!(at(fine).is_empty(), "{attr} {fine}");
+            }
+        }
         assert_eq!(ids(r#"<use xlink:href="gone.svg#a"/>"#), ["RSC-007"]);
         // One fact, one finding: the XHTML walk has `a` and `image`.
         assert_eq!(

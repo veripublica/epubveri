@@ -19,6 +19,11 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
   cannot keep apart. `.git`, `.DS_Store` and the like are left out. A symbolic
   link, or a directory with neither `mimetype` nor `META-INF`, is exit code 2.
   Command line only: the library and the npm package take the packaged file.
+- **SVG `filter`, `mask`, `marker-start`, `marker-mid`, `marker-end` and
+  `cursor` attributes are asked about the file their `url()` names:** RSC-007,
+  RSC-008, RSC-006, RSC-026, RSC-033 and RSC-020, as for `fill`. Such a file
+  also counts as used (OPF-097). epubcheck 5.4.0 does not read them; the clause
+  is in `AGENTS.md`. None of 513 real books uses them.
 
 ### Changed
 
