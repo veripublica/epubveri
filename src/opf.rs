@@ -3232,32 +3232,37 @@ fn is_unparseable_uri(uri: &str) -> bool {
     })
 }
 
-/// The MARC relator codes epubcheck accepts for `opf:role` (273 of
-/// them, from its own `OPFHandler.validRoles`). Membership, not shape: the
+/// The MARC relator codes `opf:role` may hold (310): the Library of
+/// Congress list as of 2026-12-27, with the codes it has discontinued. OPF
+/// 2.0.1 § 1.4.1.2 names that list and no date, so a code added since counts;
+/// epubcheck 5.4.0 has 273 of them. Membership, not shape: the
 /// old "three lowercase letters" approximation let a fake code like `xyz`
 /// through (#54).
 const MARC_RELATORS: &[&str] = &[
-    "abr", "acp", "act", "adi", "adp", "aft", "anl", "anm", "ann", "ant", "ape", "apl", "app",
-    "aqt", "arc", "ard", "arr", "art", "asg", "asn", "ato", "att", "auc", "aud", "aui", "aus",
-    "aut", "bdd", "bjd", "bkd", "bkp", "blw", "bnd", "bpd", "brd", "brl", "bsl", "cas", "ccp",
-    "chr", "clb", "cli", "cll", "clr", "clt", "cmm", "cmp", "cmt", "cnd", "cng", "cns", "coe",
-    "col", "com", "con", "cor", "cos", "cot", "cou", "cov", "cpc", "cpe", "cph", "cpl", "cpt",
-    "cre", "crp", "crr", "crt", "csl", "csp", "cst", "ctb", "cte", "ctg", "ctr", "cts", "ctt",
-    "cur", "cwt", "dbp", "dfd", "dfe", "dft", "dgc", "dgg", "dgs", "dis", "dln", "dnc", "dnr",
-    "dpc", "dpt", "drm", "drt", "dsr", "dst", "dtc", "dte", "dtm", "dto", "dub", "edc", "edm",
-    "edt", "egr", "elg", "elt", "eng", "enj", "etr", "evp", "exp", "fac", "fds", "fld", "flm",
-    "fmd", "fmk", "fmo", "fmp", "fnd", "fpy", "frg", "gis", "grt", "his", "hnr", "hst", "ill",
-    "ilu", "ins", "inv", "isb", "itr", "ive", "ivr", "jud", "jug", "lbr", "lbt", "ldr", "led",
-    "lee", "lel", "len", "let", "lgd", "lie", "lil", "lit", "lsa", "lse", "lso", "ltg", "lyr",
-    "mcp", "mdc", "med", "mfp", "mfr", "mod", "mon", "mrb", "mrk", "msd", "mte", "mtk", "mus",
-    "nrt", "opn", "org", "orm", "osp", "oth", "own", "pad", "pan", "pat", "pbd", "pbl", "pdr",
-    "pfr", "pht", "plt", "pma", "pmn", "pop", "ppm", "ppt", "pra", "prc", "prd", "pre", "prf",
-    "prg", "prm", "prn", "pro", "prp", "prs", "prt", "prv", "pta", "pte", "ptf", "pth", "ptt",
-    "pup", "rbr", "rcd", "rce", "rcp", "rdd", "red", "ren", "res", "rev", "rpc", "rps", "rpt",
-    "rpy", "rse", "rsg", "rsp", "rsr", "rst", "rth", "rtm", "sad", "sce", "scl", "scr", "sds",
-    "sec", "sgd", "sgn", "sht", "sll", "sng", "spk", "spn", "spy", "srv", "std", "stg", "stl",
-    "stm", "stn", "str", "tcd", "tch", "ths", "tld", "tlp", "trc", "trl", "tyd", "tyg", "uvp",
-    "vac", "vdg", "voc", "wac", "wal", "wam", "wat", "wdc", "wde", "win", "wit", "wpr", "wst",
+    "abr", "acp", "act", "adi", "adp", "afd", "aft", "anc", "anl", "anm", "ann", "ant", "ape",
+    "apl", "app", "aqt", "arc", "ard", "arr", "art", "asg", "asn", "ato", "att", "auc", "aud",
+    "aue", "aui", "aup", "aus", "aut", "bdd", "bjd", "bka", "bkd", "bkp", "blw", "bnd", "bpd",
+    "brd", "brl", "bsl", "cad", "cas", "ccp", "chr", "clb", "cli", "cll", "clr", "clt", "cmm",
+    "cmp", "cmt", "cnd", "cng", "cns", "coe", "col", "com", "con", "cop", "cor", "cos", "cot",
+    "cou", "cov", "cpc", "cpe", "cph", "cpl", "cpt", "cre", "crp", "crr", "crt", "csl", "csp",
+    "cst", "ctb", "cte", "ctg", "ctr", "cts", "ctt", "cur", "cwt", "dbd", "dbp", "dfd", "dfe",
+    "dft", "dgc", "dgg", "dgs", "dis", "djo", "dln", "dnc", "dnr", "dpc", "dpt", "drm", "drt",
+    "dsr", "dst", "dtc", "dte", "dtm", "dto", "dub", "edc", "edd", "edm", "edt", "egr", "elg",
+    "elt", "eng", "enj", "etr", "evp", "exp", "fac", "fds", "fld", "flm", "fmd", "fmk", "fmo",
+    "fmp", "fnd", "fon", "fpy", "frg", "gdv", "gis", "grt", "gst", "his", "hnr", "hst", "ill",
+    "ilu", "ink", "ins", "inv", "isb", "itr", "ive", "ivr", "jud", "jug", "lbr", "lbt", "ldr",
+    "led", "lee", "lel", "len", "let", "lgd", "lie", "lil", "lit", "lsa", "lse", "lso", "ltg",
+    "ltr", "lyr", "mcp", "mdc", "med", "mfp", "mfr", "mka", "mod", "mon", "mrb", "mrk", "msd",
+    "mte", "mtk", "mup", "mus", "mxe", "nan", "nrt", "onp", "opn", "org", "orm", "osp", "oth",
+    "own", "pad", "pan", "pat", "pbd", "pbl", "pdr", "pfr", "pht", "plt", "pma", "pmn", "pnc",
+    "pop", "ppm", "ppt", "pra", "prc", "prd", "pre", "prf", "prg", "prm", "prn", "pro", "prp",
+    "prs", "prt", "prv", "pta", "pte", "ptf", "pth", "ptt", "pup", "rap", "rbr", "rcd", "rce",
+    "rcp", "rdd", "red", "ren", "res", "rev", "rpc", "rps", "rpt", "rpy", "rse", "rsg", "rsp",
+    "rsr", "rst", "rth", "rtm", "rxa", "sad", "sce", "scl", "scr", "sde", "sds", "sec", "sfx",
+    "sgd", "sgn", "sht", "sll", "sng", "spk", "spn", "spy", "srv", "std", "stg", "stl", "stm",
+    "stn", "str", "swd", "tad", "tau", "tcd", "tch", "ths", "tld", "tlg", "tlh", "tlp", "trc",
+    "trl", "tyd", "tyg", "uvp", "vac", "vdg", "vfx", "voc", "wac", "wal", "wam", "wap", "wat",
+    "waw", "wdc", "wde", "wfs", "wft", "wfw", "win", "wit", "wpr", "wst", "wts",
 ];
 
 /// Validates a `prefix`/`epub:prefix` attribute's declared value: syntax
@@ -7376,18 +7381,24 @@ fn check_text(
         //
         // Two things this used to get wrong (#54). The shape test - "exactly
         // 3 lowercase ASCII letters" - passed any invented code, `xyz`
-        // included; it is now membership in `MARC_RELATORS`. And the check
-        // ran on `contributor` as well, which epubcheck does not do: its
-        // only OPF-052 site is `else if (name.equals("creator"))`, so a
-        // contributor role it accepts was an error for us.
+        // included; it is now membership in `MARC_RELATORS`. And epubcheck's
+        // only OPF-052 site is `else if (name.equals("creator"))`.
+        //
+        // In EPUB 2 a `contributor` is asked too: OPF 2.0.1 § 1.4.1.2 names
+        // "the Dublin Core creator and contributor elements' OPF role
+        // attribute" (epub-test-books `contributor-role-not-marc`).
         //
         // `oth.`-prefixed roles are epubcheck's escape hatch for anything
         // outside the vocabulary, and are valid by definition.
         const OPF_NS_ROLE: &str = "http://www.idpf.org/2007/opf";
-        for n in md
-            .children()
-            .filter(|n| n.is_element() && n.tag_name().name() == "creator")
-        {
+        for n in md.children().filter(|n| {
+            n.is_element()
+                && match n.tag_name().name() {
+                    "creator" => true,
+                    "contributor" => !is_epub3 && !is_oeb12,
+                    _ => false,
+                }
+        }) {
             if let Some(role) = n.attribute((OPF_NS_ROLE, "role")) {
                 let valid = MARC_RELATORS.contains(&role) || role.starts_with("oth.");
                 if !valid {
@@ -28295,8 +28306,8 @@ mod tests {
 
     /// OPF-052 (#54): `opf:role` must be a real MARC relator code. The shape
     /// heuristic this replaced ("three lowercase letters") accepted anything
-    /// invented, and it also ran on `contributor`, which epubcheck never
-    /// checks - so a contributor role it accepts used to be an error here.
+    /// invented. A `contributor` is asked in EPUB 2 only, where OPF 2.0.1
+    /// § 1.4.1.2 names it; epubcheck never checks one.
     #[test]
     fn opf_role_is_checked_against_the_marc_relator_list() {
         const CH1: &str = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
@@ -28341,9 +28352,25 @@ mod tests {
             "'oth.' is epubcheck's escape hatch for roles outside the vocabulary"
         );
         assert!(
-            !fires("contributor", "xyz"),
-            "epubcheck only checks creator roles"
+            !fires("creator", "edd"),
+            "'edd' came after epubcheck's list"
         );
+        assert!(!fires("contributor", "xyz"), "no EPUB 3 clause asks it");
+        let epub2 = |element: &str, role: &str| {
+            let opf = opf(element, role)
+                .replace("version=\"3.0\"", "version=\"2.0\"")
+                .replace(" properties=\"nav\"", "")
+                .replace(
+                    "<meta property=\"dcterms:modified\">2020-01-01T00:00:00Z</meta>",
+                    "",
+                );
+            crate::validate_bytes(epub_with_opf(Some(&opf), CH1))
+                .messages
+                .iter()
+                .any(|m| m.id == crate::ids::OPF_052)
+        };
+        assert!(epub2("contributor", "xyz") && epub2("creator", "xyz"));
+        assert!(!epub2("contributor", "bkp") && !epub2("contributor", "oth.preparer"));
     }
 
     /// OPF-067 (#55): a metadata `<link>` must not point at a manifest item.

@@ -27,6 +27,10 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
   file also counts as used (OPF-097). epubcheck 5.4.0 does not read them; the
   clauses are in `AGENTS.md`.
 
+- **EPUB 2: a `dc:contributor` whose `opf:role` is neither a MARC code nor
+  begins with `oth.` is OPF-052, an error,** as for `dc:creator` (OPF 2.0.1
+  § 1.4.1.2).
+
 ### Changed
 
 - **A book given by path stays on disk** (CLI, `validate_path*` and
@@ -42,6 +46,9 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 
 ### Fixed
 
+- **37 newer MARC relator codes are accepted in `opf:role`,** such as `edd`
+  (editorial director) and `anc` (announcer). They drew OPF-052, because the
+  list was epubcheck's.
 - **A remote file that an SVG attribute names is no longer called unused.** It
   drew RSC-006 where it is used, and beside it OPF-018 (the `remote-resources`
   property is not needed), OPF-097 (nothing references the file) and a second

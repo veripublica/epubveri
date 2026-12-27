@@ -110,6 +110,12 @@ Each line is a place where epubveri follows the specification and epubcheck
   the manifest is RSC-008,** as it is without the fragment. epubcheck 5.4.0
   says RSC-007, that the file could not be found
   ([w3c/epubcheck#1794](https://github.com/w3c/epubcheck/issues/1794)).
+- **EPUB 2: the `opf:role` of a `dc:contributor` is checked** as a creator's
+  is (OPF-052). OPF 2.0.1 § 1.4.1.2 holds "the Dublin Core creator and
+  contributor elements' OPF role attribute" to "the registered MARC Relator
+  Code list" or a value that begins with `oth.`. epubcheck 5.4.0 checks only
+  `dc:creator`, and its list lacks 37 codes of the present one, such as `edd`,
+  which pass here.
 - **EPUB 3: more SVG references are checked for the file they name:** `url()`
   in `filter`, `mask`, `marker-start`, `marker-mid`, `marker-end` and
   `cursor`, or before a fallback such as `fill="url(a.svg#p) red"`, and the
