@@ -679,6 +679,15 @@ pub struct DtdShift {
     chars: u32,
 }
 
+impl DtdShift {
+    /// The position in the author's file of one in the augmented text.
+    pub(crate) fn undo(&self, p: &mut crate::report::Position) {
+        if p.line == self.line && p.column > self.after_column {
+            p.column -= self.chars;
+        }
+    }
+}
+
 /// Undo a [`DtdShift`] across the findings a content document produced, so
 /// every reported position describes the file the author actually has rather
 /// than the augmented text epubveri parsed.
@@ -691,10 +700,8 @@ pub(crate) fn correct_dtd_shift(messages: &mut [crate::report::Message], path: &
     for m in messages {
         if m.location.as_deref() == Some(path)
             && let Some(p) = m.position.as_mut()
-            && p.line == s.line
-            && p.column > s.after_column
         {
-            p.column -= s.chars;
+            s.undo(p);
         }
     }
 }

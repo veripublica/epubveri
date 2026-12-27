@@ -28,6 +28,7 @@ use std::collections::{HashMap, HashSet};
 use styloria::{Cascade, Match, Sheet};
 
 use crate::Options;
+use crate::htm::DtdShift;
 use crate::ocf::{self, Ocf};
 use crate::report::{LocationIndex, Position, Report};
 use crate::xmlext::{NodeExt, NodePath, is_xml_blank, node_path, normalize_xml_space};
@@ -282,14 +283,14 @@ fn check_source(source: ocf::Source, options: &Options) -> Accessibility {
                 }
             };
             if seen.insert(target.clone()) {
-                list.push(target);
+                list.push((target, is_3 == Some(true)));
             }
         }
     }
 
     let css: Vec<String> = sheets
         .iter()
-        .filter_map(|p| read_entry(&mut ocf, p))
+        .filter_map(|(p, _)| read_entry(&mut ocf, p))
         .map(|b| crate::css::decode_bytes(&b))
         .collect();
     let parsed = parse_all(&css);
@@ -299,8 +300,17 @@ fn check_source(source: ocf::Source, options: &Options) -> Accessibility {
         budget: HIDING_BUDGET,
     };
     facts.css_colors = css.iter().any(|c| sets_colors(c));
-    for path in &documents {
-        check_document(&mut ocf, path, &mut hiding, &mut facts, &mut out);
+    for (path, is_epub3) in &documents {
+        let (findings, images) = (out.findings.len(), facts.unclear_images.len());
+        let shift = check_document(&mut ocf, path, *is_epub3, &mut hiding, &mut facts, &mut out);
+        if let Some(shift) = shift {
+            let found = out.findings[findings..].iter_mut();
+            let asked = facts.unclear_images[images..].iter_mut();
+            found
+                .filter_map(|f| f.position.as_mut())
+                .chain(asked.filter_map(|p| p.position.as_mut()))
+                .for_each(|p| shift.undo(p));
+        }
     }
     if out.checked {
         out.manual = facts.manual_points();
@@ -894,26 +904,31 @@ fn has_letters(text: &str) -> bool {
     text.chars().any(char::is_alphabetic)
 }
 
+/// What it returns is for the caller to undo in the positions it recorded.
 fn check_document(
     ocf: &mut Ocf,
     path: &str,
+    is_epub3: bool,
     hiding: &mut Hiding,
     facts: &mut Facts,
     out: &mut Accessibility,
-) {
+) -> Option<DtdShift> {
     let Some(bytes) = read_entry(ocf, path) else {
         out.skip(
             Some(path),
             "the document is missing, encrypted or unreadable",
         );
-        return;
+        return None;
     };
-    let text = crate::encoding::decode_xml(&bytes);
+    // `&nbsp;` in an EPUB 2 document with an XHTML DOCTYPE, as the EPUB check
+    // reads it (issue #161).
+    let (text, shift) =
+        crate::htm::with_dtd_entities(crate::encoding::decode_xml(&bytes), is_epub3);
     let doc = match ocf::parse_xml(&text) {
         Ok(d) => d,
         Err(_) => {
             out.skip(Some(path), "the document is not well-formed XML");
-            return;
+            return None;
         }
     };
     let root = doc.root_element();
@@ -922,7 +937,7 @@ fn check_document(
             Some(path),
             "the document's root is not an XHTML html element",
         );
-        return;
+        return None;
     }
     let _index = LocationIndex::scope(&text);
 
@@ -1117,7 +1132,7 @@ fn check_document(
             .descendants()
             .any(|n| n.attr_no_ns("style").is_some_and(sets_colors));
     if missing.is_empty() {
-        return;
+        return shift;
     }
     let labels: HashSet<&str> = doc
         .descendants()
@@ -1174,6 +1189,7 @@ fn check_document(
             vec![name.to_string()],
         ));
     }
+    shift
 }
 
 fn check_title(root: roxmltree::Node, path: &str, facts: &mut Facts, findings: &mut Vec<Finding>) {
@@ -1454,6 +1470,37 @@ mod tests {
 
     fn meta3(meta: &str) -> Vec<&'static str> {
         ids(&check(&package("3.0", "", meta), &page("<p>x</p>"), ""))
+    }
+
+    /// `&nbsp;` is declared by an XHTML DTD, so in EPUB 2 the document is read,
+    /// and each position is the one in the file (paskal, issue #161).
+    #[test]
+    fn an_epub2_document_with_a_dtd_entity_is_checked() {
+        let page = |space: &str| {
+            format!(
+                r#"<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd"><html xmlns="http://www.w3.org/1999/xhtml"><head><title></title></head><body><canvas><img src="q.png"/></canvas><p><img src="p.png"/></p><p>One{space}two</p></body></html>"#
+            )
+        };
+        let all = |version: &str, space: &str| {
+            let a = check(&package(version, "", FULL), &page(space), "");
+            let mut at: Vec<_> = a.findings.iter().map(|f| (f.id, f.position)).collect();
+            for m in &a.manual {
+                at.extend(m.places.iter().map(|p| (m.key, p.position)));
+            }
+            (at, a.not_checked.len())
+        };
+        let (at, skipped) = all("2.0", "&nbsp;");
+        assert_eq!((at.clone(), skipped), all("2.0", "&#160;"));
+        assert_eq!(skipped, 0);
+        for id in ["A11Y-101", "A11Y-102", "A11Y-103", "image_unclear"] {
+            assert!(
+                at.iter().any(|(i, p)| *i == id && p.is_some()),
+                "{id}: {at:?}"
+            );
+        }
+        // Not an XHTML entity, and in EPUB 3 no DTD declares one.
+        assert_eq!(all("2.0", "&nosuch;").1, 1);
+        assert_eq!(all("3.0", "&nbsp;").1, 1);
     }
 
     fn body(body: &str, css: &str) -> (Vec<&'static str>, usize) {

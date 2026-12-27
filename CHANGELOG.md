@@ -63,6 +63,9 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 
 ### Fixed
 
+- **`--accessibility` skipped EPUB 2 documents that use `&nbsp;` or another
+  entity their XHTML DTD declares,** as "not well-formed XML" (paskal, see
+  #161). It reads them now, as the EPUB check does.
 - **37 newer MARC relator codes are accepted in `opf:role`,** such as `edd`
   (editorial director) and `anc` (announcer). They drew OPF-052, because the
   list was epubcheck's.
