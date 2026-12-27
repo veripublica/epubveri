@@ -411,7 +411,7 @@ fn check_in(
     // CSS-008: the syntax errors styloria's (error-recovering) parser
     // recovered from, anywhere in the tree, less the ones a walk above has
     // already answered for (`quiet`).
-    report_syntax_errors(&syntax_errs, &sheet, &quiet, ctx, advisory, report);
+    report_syntax_errors(&syntax_errs, &sheet, &quiet, ctx, css2, advisory, report);
     // EPUB 2: what the sheet holds outside CSS2 (`css2`). The spans let the
     // advisory pass below drop its own finding on the same construct.
     let css2_spans = if is_epub3 || !css2 {
@@ -1364,6 +1364,7 @@ fn report_syntax_errors(
     sheet: &Stylesheet,
     quiet: &Quiet,
     ctx: Ctx,
+    css2: bool,
     advisory: bool,
     report: &mut Report,
 ) {
@@ -1502,9 +1503,28 @@ fn report_syntax_errors(
         }
         let prelude = owner.and_then(|r| prelude_source(css, r));
         if let Some(classes) = prelude.and_then(epubcheck_only_class_names) {
-            if advisory {
-                for (start, end) in classes {
-                    let class = &css[start..end];
+            // CSS2 § 4.1.3 has a class be an identifier, and EPUB 2 holds a
+            // style sheet to CSS2 (OPF 2.0.1 § 1.4.1.2, OPS 2.0.1 § 1.3.7), so
+            // there it is an error (epub-test-books
+            // `css-class-selector-hyphen-digit`).
+            for (start, end) in classes {
+                let class = &css[start..end];
+                let at = origin.position(css, start);
+                let params = vec![class.to_string()];
+                if !ctx.is_epub3 && css2 {
+                    report.push_full(
+                        CSS_008,
+                        ctx.syntax_severity(),
+                        format!(
+                            "'{class}' is not a class selector: a class name must be a CSS2 \
+                             identifier, so browsers ignore this whole rule"
+                        ),
+                        css_path,
+                        at,
+                        "css.selector.class_not_identifier",
+                        params,
+                    );
+                } else if advisory {
                     report.push_full(
                         ADV_012,
                         Severity::Usage,
@@ -1513,9 +1533,9 @@ fn report_syntax_errors(
                              identifier, so browsers ignore this whole rule"
                         ),
                         css_path,
-                        origin.position(css, start),
+                        at,
                         "css.selector.class_not_identifier",
-                        vec![class.to_string()],
+                        params,
                     );
                 }
             }
@@ -3161,8 +3181,8 @@ mod tests {
     }
 
     /// A class name epubcheck's scanner accepts and CSS does not (`.-`,
-    /// `.-1`) is not CSS-008: the verdict follows epubcheck. With
-    /// `--advisory` it is ADV-012, since browsers drop the rule. Anything
+    /// `.-1`) is not CSS-008 in EPUB 3. With `--advisory` it is ADV-012,
+    /// since browsers drop the rule. Anything
     /// else wrong with the same selector keeps its CSS-008.
     #[test]
     fn a_class_name_that_is_not_an_identifier_is_adv_012_not_css_008() {
@@ -3454,6 +3474,30 @@ mod tests {
             "@media screen { @foo { p { color: red } } }",
         ] {
             assert!(!run(css, &idx).contains(&CSS_008), "{css}");
+        }
+    }
+
+    /// In EPUB 2 the same class name is an error, once and with no advisory:
+    /// CSS2 § 4.1.3. What epubcheck refuses too is CSS-008 as before.
+    #[test]
+    fn a_class_name_that_is_not_an_identifier_is_css_008_in_epub2() {
+        for advisory in [false, true] {
+            let run = |css: &str| {
+                let mut r = Report::new();
+                check_without_book(css, "s.css", advisory, false, &mut r);
+                r
+            };
+            for css in [".-1 { color: red }", "span.- , p { color: red }"] {
+                let r = run(css);
+                assert_eq!(r.messages.len(), 1, "{css}: {:?}", r.messages);
+                assert_eq!(r.messages[0].id, CSS_008);
+                assert_eq!(r.messages[0].severity, Severity::Error);
+                assert_eq!(
+                    r.messages[0].rule,
+                    Some("css.selector.class_not_identifier")
+                );
+            }
+            assert!(run(".x-1 { color: red }").messages.is_empty());
         }
     }
 

@@ -129,6 +129,11 @@ Each line is a place where epubveri follows the specification and epubcheck
   OPF 2.0.1 § 2.2.7: "a required 4-digit year, an optional 2-digit month, and
   if the month is given, an optional 2-digit day of month"; EPUB 3.3
   § 5.5.3.2.4 recommends ISO 8601. epubcheck 5.4.0's date parser accepts them.
+- **EPUB 2: a class selector whose name is no identifier, such as `.-1`, is
+  CSS-008.** OPF 2.0.1 § 1.4.1.2 and OPS 2.0.1 § 1.3.7 hold a style sheet to
+  CSS2, where identifiers, classes among them, "cannot start with a hyphen or
+  a digit" (§ 4.1.3). epubcheck 5.4.0 accepts it. `.-a`, which CSS 2.1 allows,
+  passes here too. In EPUB 3 it is the advisory ADV-012.
 - **EPUB 3: more SVG references are checked for the file they name:** `url()`
   in `filter`, `mask`, `marker-start`, `marker-mid`, `marker-end` and
   `cursor`, or before a fallback such as `fill="url(a.svg#p) red"`, and the

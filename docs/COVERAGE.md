@@ -129,7 +129,7 @@ A per-message-ID transparency matrix: for every epubcheck message ID, does epubv
 | OPF-049 | Item id "%1$s" was not found in the manifest. | Y | Y | spine itemref idref not found in the manifest |
 | OPF-050 | TOC attribute references resource with non-NCX mime type; "application/x-dtbncx+xml" is... | Y | Y | spine 'toc' references a non-NCX resource |
 | OPF-051 | Image dimensions exceed recommended size. | ⊘ | ⊘ | epubcheck-suppressed (disabled by default) — not a gap |
-| OPF-052 | Role value "%1$s" is not valid. | Y | Y | Membership in the 273-code MARC relator list epubcheck itself carries, plus its `oth.` escape hatch; checked on `creator` only, as epubcheck does (#54). |
+| OPF-052 | Role value "%1$s" is not valid. | Y | Y | Membership in the Library of Congress MARC relator list (epubcheck's own lacks its newer codes), or a value that begins with `oth.`; checked on `creator`, and in EPUB 2 on `contributor` too (OPF 2.0.1 § 1.4.1.2; epubcheck does not). |
 | OPF-053 | Date value "%1$s" does not follow recommended syntax as per http://www.w3.org/TR/NOTE-d... | Y | Y | a dc:date value doesn't follow recommended ISO 8601 syntax (warning, EPUB3) |
 | OPF-054 | Date value "%1$s" is not valid as per http://www.w3.org/TR/NOTE-datetime:%2$s. | Y | Y | a dc:date value is empty or doesn't conform to ISO 8601 (error, EPUB2) |
 | OPF-055 | %1$s tag is empty. | Y | Y | a dc:title value is empty (warning) |
@@ -443,8 +443,8 @@ A per-message-ID transparency matrix: for every epubcheck message ID, does epubv
 | ADV-004 | an EPUB 2 package document is written in EPUB 3 (usage, #62) | — | Y |
 | ADV-009 | two sibling nav entries land on one document, no fragment (usage, MobileRead #195) | — | Y |
 | ADV-010 | an EPUB 2 manifest resource nothing references (usage, MobileRead #221) | — | Y |
-| ADV-011 | dc:date epubcheck accepts but W3C-DTF does not (usage, 2,798-book report) | — | Y |
-| ADV-012 | a class selector whose name is not a CSS identifier (usage, 2,798-book report) | — | Y |
+| ADV-011 | dc:date not in W3C-DTF that no specification settles, such as a time with no zone (usage) | — | Y |
+| ADV-012 | a class selector whose name is not a CSS identifier (usage, EPUB 3) | — | Y |
 | ADV-014 | cover meta names no manifest item (usage, MobileRead 374286 #362/#370) | — | Y |
 | ADV-015 | an unquoted url() CSS reads as a bad-url token (usage) | — | Y |
 | ADV-017 | a selector whose shape CSS Selectors rejects (usage) | — | Y |

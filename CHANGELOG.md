@@ -38,6 +38,9 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 
 ### Changed
 
+- **EPUB 2: a class selector whose name is no CSS identifier, such as `.-1`, is
+  CSS-008, an error,** instead of the advisory ADV-012 (CSS2 § 4.1.3). In EPUB 3
+  it stays ADV-012.
 - **A `dc:date` whose month or day has one digit, such as `2010-1-1`, is
   OPF-054 in EPUB 2, an error, and OPF-053 in EPUB 3, a warning,** instead of
   the advisory ADV-011. In EPUB 2 so is any date without a time that is not

@@ -204,8 +204,9 @@ pub const ADV_010: &str = "ADV-010"; // an EPUB 2 manifest resource nothing refe
 pub const ADV_011: &str = "ADV-011"; // dc:date not in W3C-DTF that no specification settles, such as a time with no zone (usage)
 // ADV-012 is the same shape in CSS: epubcheck's scanner takes `.` plus any
 // CSS 2.1 {name} as a class, so `span.-` passes there, while a class name has
-// to be an identifier and browsers drop the rule. CSS-008 follows epubcheck.
-pub const ADV_012: &str = "ADV-012"; // a class selector whose name is not a CSS identifier (usage, 2,798-book report)
+// to be an identifier and browsers drop the rule. EPUB 3 only: in EPUB 2, CSS2's
+// grammar makes it a CSS-008.
+pub const ADV_012: &str = "ADV-012"; // a class selector whose name is not a CSS identifier (usage, EPUB 3)
 // ADV-014: `<meta name="cover" content="X">` where no manifest item has the id
 // X. No specification defines the convention (OPF 2.0.1's `meta` is a free
 // name/content pair; EPUB 3.4 lists it as outdated), but calibre, Kindle and
