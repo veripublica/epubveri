@@ -2231,6 +2231,28 @@ fn is_valid_dc_date(s: &str) -> bool {
     }
 }
 
+/// Whether a `dc:date` epubcheck's parser may accept breaks what the
+/// specification says of its form.
+///
+/// - **A month or day of one digit** (`2010-1-1`) is in neither W3C-DTF nor
+///   ISO 8601. Required in EPUB 2 (OPF 2.0.1 § 2.2.7), recommended in EPUB 3
+///   (EPUB 3.3 § 5.5.3.2.4).
+/// - **EPUB 2, a date without a time that is not `YYYY[-MM[-DD]]`** (`10`):
+///   § 2.2.7 gives that form, with "a required 4-digit year".
+///
+/// Left to ADV-011: a time with no zone, which ISO 8601 has and W3C-DTF has
+/// not, and in EPUB 3 a value such as `10`, which ISO 8601 may have. The sets are epub-test-books' `date-one-digit-month`,
+/// `date-two-digits` and `date-time-no-zone`.
+fn dc_date_breaks_spec(value: &str, is_epub3: bool) -> bool {
+    let (date, time) = match value.split_once('T') {
+        Some((d, t)) => (d, Some(t)),
+        None => (value, None),
+    };
+    let one_digit = |p: &str| p.len() == 1 && p.bytes().all(|b| b.is_ascii_digit());
+    date.split('-').skip(1).any(one_digit)
+        || (!is_epub3 && time.is_none() && !is_valid_dc_date(value))
+}
+
 /// Exactly two ASCII digits whose value falls within `lo..=hi`.
 fn two_digit_in_range(s: &str, lo: u32, hi: u32) -> bool {
     s.len() == 2
@@ -7237,10 +7259,26 @@ fn check_text(
                 .filter(|t| t.is_text())
                 .filter_map(|t| t.text())
                 .collect();
-            if epubcheck_accepts_dc_date(&text) {
-                // epubcheck's verdict is "fine"; W3C-DTF may still disagree,
-                // and saying so is ours to say, not its.
-                let value = text.trim_matches(crate::xmlext::is_xml_space);
+            let value = text.trim_matches(crate::xmlext::is_xml_space);
+            // What the specification settles and epubcheck's lenient parser
+            // does not see: `dc_date_breaks_spec`.
+            let breaks_spec = !is_oeb12 && dc_date_breaks_spec(value, is_epub3);
+            if breaks_spec && !is_epub3 && epubcheck_accepts_dc_date(&text) {
+                report.push_full(
+                    OPF_054,
+                    Severity::Error,
+                    format!(
+                        "dc:date value '{value}' is not in the form EPUB 2 requires: \
+                         YYYY, YYYY-MM or YYYY-MM-DD, with a time after it if there is one"
+                    ),
+                    opf_path,
+                    Position::of(n),
+                    "opf.metadata.date_invalid",
+                    vec![value.to_string()],
+                );
+            } else if !breaks_spec && epubcheck_accepts_dc_date(&text) {
+                // Neither calls it a fault; W3C-DTF may still disagree, which
+                // is worth an advisory.
                 if advisory && !is_valid_dc_date(value) {
                     let spec = if is_epub3 {
                         "EPUB 3 recommends"
@@ -30047,6 +30085,20 @@ mod tests {
                 assert_eq!(count(r, crate::ids::OPF_054), 0, "{ver}");
             }
             assert_eq!(on.errors(), off.errors());
+
+            // In neither format: an error in EPUB 2, a warning in EPUB 3, and
+            // no advisory on top.
+            let own = if ver == "2.0" { "OPF-054" } else { "OPF-053" };
+            for d in ["2010-1-1", "2010-1", "2010-01-1T00:00:00Z"] {
+                let r = run(ver, d, true);
+                assert_eq!(count(&r, own), 1, "{ver} {d}: {:?}", r.messages);
+                assert_eq!(count(&r, crate::ids::ADV_011), 0, "{ver} {d}");
+            }
+            // Not YYYY[-MM[-DD]], but ISO 8601 may have it.
+            let r = run(ver, "10", true);
+            assert_eq!(count(&r, own), usize::from(ver == "2.0"), "{ver}");
+            let adv = count(&r, crate::ids::ADV_011);
+            assert_eq!(adv, usize::from(ver == "3.0"), "{ver}");
 
             // Valid either way: nothing.
             assert_eq!(count(&run(ver, "2010-01-01", true), crate::ids::ADV_011), 0);

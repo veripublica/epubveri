@@ -198,11 +198,10 @@ pub const ADV_004: &str = "ADV-004"; // an EPUB 2 package document is written in
 pub const ADV_009: &str = "ADV-009"; // two sibling nav entries land on one document, no fragment (usage, MobileRead #195)
 pub const ADV_010: &str = "ADV-010"; // an EPUB 2 manifest resource nothing references (usage, MobileRead #221)
 // ADV-011 is where epubcheck's verdict and the spec part ways for good: its
-// DateParser accepts dates W3C-DTF does not, OPF-053/054 follow epubcheck, and
-// the difference is reported here. EPUB 3 only *recommends* W3C-DTF and EPUB 2
-// points at it, so the finding is always true and never a verdict. It will not
-// graduate — epubcheck's leniency is long-standing, not a gap it is closing.
-pub const ADV_011: &str = "ADV-011"; // dc:date epubcheck accepts but W3C-DTF does not (usage, 2,798-book report)
+// DateParser accepts dates W3C-DTF does not. Those the specification settles
+// are OPF-053/054 (`dc_date_breaks_spec`); the rest, such as a time with no
+// zone, are reported here, since ISO 8601 may allow them.
+pub const ADV_011: &str = "ADV-011"; // dc:date not in W3C-DTF that no specification settles, such as a time with no zone (usage)
 // ADV-012 is the same shape in CSS: epubcheck's scanner takes `.` plus any
 // CSS 2.1 {name} as a class, so `span.-` passes there, while a class name has
 // to be an identifier and browsers drop the rule. CSS-008 follows epubcheck.

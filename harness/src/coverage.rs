@@ -108,9 +108,10 @@ const ANN: &[Ann] = &[
          PKG-004/PKG-008."),
     // --- OPF (reviewed) ---
     ("OPF-052", None,
-        "Membership in the 273-code MARC relator list epubcheck itself \
-         carries, plus its `oth.` escape hatch; checked on `creator` only, as \
-         epubcheck does (#54)."),
+        "Membership in the Library of Congress MARC relator list (epubcheck's \
+         own lacks its newer codes), or a value that begins with `oth.`; checked \
+         on `creator`, and in EPUB 2 on `contributor` too (OPF 2.0.1 § 1.4.1.2; \
+         epubcheck does not)."),
     ("OPF-044", None,
         "A spine item whose fallback chain exists but never reaches a content \
          document (distinct from OPF-043, no fallback at all). Split from \

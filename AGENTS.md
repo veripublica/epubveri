@@ -123,6 +123,12 @@ Each line is a place where epubveri follows the specification and epubcheck
   ([w3c/epub-specs#3147](https://github.com/w3c/epub-specs/discussions/3147)).
   epubcheck 5.4.0 gives only the usage note OPF-003. A script file that is
   missing altogether draws nothing in EPUB 2.
+- **A `dc:date` whose month or day has one digit, such as `2010-1-1`, is
+  OPF-054 in EPUB 2, an error, and OPF-053 in EPUB 3, a warning.** So is, in
+  EPUB 2, any date without a time that is not `YYYY[-MM[-DD]]`, such as `10`.
+  OPF 2.0.1 § 2.2.7: "a required 4-digit year, an optional 2-digit month, and
+  if the month is given, an optional 2-digit day of month"; EPUB 3.3
+  § 5.5.3.2.4 recommends ISO 8601. epubcheck 5.4.0's date parser accepts them.
 - **EPUB 3: more SVG references are checked for the file they name:** `url()`
   in `filter`, `mask`, `marker-start`, `marker-mid`, `marker-end` and
   `cursor`, or before a fallback such as `fill="url(a.svg#p) red"`, and the

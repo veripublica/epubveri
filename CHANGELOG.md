@@ -38,6 +38,11 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 
 ### Changed
 
+- **A `dc:date` whose month or day has one digit, such as `2010-1-1`, is
+  OPF-054 in EPUB 2, an error, and OPF-053 in EPUB 3, a warning,** instead of
+  the advisory ADV-011. In EPUB 2 so is any date without a time that is not
+  `YYYY[-MM[-DD]]`, such as `10` (OPF 2.0.1 § 2.2.7). ADV-011 stays for the
+  rest, such as a time with no zone.
 - **A book given by path stays on disk** (CLI, `validate_path*` and
   `accessibility::check_path`) instead of being read whole into memory. An
   85 MB book takes 18 MB of memory, not 103. No finding changes.
