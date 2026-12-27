@@ -31,6 +31,11 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
   begins with `oth.` is OPF-052, an error,** as for `dc:creator` (OPF 2.0.1
   § 1.4.1.2).
 
+- **EPUB 2: a `<script src>` whose file is not in the manifest is RSC-008, an
+  error** (OPF 2.0.1 § 1.4.1.2, and W3C's answer to epub-test-books in
+  w3c/epub-specs discussion 3147). A script file that is missing altogether
+  still draws nothing.
+
 ### Changed
 
 - **A book given by path stays on disk** (CLI, `validate_path*` and

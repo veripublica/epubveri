@@ -12701,7 +12701,8 @@ fn check_text(
                     // references for a/area, img, object, link and iframe
                     // only - plus SVG's own `<script>`, which is a different
                     // element - so an HTML `<script src>` pointing at a
-                    // missing file draws nothing there. Gating RSC-007
+                    // missing file draws nothing there. (One that is there
+                    // and undeclared is RSC-008, ours: see below.) Gating RSC-007
                     // itself would instead silence it for EPUB 2 entirely,
                     // which is a rule the format really has.
                     if !is_epub3 && attr == "src" && node.tag_name().name() == "script" {
@@ -12718,7 +12719,36 @@ fn check_text(
                         // One `continue` was serving two questions; only one
                         // of them is epubcheck's.
                         if remote_base_at(node).is_none() && !is_external(v) {
-                            resource_refs.insert(nfc(&resolve(&dir, &strip_url_fragment(v))));
+                            let target = nfc(&resolve(&dir, &strip_url_fragment(v)));
+                            // A script file has to be in the manifest: OPF
+                            // 2.0.1 § 1.4.1.2, "one and only one manifest
+                            // entry corresponding to each other file in the
+                            // OPS Publication", and W3C's answer that scripts
+                            // are publication resources (w3c/epub-specs
+                            // discussion 3147). Whether one that is missing is
+                            // an error was not asked, so nothing is said.
+                            if !is_oeb12
+                                && matches!(
+                                    classify_resource_ref(
+                                        &target,
+                                        &manifest_paths,
+                                        &name_index,
+                                        opf_path
+                                    ),
+                                    ResourceRef::Undeclared
+                                )
+                            {
+                                report.push_node(
+                                    RSC_008,
+                                    Severity::Error,
+                                    format!("resource '{v}' is not declared in the manifest"),
+                                    path.clone(),
+                                    node,
+                                    "opf.content_document.undeclared_resource",
+                                    vec![v.to_string()],
+                                );
+                            }
+                            resource_refs.insert(target);
                         }
                         continue;
                     }
@@ -24427,6 +24457,38 @@ mod tests {
             assert_eq!(ids(body), ["RSC-006"], "{body}");
         }
         assert_eq!(ids(r#"<path d="M0 0"/>"#).len(), 3, "nothing names it");
+    }
+
+    /// An EPUB 2 script file has to be in the manifest (epub-test-books
+    /// `script-file-not-in-manifest`). `meta.xml` is present and undeclared.
+    #[test]
+    fn an_epub2_script_file_the_manifest_does_not_list_is_rsc_008() {
+        let ids = |src: &str| -> Vec<&'static str> {
+            let ch1 = format!(
+                "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
+                 <html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>t</title>\
+                 <script type=\"text/javascript\" src=\"{src}\"></script></head><body><p>x</p></body></html>"
+            );
+            let opf = r#"<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="id">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="id">urn:uuid:12345678-1234-1234-1234-123456789abc</dc:identifier>
+    <dc:title>T</dc:title><dc:language>en</dc:language>
+  </metadata>
+  <manifest><item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/></manifest>
+  <spine><itemref idref="ch1"/></spine>
+</package>"#;
+            crate::validate_bytes(epub_with_opf(Some(opf), &ch1))
+                .messages
+                .iter()
+                .filter(|m| m.id == "RSC-007" || m.id == "RSC-008")
+                .map(|m| m.id)
+                .collect()
+        };
+        assert_eq!(ids("nav.xhtml"), ["RSC-008"]);
+        for silent in ["gone.js", "ch1.xhtml", "https://example.org/a.js", "#a"] {
+            assert!(ids(silent).is_empty(), "{silent}");
+        }
     }
 
     /// The SVG inside an XHTML document names files too. Measured on 5.4.0,
