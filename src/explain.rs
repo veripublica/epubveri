@@ -74,12 +74,20 @@ pub const EXPLANATIONS: &[Explanation] = &[
         ],
         title: "The style sheet has a syntax error",
         why: "CSS does not stop at an error. It drops the part it cannot read and goes on. So the book opens, and some of its styling is missing. An error in one place can also take what follows with it: after a brace or a comment that is never closed, the rest of the file may be lost.",
-        clauses: &[Clause {
-            spec: OPS2,
-            section: "3.0",
-            url: "https://idpf.org/epub/20/spec/OPS_2.0.1_draft.htm#Section3.0",
-            quote: "OPS style sheets follow the CSS2 syntax",
-        }],
+        clauses: &[
+            Clause {
+                spec: OPF2,
+                section: "1.4.1.2",
+                url: "https://idpf.org/epub/20/spec/OPF_2.0.1_draft.htm#Section1.4.1.2",
+                quote: "each file whose manifest entry identifies it as being in one of the OPS Core Media Types conforms as defined for those MIME media types",
+            },
+            Clause {
+                spec: "CSS2 (1998)",
+                section: "3.1",
+                url: "https://www.w3.org/TR/1998/REC-CSS2-19980512/conform.html",
+                quote: "A valid CSS2 style sheet must be written according to the grammar of CSS2",
+            },
+        ],
         note: Some(
             "This is an error in an EPUB 2 book only. EPUB 3.3 does not ask that a style sheet be free of syntax errors, so in an EPUB 3 book it is a usage note and the book stays valid. epubcheck reports an error in both.",
         ),
@@ -121,13 +129,13 @@ pub const EXPLANATIONS: &[Explanation] = &[
         note: Some(
             "OPS 2.0.1, section 1.3.7, gives CSS 2.0 as what the type text/css means. The few names OPS adds itself, such as oeb-column-number, are accepted. In an EPUB 3 book none of this is reported.",
         ),
-        repair: "Remove what the message names, or replace it with CSS2 that looks close enough. If the book needs the newer CSS, making it an EPUB 3 is the other way.",
+        repair: "Remove what the message names, or replace it with CSS2 that looks close enough. Look first whether the rule is meant for one reading system, such as @media amzn-kf8 for Kindle: without it the book looks different there. If the book needs the newer CSS, making it an EPUB 3 is the other way, and that needs a navigation document.",
     },
     Explanation {
         id: crate::ids::CSS_028,
         rules: &["css.font_face.declared"],
-        title: "The style sheet brings a font",
-        why: "This is information, not a fault. It says that the book embeds a font with @font-face, so that you can check the font file is in the book and that its licence allows it to be there.",
+        title: "The style sheet declares a font",
+        why: "This is information, not a fault. It says that the style sheet declares a font with @font-face. If the rule names a font file, you can check that the file is in the book and that its licence allows it to be there.",
         clauses: &[],
         note: Some(
             "No specification asks for this message. It follows epubcheck, which reports it for every @font-face declaration; epubveri says it once for each @font-face rule.",
@@ -220,9 +228,9 @@ pub const EXPLANATIONS: &[Explanation] = &[
             },
         ],
         note: Some(
-            "This is a usage note and not an error, because a file that lies in the EPUB is not always part of the publication. When a page of the book uses the file, that is reported on its own.",
+            "This is a usage note and not an error, because a file that lies in the EPUB is not always part of the publication. When epubveri sees that a page uses the file, it reports that on its own, but it cannot see every use: a script may load a file by a name it puts together.",
         ),
-        repair: "Add the file to the manifest if the book uses it. Otherwise delete it. Files left by the system or an editor are the usual case.",
+        repair: "Add the file to the manifest if the book uses it. Before you delete it, search the pages, style sheets and scripts for its name. Files left by the system or an editor are the usual case, and those can go.",
     },
     Explanation {
         id: crate::ids::OPF_014,
@@ -307,7 +315,7 @@ pub const EXPLANATIONS: &[Explanation] = &[
             },
         ],
         note: None,
-        repair: "Pack the book again with a program that knows EPUB. With the zip command, from inside the book's folder: zip -X0 book.epub mimetype, and then zip -Xr9D book.epub * -x mimetype.",
+        repair: "Pack the book again with a program that knows EPUB. On macOS or Linux the zip command does it, from inside the book's folder: zip -X0 new.epub mimetype, and then zip -Xr9D new.epub * -x mimetype new.epub. There must be no new.epub in the folder before, because zip would add to it and keep its order.",
     },
     Explanation {
         id: crate::ids::PKG_006,
@@ -329,7 +337,7 @@ pub const EXPLANATIONS: &[Explanation] = &[
             },
         ],
         note: None,
-        repair: "If the file is missing, make one that holds application/epub+zip and nothing else, not even a line break. Pack the book again with a program that knows EPUB. With the zip command, from inside the book's folder: zip -X0 book.epub mimetype, and then zip -Xr9D book.epub * -x mimetype.",
+        repair: "If the file is missing, make one that holds application/epub+zip and nothing else, not even a line break. Pack the book again with a program that knows EPUB. On macOS or Linux the zip command does it, from inside the book's folder: zip -X0 new.epub mimetype, and then zip -Xr9D new.epub * -x mimetype new.epub. There must be no new.epub in the folder before, because zip would add to it and keep its order.",
     },
     Explanation {
         id: crate::ids::PKG_010,
@@ -370,7 +378,7 @@ pub const EXPLANATIONS: &[Explanation] = &[
         note: Some(
             "The EPUB 2 sentence asks for a list of the book's files. The rule is drawn from it: a file that is not there is not one of them.",
         ),
-        repair: "Correct the href, put the file back, or remove the item. If you remove it, remove what points to its id too, such as an itemref in the spine.",
+        repair: "Correct the href, put the file back, or remove the item. If you remove it, remove what points to it too: by its id, an itemref in the spine, a fallback, a media-overlay or the EPUB 2 cover meta; by its path, links and images in the pages and entries in the table of contents.",
     },
     Explanation {
         id: crate::ids::RSC_005,
@@ -625,7 +633,7 @@ pub const EXPLANATIONS: &[Explanation] = &[
             "opf.guide.reference_foreign_no_fallback",
         ],
         title: "A file of an unusual type has nothing to show in its place",
-        why: "EPUB names the file types every reading system can show, such as JPEG, PNG and MP3. A book may use another type, such as TIFF, if it also gives something to show in its place. Without that, some readers see nothing.",
+        why: "EPUB names the file types every reading system can show, such as JPEG and PNG. A book may use another type, such as TIFF, if it also gives something to show in its place. Without that, some readers see nothing.",
         clauses: &[
             Clause {
                 spec: EPUB33,
@@ -637,11 +645,13 @@ pub const EXPLANATIONS: &[Explanation] = &[
                 spec: OPF2,
                 section: "2.3.1.1",
                 url: "https://idpf.org/epub/20/spec/OPF_2.0.1_draft.htm#Section2.3.1.1",
-                quote: "An item that specifies a resource that is not an OPS Core Media Type (e.g. a non-core image type, a text file, a PDF file) must have a fallback specified",
+                quote: "An item that specifies a resource that is not an OPS Core Media Type (e.g. a non-core image type, a text file, a PDF file) must have a fallback specified (excepting those with inherent or exempted fallbacks as detailed above in Section 2.3.1)",
             },
         ],
-        note: Some("Fonts, and video in a video element, need no fallback."),
-        repair: "Convert the file to a type from the list. If it has to stay, offer a second one: another source in a picture or audio element, or a fallback attribute on its manifest item that names a file of a listed type. If the type in the manifest is wrong, correct it.",
+        note: Some(
+            "Fonts need none. In EPUB 3 neither do video in a video element, what a link or track element refers to, and a file that is neither in the spine nor used in a page. In EPUB 2 the content of an object element is its fallback. The alt text of an img is not accepted as one: OPF 2.0.1, section 2.3.1, says it is, but OPS 2.0.1, section 1.3.7, asks for a file of a listed type, and so does EPUB 3.",
+        ),
+        repair: "Convert the file to a type from the list. If it has to stay, give its manifest item a fallback attribute with the id of an item of a listed type. In EPUB 3 a picture or audio element can also offer a second source. If the type in the manifest is wrong, correct it.",
     },
     Explanation {
         id: crate::ids::SPEC_002,
@@ -652,7 +662,7 @@ pub const EXPLANATIONS: &[Explanation] = &[
             spec: OPF2,
             section: "2.3.1.1",
             url: "https://idpf.org/epub/20/spec/OPF_2.0.1_draft.htm#Section2.3.1.1",
-            quote: "An item that specifies a resource that is not an OPS Core Media Type (e.g. a non-core image type, a text file, a PDF file) must have a fallback specified",
+            quote: "An item that specifies a resource that is not an OPS Core Media Type (e.g. a non-core image type, a text file, a PDF file) must have a fallback specified (excepting those with inherent or exempted fallbacks as detailed above in Section 2.3.1)",
         }],
         note: Some(
             "Embedded fonts need none. epubcheck does not check this for an item that nothing uses.",

@@ -67,6 +67,13 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
   property is not needed), OPF-097 (nothing references the file) and a second
   RSC-006 at the manifest item. Found by epub-test-books.
 
+- **`--explain` texts, reviewed by epub-test-books.** RSC-032 and SPEC-002 quote
+  the whole EPUB 2 sentence, with its exception, and RSC-032 says why `alt` is
+  not accepted as a fallback. OPF-003 no longer says that an unlisted file can
+  simply be deleted: a script may use it. The zip commands of PKG-005 and
+  PKG-006 write a new file, since zip keeps the order of an old one. CSS-008,
+  CSS-028 and RSC-001 are more exact.
+
 ## [0.62.0] - 2026-12-27
 
 ### Added
