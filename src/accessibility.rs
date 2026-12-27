@@ -121,7 +121,7 @@ pub struct ManualPoint {
     pub places: Vec<Place>,
 }
 
-/// A file the check could not look into, so nothing is said about it.
+/// A file the check did not look into, so nothing is said about it.
 #[derive(Debug, Clone)]
 pub struct NotChecked {
     pub location: Option<String>,
@@ -237,6 +237,12 @@ pub fn check_bytes(bytes: Vec<u8>, options: &Options) -> Accessibility {
         check_metadata(&doc, path, is_3, &mut facts, &mut out.findings);
 
         let dir = path.rsplit_once('/').map_or("", |(d, _)| d);
+        let spine: HashSet<&str> = doc
+            .descendants()
+            .filter(|n| n.is_element() && n.tag_name().name() == "itemref")
+            .filter_map(|n| n.attr_no_ns("idref"))
+            .map(crate::xmlext::trim_xml_space)
+            .collect();
         for item in doc
             .descendants()
             .filter(|n| n.is_element() && n.tag_name().name() == "item")
@@ -253,7 +259,22 @@ pub fn check_bytes(bytes: Vec<u8>, options: &Options) -> Accessibility {
             let list = match crate::xmlext::trim_xml_space(media) {
                 "application/xhtml+xml" => &mut documents,
                 "text/css" | "text/x-oeb1-css" => &mut sheets,
-                _ => continue,
+                // Part of the reading order, so silence would read as a pass.
+                other => {
+                    let read = item
+                        .attr_no_ns("id")
+                        .is_some_and(|id| spine.contains(crate::xmlext::trim_xml_space(id)));
+                    if read && seen.insert(target.clone()) {
+                        out.skip(
+                            Some(&target),
+                            format!(
+                                "it is in the reading order as \"{other}\", and only \
+                                 application/xhtml+xml documents are checked"
+                            ),
+                        );
+                    }
+                    continue;
+                }
             };
             if seen.insert(target.clone()) {
                 list.push(target);
@@ -1030,8 +1051,26 @@ fn check_document(
                     "alt text"
                 } else {
                     "text"
+                };
+                // HTML reads `xml:lang` before `lang`, an empty one too.
+                let overridden = root
+                    .attribute(("http://www.w3.org/XML/1998/namespace", "lang"))
+                    .filter(|v| is_xml_blank(v))
+                    .and(root.attr_no_ns("lang"))
+                    .filter(|v| !is_xml_blank(v));
+                match overridden {
+                    Some(lang) => format!(
+                        "the language of this {this} is not stated: the root element's empty \
+                         xml:lang means \"unknown\" and takes precedence over its lang=\"{lang}\". \
+                         Reported once per document"
+                    ),
+                    None => format!(
+                        "nothing states the language of this {this}: no lang or xml:lang on its \
+                         element or around it (the package's dc:language has no effect on content \
+                         documents). Reported once per document"
+                    ),
                 }
-            ),
+            },
             vec![],
         ));
     }
@@ -1051,24 +1090,6 @@ fn check_document(
             .descendants()
             .any(|n| n.attr_no_ns("style").is_some_and(sets_colors));
     if missing.is_empty() {
-                };
-                // HTML reads `xml:lang` before `lang`, an empty one too.
-                let overridden = root
-                    .attribute(("http://www.w3.org/XML/1998/namespace", "lang"))
-                    .filter(|v| is_xml_blank(v))
-                    .and(root.attr_no_ns("lang"))
-                    .filter(|v| !is_xml_blank(v));
-                match overridden {
-                    Some(lang) => format!(
-                        "the language of this {this} is not stated: the root element's empty \
-                         xml:lang means \"unknown\" and takes precedence over its lang=\"{lang}\". \
-                         Reported once per document"
-                    ),
-                    None => format!(
-                        "nothing states the language of this {this}: no lang or xml:lang on its \
-                         element or around it (the package's dc:language has no effect on content \
-                         documents). Reported once per document"
-                    ),
         return;
     }
     let labels: HashSet<&str> = doc
@@ -1629,6 +1650,22 @@ mod tests {
         assert_eq!(doc("", T, "<img src=\"a\" alt=\"Cover\"/>"), ["A11Y-103"]);
         assert_eq!(doc(" xml:lang=\"\"", T, "<p>x</p>"), ["A11Y-103"]);
         assert_eq!(doc("", T, "<p lang=\"en\">x</p><p>y</p>"), ["A11Y-103"]);
+        let message = |attrs: &str| {
+            let page = page("<p>x</p>").replace(" xml:lang=\"en\"", attrs);
+            let a = check(&package("3.0", "", FULL), &page, "");
+            assert_eq!(ids(&a), ["A11Y-103"], "{attrs}");
+            a.findings[0].text.clone()
+        };
+        // `xml:lang` goes before `lang`, so an empty one hides it.
+        assert!(message(" lang=\"tr\" xml:lang=\"\"").contains("lang=\"tr\""));
+        for none in [
+            "",
+            " xml:lang=\"\"",
+            " lang=\"\"",
+            " lang=\"\" xml:lang=\"\"",
+        ] {
+            assert!(message(none).starts_with("nothing states"), "{none}");
+        }
         for fine in [
             "<p lang=\"en\">x</p>",
             "<div xml:lang=\"en\"><p>x</p></div>",
@@ -1650,28 +1687,32 @@ mod tests {
     fn what_cannot_be_read_is_said() {
         let a = check_bytes(b"no zip".to_vec(), &Options::default());
         assert!(!a.checked && a.findings.is_empty() && a.not_checked.len() == 1);
-        let message = |attrs: &str| {
-            let page = page("<p>x</p>").replace(" xml:lang=\"en\"", attrs);
-            let a = check(&package("3.0", "", FULL), &page, "");
-            assert_eq!(ids(&a), ["A11Y-103"], "{attrs}");
-            a.findings[0].text.clone()
-        };
-        // `xml:lang` goes before `lang`, so an empty one hides it.
-        assert!(message(" lang=\"tr\" xml:lang=\"\"").contains("lang=\"tr\""));
-        for none in [
-            "",
-            " xml:lang=\"\"",
-            " lang=\"\"",
-            " lang=\"\" xml:lang=\"\"",
-        ] {
-            assert!(message(none).starts_with("nothing states"), "{none}");
-        }
         let a = check("<package", &page(""), "");
         assert!(!a.checked && a.manual.is_empty() && a.not_checked.len() == 1);
         assert!(a.render_human().contains("not checked"));
         let a = check(&package("3.0", "", FULL), "<html", "");
         assert!(a.checked);
         assert_eq!(a.not_checked[0].location.as_deref(), Some("O/c.xhtml"));
+    }
+
+    #[test]
+    fn a_spine_item_that_is_not_xhtml_is_named() {
+        let with = |media: &str, spine: &str| {
+            let p = package("3.0", "", FULL)
+                .replace(
+                    "</manifest>",
+                    &format!("<item id=\"h\" href=\"h.html\" media-type=\"{media}\"/></manifest>"),
+                )
+                .replace("</spine>", &format!("{spine}</spine>"));
+            check(&p, &page(""), "").not_checked
+        };
+        for media in ["text/html", "image/svg+xml", "image/jpeg"] {
+            let n = with(media, "<itemref idref=\"h\"/><itemref idref=\"h\"/>");
+            assert_eq!(n.len(), 1, "{media}");
+            assert_eq!(n[0].location.as_deref(), Some("O/h.html"));
+            assert!(n[0].reason.contains(media));
+            assert!(with(media, "").is_empty(), "{media}");
+        }
     }
 
     #[test]

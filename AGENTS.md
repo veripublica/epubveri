@@ -473,7 +473,7 @@ that could be read has an `accessibility` object:
 | `checked` | `false` when nothing could be checked. |
 | `findings` | `code`, `rule`, `level`, `clause`, `location`, `position`, `message`, `data`. |
 | `manual` | Questions for a person: `key` (stable, translate by it), `criterion`, `question`, and `places` when known. |
-| `not_checked` | Files that could not be read, each with a `reason`. |
+| `not_checked` | Files that were not checked, each with a `reason`: they could not be read, or they are in the reading order and are not XHTML. |
 
 | Code | Fires when | Clause | `level` |
 |---|---|---|---|

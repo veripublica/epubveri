@@ -22,7 +22,7 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
   Level A faults: an image with no text alternative (1.1.1), a document with
   no title (2.4.2), and text whose language nothing states (3.1.1). It then
   lists what a person still has to check in this book. It never calls a book
-  accessible, and what it could not read it names. Ids are `A11Y-*`. In the
+  accessible, and what it did not check it names. Ids are `A11Y-*`. In the
   library it is `accessibility::check_bytes`, and in the npm package
   `check_accessibility`. paskal reviewed the rules and tried them on 75 books.
 - **Breaking for code that builds `envelope::Input` as a struct literal:** it
