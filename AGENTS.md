@@ -394,6 +394,12 @@ Each line is a place where epubveri follows the specification and epubcheck
 - **A `url()` in the `style` attribute of an SVG element is a reference**
   (EPUB 3.3 § 3.6, `sec-manifest-elem`): RSC-007, RSC-008, RSC-006.
   epubcheck 5.4.0 reads `style` attributes on HTML elements only.
+- **EPUB 2: a `pageList` with an `id` and no `class`, or a `class` and no `id`,
+  passes.** OPF 2.0.1 § 2.4.1.2 holds the NCX to its DTD, which declares both as
+  `#IMPLIED`, each on its own; epubcheck 5.4.0 reports RSC-005.
+- **EPUB 2: `&nbsp;` and the other XHTML entities pass under an XHTML 1.0
+  DOCTYPE,** whose DTD declares them, as they do under XHTML 1.1. epubcheck
+  5.4.0 gives the fatal RSC-016 and then RSC-012 for links into that file.
 - **A remote stylesheet does not draw OPF-018.** EPUB 3.3 D.6.4's
   "remote-resources" describes it; epubcheck 5.4.0 says the declared
   property is not needed.
