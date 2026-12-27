@@ -78,6 +78,8 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 - **`--accessibility` skipped EPUB 2 documents that use `&nbsp;` or another
   entity their XHTML DTD declares,** as "not well-formed XML" (paskal, see
   #161). It reads them now, as the EPUB check does.
+- **36 URL schemes registered with IANA since our last copy of its list are
+  accepted,** such as `ord` and `sns`. They drew HTM-025.
 - **37 newer MARC relator codes are accepted in `opf:role`,** such as `edd`
   (editorial director) and `anc` (announcer). They drew OPF-052, because the
   list was epubcheck's.
