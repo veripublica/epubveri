@@ -2789,8 +2789,10 @@ pub fn check_meta_inf_encodings(
     }
 }
 
-/// OCF 2.0.1's rules for three optional `META-INF` files, at EPUB 2 only
-/// (EPUB 3.3 words them differently and is not asked here). epubcheck 5.4.0
+/// OCF 2.0.1's rules for three optional `META-INF` files. At EPUB 3 only
+/// `metadata.xml` is asked, and as a warning: EPUB 3.3 § 4.2.6.3.4, creators
+/// "SHOULD use only namespace-qualified elements" (its other SHOULD, the root
+/// element, comes with leave to use another). epubcheck 5.4.0
 /// checks none of them (epub-test-books, 2026-11-12). Each is RSC-005:
 ///
 /// - `manifest.xml`, § 3.5.2: "the file's content MUST be as defined in the
@@ -2800,17 +2802,14 @@ pub fn check_meta_inf_encodings(
 ///   elements". Asked: well-formed, and every element in a namespace;
 /// - `rights.xml`, § 3.5.6: "MUST be a well-formed XML document which uses
 ///   and conforms to XML Namespaces".
-pub fn check_ocf2_meta_files(ocf: &mut Ocf, validated_as_3: bool, report: &mut Report) {
+pub fn check_meta_files(ocf: &mut Ocf, validated_as_3: bool, report: &mut Report) {
     const ODF_MANIFEST_NS: &str = "urn:oasis:names:tc:opendocument:xmlns:manifest:1.0";
-    if validated_as_3 {
-        return;
-    }
     for name in [
         "META-INF/manifest.xml",
         "META-INF/metadata.xml",
         "META-INF/rights.xml",
     ] {
-        if !ocf.has(name) {
+        if (validated_as_3 && name != "META-INF/metadata.xml") || !ocf.has(name) {
             continue;
         }
         let Some(bytes) = ocf.read_shared(name) else {
@@ -2819,6 +2818,7 @@ pub fn check_ocf2_meta_files(ocf: &mut Ocf, validated_as_3: bool, report: &mut R
         let text = crate::encoding::decode_xml(&bytes);
         let doc = match parse_xml(&text) {
             Ok(d) => d,
+            Err(_) if validated_as_3 => continue,
             Err(e) => {
                 report.push_malformed_xml(
                     RSC_005,
@@ -2857,11 +2857,16 @@ pub fn check_ocf2_meta_files(ocf: &mut Ocf, validated_as_3: bool, report: &mut R
                     .descendants()
                     .find(|n| n.is_element() && n.tag_name().namespace().is_none())
                 {
+                    let (id, severity, verb) = if validated_as_3 {
+                        (RSC_017, Severity::Warning, "should")
+                    } else {
+                        (RSC_005, Severity::Error, "must")
+                    };
                     report.push_node(
-                        RSC_005,
-                        Severity::Error,
+                        id,
+                        severity,
                         format!(
-                            "element \"{}\" in META-INF/metadata.xml is in no namespace; its elements must be namespace-qualified",
+                            "element \"{}\" in META-INF/metadata.xml is in no namespace; its elements {verb} be namespace-qualified",
                             n.tag_name().name()
                         ),
                         name,
@@ -3898,7 +3903,8 @@ mod container_document_tests {
         assert_eq!(ids("2.0", &none, &[]), ["RSC-005"]);
     }
 
-    /// OCF 2.0.1 §§ 3.5.2, 3.5.3 and 3.5.6, at EPUB 2 only.
+    /// OCF 2.0.1 §§ 3.5.2, 3.5.3 and 3.5.6. EPUB 3.3 § 4.2.6.3.4 makes the
+    /// `metadata.xml` one a SHOULD.
     #[test]
     fn ocf2_meta_files_follow_their_clauses() {
         let x = c("version=\"1.0\"", &format!("<rootfiles>{RF}</rootfiles>"));
@@ -3940,9 +3946,13 @@ mod container_document_tests {
                 want,
                 "{file} {body}: {got:?}"
             );
-            assert!(
-                !ids("3.0", &x, &[(file, body)]).contains(&"RSC-005"),
-                "EPUB 3 is not asked: {file} {body}"
+            let got = ids("3.0", &x, &[(file, body)]);
+            assert!(!got.contains(&"RSC-005"), "{file} {body}: {got:?}");
+            let warned = usize::from(want == 1 && file.ends_with("metadata.xml"));
+            assert_eq!(
+                got.iter().filter(|i| **i == "RSC-017").count(),
+                warned,
+                "{file} {body}: {got:?}"
             );
         }
     }

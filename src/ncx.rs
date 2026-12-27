@@ -409,6 +409,14 @@ fn content_src<'a>(n: roxmltree::Node<'a, '_>) -> Option<&'a str> {
         .and_then(|c| c.attr_no_ns("src"))
 }
 
+/// **None of the four `playOrder` rules is an error.** They are Z39.86's, and
+/// OPF 2.0.1 deleted the sentence of 2.0 that took its requirements over. What
+/// is left is § 2.4.2: "if present, they should contain valid values that
+/// reflect the linear document reading order". So one place on two targets, or
+/// one target in two places, is a warning; a gap or another first value still
+/// reflects the order and is a usage note. epubcheck 5.4.0 makes each an error
+/// (epub-test-books `playorder-repeated`, `-gap`, `-starts-at-2`,
+/// `-same-target`).
 fn check_play_order(doc: &roxmltree::Document, ncx_path: &str, report: &mut Report) {
     // `ncx_playOrderMatch2`: no element may share a *numeric* playOrder with
     // one whose `content/@src` differs from its own, compared as written.
@@ -433,10 +441,10 @@ fn check_play_order(doc: &roxmltree::Document, ncx_path: &str, report: &mut Repo
     });
     for (n, order, _, _) in offenders {
         report.push_node(
-            RSC_005,
-            Severity::Error,
+            RSC_017,
+            Severity::Warning,
             format!(
-                "identical playOrder value '{order}' on elements that do not refer to the same target"
+                "identical playOrder value '{order}' on elements that do not refer to the same target; the values should reflect the reading order"
             ),
             ncx_path,
             *n,
@@ -483,9 +491,9 @@ fn check_play_order_sequence(doc: &roxmltree::Document, ncx_path: &str, report: 
     if !holders.iter().any(|(_, order, _, _)| *order == "1") {
         for (n, order, _, _) in &holders {
             report.push_node(
-                RSC_005,
-                Severity::Error,
-                "no element carries playOrder \"1\"; the sequence must start at 1",
+                RSC_025,
+                Severity::Usage,
+                "no element carries playOrder \"1\"; the sequence usually starts at 1",
                 ncx_path,
                 *n,
                 "ncx.play_order.no_origin",
@@ -500,8 +508,8 @@ fn check_play_order_sequence(doc: &roxmltree::Document, ncx_path: &str, report: 
         let v = *v;
         if v > 1.0 && !holders.iter().any(|(_, _, o, _)| *o == v - 1.0) {
             report.push_node(
-                RSC_005,
-                Severity::Error,
+                RSC_025,
+                Severity::Usage,
                 format!("playOrder '{v}' has no predecessor '{}'", v - 1.0),
                 ncx_path,
                 *n,
@@ -526,9 +534,9 @@ fn check_play_order_sequence(doc: &roxmltree::Document, ncx_path: &str, report: 
     });
     for (n, order) in offenders {
         report.push_node(
-            RSC_005,
-            Severity::Error,
-            format!("playOrder '{order}' differs from another element naming the same target"),
+            RSC_017,
+            Severity::Warning,
+            format!("playOrder '{order}' differs from another element naming the same target; the values should reflect the reading order"),
             ncx_path,
             n,
             "ncx.play_order.target_mismatch",

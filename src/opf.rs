@@ -2241,8 +2241,8 @@ fn is_valid_dc_date(s: &str) -> bool {
 ///   § 2.2.7 gives that form, with "a required 4-digit year".
 ///
 /// Left to ADV-011: a time with no zone, which ISO 8601 has and W3C-DTF has
-/// not, and in EPUB 3 a value such as `10`, which ISO 8601 may have. The sets are epub-test-books' `date-one-digit-month`,
-/// `date-two-digits` and `date-time-no-zone`.
+/// not, and in EPUB 3 a century, `10`. The sets are epub-test-books'
+/// `date-one-digit-month`, `date-two-digits` and `date-time-no-zone`.
 fn dc_date_breaks_spec(value: &str, is_epub3: bool) -> bool {
     let (date, time) = match value.split_once('T') {
         Some((d, t)) => (d, Some(t)),
@@ -2251,6 +2251,105 @@ fn dc_date_breaks_spec(value: &str, is_epub3: bool) -> bool {
     let one_digit = |p: &str| p.len() == 1 && p.bytes().all(|b| b.is_ascii_digit());
     date.split('-').skip(1).any(one_digit)
         || (!is_epub3 && time.is_none() && !is_valid_dc_date(value))
+}
+
+/// Whether `s` is a date in one of ISO 8601's full forms, with a time after it
+/// if there is one: calendar (`2010-01-01`, `20100101`), week (`2010-W01`,
+/// `2010-W01-1`, `2010W011`) or ordinal (`2010-001`, `2010001`).
+///
+/// EPUB 3.3 § 5.5.3.2.4 recommends ISO 8601-1, "particularly" W3C-DTF, so the
+/// other forms conform as well and OPF-053 is wrong about them (epub-test-books
+/// `date-basic-format`, `date-week`, `date-ordinal` and three more; epubcheck
+/// 5.4.0 warns about most). The basic format (no separators) and the extended
+/// one are not mixed, which ISO 8601 does not allow.
+fn is_iso8601_date(s: &str) -> bool {
+    if !s.is_ascii() {
+        return false;
+    }
+    let (date, time) = match s.split_once('T') {
+        Some((d, t)) => (d, Some(t)),
+        None => (s, None),
+    };
+    let digits = |p: &str, n: usize| -> Option<u32> {
+        (p.len() == n && p.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| p.parse().ok())
+            .flatten()
+    };
+    let Some(year) = date.get(..4).and_then(|y| digits(y, 4)).filter(|y| *y > 0) else {
+        return false;
+    };
+    let leap = year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
+    let rest = &date[4..];
+    let extended = rest.starts_with('-');
+    let rest = rest.strip_prefix('-').unwrap_or(rest);
+    let mut whole_day = true;
+    let ok = if let Some(week) = rest.strip_prefix('W') {
+        let (week, day) = week.split_at(week.len().min(2));
+        whole_day = !day.is_empty();
+        let day = match (extended, day.strip_prefix('-')) {
+            (true, Some(d)) => d,
+            (true, None) if !day.is_empty() => return false,
+            _ => day,
+        };
+        // A year has 53 weeks when it ends on a Thursday, or on a Friday
+        // after a leap day.
+        let last = |y: u32| (y + y / 4 - y / 100 + y / 400) % 7;
+        let weeks = if last(year) == 4 || last(year - 1) == 3 {
+            53
+        } else {
+            52
+        };
+        digits(week, 2).is_some_and(|w| (1..=weeks).contains(&w))
+            && (!whole_day || digits(day, 1).is_some_and(|d| (1..=7).contains(&d)))
+    } else if let Some(day) = digits(rest, 3) {
+        (1..=365 + u32::from(leap)).contains(&day)
+    } else {
+        let (month, day) = match (extended, rest.split_once('-')) {
+            (true, Some(parts)) => parts,
+            (false, None) if rest.len() == 4 => rest.split_at(2),
+            _ => return false,
+        };
+        let length = match digits(month, 2) {
+            Some(2) => 28 + u32::from(leap),
+            Some(4 | 6 | 9 | 11) => 30,
+            Some(1..=12) => 31,
+            _ => return false,
+        };
+        digits(day, 2).is_some_and(|d| (1..=length).contains(&d))
+    };
+    ok && time.is_none_or(|t| whole_day && is_iso8601_time(t, extended))
+}
+
+/// The time after the `T`: hours, minutes and seconds, the last of them with a
+/// decimal fraction (comma or point) if there is one, then a zone or none.
+fn is_iso8601_time(s: &str, extended: bool) -> bool {
+    // `10`, `10:00`, `10:00:00`, or without the colons.
+    let fields = |p: &str, most: usize| -> bool {
+        let parts: Vec<&str> = if extended {
+            p.split(':').collect()
+        } else {
+            (0..p.len().div_ceil(2))
+                .map(|i| &p[i * 2..(i * 2 + 2).min(p.len())])
+                .collect()
+        };
+        (1..=most).contains(&parts.len())
+            && parts
+                .iter()
+                .enumerate()
+                .all(|(i, f)| two_digit_in_range(f, 0, if i == 0 { 23 } else { 59 }))
+    };
+    let time = match s.strip_suffix('Z') {
+        Some(t) => t,
+        None => match s.split_once(['+', '-']) {
+            Some((t, zone)) if fields(zone, 2) => t,
+            Some(_) => return false,
+            None => s,
+        },
+    };
+    match time.split_once([',', '.']) {
+        None => fields(time, 3),
+        Some((t, f)) => fields(t, 3) && !f.is_empty() && f.bytes().all(|b| b.is_ascii_digit()),
+    }
 }
 
 /// Exactly two ASCII digits whose value falls within `lo..=hi`.
@@ -7286,7 +7385,9 @@ fn check_text(
                     "opf.metadata.date_invalid",
                     vec![value.to_string()],
                 );
-            } else if !breaks_spec && epubcheck_accepts_dc_date(&text) {
+            } else if (is_epub3 && is_iso8601_date(value))
+                || (!breaks_spec && epubcheck_accepts_dc_date(&text))
+            {
                 // Neither calls it a fault; W3C-DTF may still disagree, which
                 // is worth an advisory.
                 if advisory && !is_valid_dc_date(value) {
@@ -18007,8 +18108,69 @@ mod tests {
         assert!(!is_valid_dc_date("2025-04-24T17:00:00X")); // bad timezone
     }
 
-    /// OPF-053/054 follow epubcheck's `DateParser`, not W3C-DTF. Each case
-    /// below is a branch of the Java, and the first group is what a
+    /// The other forms of ISO 8601, which EPUB 3 recommends as a whole.
+    #[test]
+    fn iso_8601_dates_of_every_form() {
+        use super::is_iso8601_date as ok;
+        for good in [
+            "2010-01-01",
+            "20100101",
+            "20120229",
+            "2010-W01",
+            "2010W01",
+            "2010-W01-1",
+            "2010W011",
+            "2009-W53-7",
+            "2020-W53",
+            "2015-W53",
+            "2010-001",
+            "2010365",
+            "2012-366",
+            "20100101T100000Z",
+            "20100101T1000+0200",
+            "2010-01-01T10",
+            "2010-01-01T10:00:00,5Z",
+            "2010-01-01T10:00:00.25+02:00",
+            "2010-01-01T10:00+01",
+            "2010-W01-1T10:00Z",
+        ] {
+            assert!(ok(good), "{good}");
+        }
+        for bad in [
+            "",
+            "2010",
+            "201001",
+            "2010-1-1",
+            "2010-13-01",
+            "20110229",
+            "2010-W00",
+            "2010-W53",
+            "2010-W1",
+            "2010-W01-8",
+            "2010-W011",
+            "2010W01-1",
+            "2010-000",
+            "2010-366",
+            "0000-01-01",
+            "2010-W01T10:00Z",
+            "2010-01-01T1000Z",
+            "20100101T10:00Z",
+            "2010-01-01T24:00Z",
+            "2010-01-01T10:00:00,Z",
+            "2010-01-01T",
+            "2010-01-01TZ",
+            "2010-01-01T10:00+",
+            "20100101T100Z",
+            "2010-01-01T10:00+01:00-05",
+            "2010-01-0\u{e9}",
+            "2022-09-08)",
+        ] {
+            assert!(!ok(bad), "{bad}");
+        }
+    }
+
+    /// OPF-054 follows epubcheck's `DateParser`, not W3C-DTF, and OPF-053 where
+    /// [`is_iso8601_date`] does not decide. Each case below is a branch of the Java, and the first group is what a
     /// 2,798-book library found we rejected and epubcheck did not.
     #[test]
     fn dc_date_verdict_follows_epubcheck_dateparser() {
@@ -28724,7 +28886,8 @@ mod tests {
         );
 
         // **The play-order family, which the same gate took down a second
-        // time.** `playOrder="0"` is RSC-005 from both tools; reported from a
+        // time.** `playOrder="0"` was RSC-005 from both tools (a usage note here
+        // since 2026-12-27); reported from a
         // 2,798-book library where a book with 34 such navPoints and an
         // unresolvable `unique-identifier` drew OPF-030 from us and OPF-030
         // plus 68 RSC-005 from epubcheck. Asserted under *both* identifiers,
@@ -28733,7 +28896,9 @@ mod tests {
         for uid_present in [true, false] {
             let r = crate::validate_bytes(epub2_with_ncx(uid_present, "", "0"));
             assert!(
-                r.messages.iter().any(|m| m.id == crate::ids::RSC_005),
+                r.messages
+                    .iter()
+                    .any(|m| m.rule == Some("ncx.play_order.no_origin")),
                 "playOrder=0 is reported with uid_present={uid_present}"
             );
         }
@@ -30136,6 +30301,14 @@ mod tests {
             assert_eq!(count(&r, own), usize::from(ver == "2.0"), "{ver}");
             let adv = count(&r, crate::ids::ADV_011);
             assert_eq!(adv, usize::from(ver == "3.0"), "{ver}");
+
+            // ISO 8601, which EPUB 3 recommends and EPUB 2 does not take whole.
+            for d in ["20100101", "2010-W01-1", "2010-01-01T10:00:00,5Z"] {
+                let r = run(ver, d, true);
+                assert_eq!(count(&r, own), usize::from(ver == "2.0"), "{ver} {d}");
+                let adv = count(&r, crate::ids::ADV_011);
+                assert_eq!(adv, usize::from(ver == "3.0"), "{ver} {d}");
+            }
 
             // Valid either way: nothing.
             assert_eq!(count(&run(ver, "2010-01-01", true), crate::ids::ADV_011), 0);

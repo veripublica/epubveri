@@ -659,7 +659,6 @@ pub(crate) fn value_urls(value: &str) -> Vec<String> {
     let (items, _) = styloria::parse_block_contents(&declaration);
     styloria::block_url_references(&items)
         .iter()
-        .filter(|r| r.form != UrlForm::String)
         .filter_map(|r| Some(checked_url(r)?.node))
         .collect()
 }
@@ -688,7 +687,6 @@ pub(crate) fn check_style_attribute_urls(
     nesting_in_block(&items, &mut nesting);
     let urls: Vec<(Spanned<String>, bool)> = styloria::block_url_references(&items)
         .iter()
-        .filter(|r| r.form != UrlForm::String)
         .filter_map(|r| {
             let nested = nesting
                 .iter()
@@ -2414,8 +2412,8 @@ fn nesting_spans(sheet: &Stylesheet) -> Vec<Span> {
 
 /// Every url in a stylesheet the checks read, in source order: styloria's
 /// [`url_references`](styloria::url_references), kept to the reach these
-/// checks have always had (see [`checked_url`]). A bare string counts only as
-/// the target of a top-level `@import`.
+/// checks have always had (see [`checked_url`]). A bare string counts as the
+/// target of a top-level `@import` and as an option of `image-set()`.
 ///
 /// **A misplaced `@import` refers to nothing.** CSS Cascade 5 makes an
 /// `@import` after any other valid rule (other than `@charset` and `@layer`
@@ -2484,7 +2482,11 @@ fn sheet_urls(sheet: &Stylesheet) -> Vec<SheetUrl> {
             }
             let under = under(r.span.start);
             let bare = r.form == UrlForm::String;
-            if bare && !(under == Under::Import && r.context == UrlContext::Import) {
+            // Besides `@import "a.css"`, a string option of `image-set()`.
+            if bare
+                && !(under == Under::Import && r.context == UrlContext::Import)
+                && !matches!(r.context, UrlContext::Declaration { .. })
+            {
                 return None;
             }
             Some(SheetUrl {
@@ -2500,10 +2502,10 @@ fn sheet_urls(sheet: &Stylesheet) -> Vec<SheetUrl> {
 /// The url a check reads from one of styloria's references, or `None` where
 /// the reference is beyond what the checks have read so far.
 ///
-/// styloria finds more than the token scan it replaced. `src("…")` and the
-/// strings inside `image-set()` stay unread: whether they are URLs an EPUB
-/// reading system fetches is unsettled in the spec, and epubcheck reads
-/// neither, so we follow it (probe set 2026-10-21_css-reach, r2/r3).
+/// A string option of `image-set()` is one: CSS Images 4, "Each `<string>`
+/// inside image-set() represents a `<url>`" (epub-test-books
+/// `image-set-string-missing`; epubcheck 5.4.0 does not read it). `src("…")`
+/// stays unread, as in epubcheck: no browser fetches it yet.
 ///
 /// **A `<bad-url-token>` refers to nothing.** CSS Syntax §4.3.6 (and CSS 2.1's
 /// `BAD_URI`) make `url(a b.png)`, `url(q'q.png)` and `url(p(p.png)` a token no
@@ -3076,13 +3078,14 @@ mod tests {
     }
 
     /// `url( "a.png" )` is a url, as epubcheck's scanner and CSS Syntax both
-    /// read it; `src("…")` and an `image-set()` string are not read, as in
-    /// epubcheck (probe set 2026-10-21_css-reach).
+    /// read it, and an `image-set()` string is one too; `src("…")` and the
+    /// string of `type()` are not read.
     #[test]
     fn stylesheet_urls_reach() {
         let css = r#"a { b: url( "spaced.png" ) } c { d: src("src.png") }
-                     e { f: image-set("set.png" 1x) }"#;
-        assert_eq!(url_list(css), vec!["spaced.png"]);
+                     e { f: image-set("set.png" 1x, "b.avif" type("image/avif")) }
+                     @supports (f: image-set("asked.png" 1x)) { }"#;
+        assert_eq!(url_list(css), vec!["spaced.png", "set.png", "b.avif"]);
     }
 
     #[test]

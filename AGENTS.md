@@ -85,7 +85,9 @@ Each line is a place where epubveri follows the specification and epubcheck
   compares only the inflated contents
   ([w3c/epubcheck#1779](https://github.com/w3c/epubcheck/issues/1779)).
 - **A bad `url()` inside another CSS function is reported** as at the top
-  level, such as `image-set(url(a.png) 1x)` naming a missing file: its target
+  level, such as `image-set(url(a.png) 1x)` naming a missing file, and so is
+  `image-set("a.png" 1x)` (CSS Images 4: "Each `<string>` inside image-set()
+  represents a `<url>`"): its target
   (RSC-007, RSC-008, RSC-026 or RSC-030), its form (RSC-020, RSC-033; EPUB 3.3
   § 4.2.5) and a remote target (RSC-006, and OPF-014 without the
   `remote-resources` property; §§ 3.6 and 5.6.2.1). CSS reads the url, and
@@ -124,6 +126,22 @@ Each line is a place where epubveri follows the specification and epubcheck
   ([w3c/epub-specs#3147](https://github.com/w3c/epub-specs/discussions/3147));
   OCF 2.0.1 § 3.5.1 has every listed file in the container. epubcheck 5.4.0
   gives at most the usage note OPF-003.
+- **EPUB 3: a `dc:date` in any full ISO 8601 form is accepted,** such as
+  `20100101`, `2010-W01`, `2010-200` or `2010-01-01T10:00:00,5Z`. EPUB 3.3
+  § 5.5.3.2.4: "It is RECOMMENDED that the date string conform to [iso8601-1],
+  particularly the subset expressed in W3C Date and Time Formats". epubcheck
+  5.4.0 gives OPF-053 for most of them. `--advisory` still names a form outside
+  the subset (ADV-011).
+- **NCX `playOrder` values are never an error.** One value on two targets, or
+  two values on one target, is RSC-017, a warning; a gap, or no value `1`, is
+  the usage note RSC-025. OPF 2.0.1 § 2.4.2: "if present, they should contain
+  valid values that reflect the linear document reading order"; 2.0.1 deleted
+  the sentence of OPF 2.0 that held the NCX to the other rules of Z39.86.
+  epubcheck 5.4.0 reports each as RSC-005, an error.
+- **EPUB 3: an element in no namespace in `META-INF/metadata.xml` is RSC-017,
+  a warning.** EPUB 3.3 § 4.2.6.3.4: "they SHOULD use only namespace-qualified
+  elements". In EPUB 2 it is RSC-005, an error (OCF 2.0.1 § 3.5.3: "MUST").
+  epubcheck 5.4.0 checks neither.
 - **A `dc:date` whose month or day has one digit, such as `2010-1-1`, is
   OPF-054 in EPUB 2, an error, and OPF-053 in EPUB 3, a warning.** So is, in
   EPUB 2, any date without a time that is not `YYYY[-MM[-DD]]`, such as `10`.

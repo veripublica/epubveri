@@ -39,9 +39,19 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
   one whose file does not exist RSC-007, both errors** (OPF 2.0.1 § 2.3, OCF
   2.0.1 § 3.5.1, and W3C's answer to epub-test-books in w3c/epub-specs
   discussion 3147).
+- **A file that a string in `image-set()` names is checked,** as in
+  `image-set("a.png" 1x)`: RSC-007, RSC-008, RSC-006 and the rest, as for
+  `url()`. It also counts as used (OPF-003, OPF-018, OPF-097).
+- **EPUB 3: an element in no namespace in `META-INF/metadata.xml` is RSC-017, a
+  warning** (EPUB 3.3 § 4.2.6.3.4).
 
 ### Changed
 
+- **NCX `playOrder` values are no longer an error** (were RSC-005). One value on
+  two targets, or two values on one target, is RSC-017, a warning; a gap, or no
+  value `1`, is the usage note RSC-025, shown with `-u`. OPF 2.0.1 § 2.4.2 only
+  says that the values "should" reflect the reading order. The `rule` keys are
+  the same.
 - **EPUB 2: a class selector whose name is no CSS identifier, such as `.-1`, is
   CSS-008, an error,** instead of the advisory ADV-012 (CSS2 § 4.1.3). In EPUB 3
   it stays ADV-012.
@@ -63,6 +73,8 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 
 ### Fixed
 
+- **EPUB 3: no OPF-053 for a `dc:date` in another ISO 8601 form,** such as
+  `20100101` or `2010-W01`. EPUB 3.3 § 5.5.3.2.4 recommends ISO 8601.
 - **`--accessibility` skipped EPUB 2 documents that use `&nbsp;` or another
   entity their XHTML DTD declares,** as "not well-formed XML" (paskal, see
   #161). It reads them now, as the EPUB check does.
