@@ -427,147 +427,21 @@ fn check_in(
             report,
         )
     };
-    {
-        // A top-level `@font-face` block's urls are `check_font_face`'s, which
-        // asks its own questions of them.
-        let urls = sheet_urls(&sheet)
+    // A top-level `@font-face` block's urls are `check_font_face`'s, which
+    // asks its own questions of them.
+    check_urls(
+        sheet_urls(&sheet)
             .into_iter()
-            .filter(|u| u.under != Under::FontFaceBlock);
-        for u in urls {
-            let nested = u.nested;
-            let u = u.url;
-            let url = u.node;
-            let pos = origin.position(css, u.span.start);
-            let mut push = |id, text: String, rule| {
-                push_url_finding(report, id, text, css_path, pos, rule, &url)
-            };
-            if is_file_url_str(&url) {
-                push(
-                    RSC_030,
-                    format!("'{url}' is a file URL, which is not allowed"),
-                    "css.url.file_scheme_not_allowed",
-                );
-                continue;
-            }
-            // RSC-020: epubcheck strict-parses every url(). A linked sheet is
-            // asked in `opf.rs`, where the reference is registered; an inline
-            // `<style>`, or a sheet with no book around it, is asked here.
-            if (book.is_none() || !matches!(origin, CssOrigin::File { .. }))
-                && let Some(err) = crate::url::unit_error(&url, is_epub3)
-            {
-                push(
-                    RSC_020,
-                    format!("URL '{url}' is not conforming: {}", err.describe()),
-                    "css.url.malformed_relative_url",
-                );
-            }
-            // CSSHandler.resolveAndRegister: an empty url is CSS-002, whatever
-            // holds it. `check_font_face` asks this of a font's. Not asked of
-            // a url inside another function: no specification forbids an
-            // empty url, so this is epubcheck's rule, and epubcheck never
-            // reads a nested one. RSC-020 and RSC-033 above are EPUB 3.3
-            // § 4.2.5's ("any URL string MUST be ..."), and ask of every url.
-            if url.trim().is_empty() && !nested {
-                push(CSS_002, "url() is empty".to_string(), "css.url.empty");
-            }
-            if is_external(&url) {
-                continue;
-            }
-            // RSC-033, on the same terms as the RSC-020 above.
-            if (book.is_none() || !matches!(origin, CssOrigin::File { .. }))
-                && url.split('#').next().unwrap_or(&url).contains('?')
-            {
-                push(
-                    RSC_033,
-                    format!("URL '{url}' must not have a query string"),
-                    "css.url.query_string",
-                );
-            }
-            // Where the url leads is a question only a book can answer, so a
-            // stylesheet checked on its own (`check_without_book`) stops
-            // here. A `file:` url, above, is wrong whatever document holds
-            // it, as it is in `check_font_face`.
-            let Some(Book {
-                base_dir,
-                name_index,
-                manifest_paths,
-            }) = book
-            else {
-                continue;
-            };
-            // RSC-026: the url() resolves above the container root, or is
-            // path-absolute. epubcheck applies this in `URLChecker`, its single
-            // URL-resolution point, so every CSS url() goes through it too - we
-            // had it on manifest hrefs only. Additive with the RSC-001/007/008
-            // split below: a leaking url is both outside the container and
-            // missing from it, and epubcheck reports both.
-            //
-            // The shape that found this is a stylesheet at the container *root*
-            // asking for `url(../Fonts/x.ttf)`, which real books do carry.
-            if crate::opf::href_leaks_container_root(base_dir, &url) {
-                push(
-                    RSC_026,
-                    format!("'{url}' leaks outside the container"),
-                    "css.url.leaks_container_root",
-                );
-            }
-            let resolved = nfc(&resolve(base_dir, &url));
-            let declared = manifest_paths.contains(&resolved);
-            let present = name_index.contains_key(&resolved);
-            // Real corpus finding, mirrors the same RSC-001/007/008 split
-            // already established for XHTML content-doc references: RSC-001
-            // is only for a manifest-*declared* resource whose file is
-            // missing; an *undeclared* target is RSC-008 if the file still
-            // genuinely exists in the container, or RSC-007 if it doesn't
-            // exist at all - confirmed via three distinctly-named real
-            // fixtures (`content-css-import-not-present-error`,
-            // `content-css-import-not-declared-error`,
-            // `content-css-url-not-present-error`), and applies uniformly to
-            // every CSS url() construct (`@import`, `background`, etc.), not
-            // just `@import`.
-            match (declared, present) {
-                (true, false) => {
-                    // **Nothing here: the manifest walk has already said it.**
-                    // RSC-001 is per *resource* in epubcheck, not per reference —
-                    // its `PublicationResourceChecker` visits each publication
-                    // resource once — so a declared-but-absent file named by an
-                    // `@import` draws one finding there and drew two here, on
-                    // `content-css-import-not-present-error`. Being `declared` is
-                    // exactly the condition that guarantees the manifest item was
-                    // visited and reported, which the fixture shows directly: the
-                    // surviving finding is the manifest one, at `package.opf`.
-                    //
-                    // The other three arms stay. `RSC_008`/`RSC_007` are about the
-                    // *reference*, which is this walk's business and which the
-                    // manifest cannot see.
-                }
-                (false, true) => {
-                    push(
-                        RSC_008,
-                        format!("resource '{url}' is not declared in the manifest"),
-                        "css.url.undeclared_resource",
-                    );
-                }
-                (false, false) => {
-                    push(
-                        RSC_007,
-                        crate::opf::missing_target("", &url, &resolved),
-                        "css.url.missing_resource",
-                    );
-                }
-                (true, true) => {
-                    // ADV-025: found only because the lookup
-                    // percent-decodes; see `refspell.rs`.
-                    if let Some(entry) = name_index.get(&resolved)
-                        && let Some(f) =
-                            crate::refspell::check(is_epub3, advisory, base_dir, &url, entry)
-                    {
-                        report.push_full(f.id, f.severity, f.text, css_path, pos, f.rule, f.params);
-                    }
-                }
-            }
-        }
-    }
+            .filter(|u| u.under != Under::FontFaceBlock)
+            .map(|u| (u.url, u.nested)),
+        css_path,
+        book,
+        book.is_none() || !matches!(origin, CssOrigin::File { .. }),
+        |at| origin.position(css, at),
+        advisory,
+        is_epub3,
+        report,
+    );
 
     // Opt-in advisory pass (--advisory): unknown property/descriptor names,
     // which epubcheck does not check. Off by default, so the default output is
@@ -628,6 +502,202 @@ fn check_in(
             );
         }
     }
+}
+
+/// What is asked of every url CSS refers to, from a stylesheet or a `style`
+/// attribute; each comes with whether it is inside another function.
+///
+/// `ask_form` is whether RSC-020 and RSC-033 are asked here: a linked sheet's
+/// are asked in `opf.rs`, where its references are registered.
+#[allow(clippy::too_many_arguments)]
+fn check_urls(
+    urls: impl Iterator<Item = (Spanned<String>, bool)>,
+    css_path: &str,
+    book: Option<Book>,
+    ask_form: bool,
+    position: impl Fn(usize) -> Position,
+    advisory: bool,
+    is_epub3: bool,
+    report: &mut Report,
+) {
+    for (u, nested) in urls {
+        let url = u.node;
+        let pos = position(u.span.start);
+        let mut push =
+            |id, text: String, rule| push_url_finding(report, id, text, css_path, pos, rule, &url);
+        if is_file_url_str(&url) {
+            push(
+                RSC_030,
+                format!("'{url}' is a file URL, which is not allowed"),
+                "css.url.file_scheme_not_allowed",
+            );
+            continue;
+        }
+        // RSC-020: epubcheck strict-parses every url(). A linked sheet is
+        // asked in `opf.rs`, where the reference is registered; an inline
+        // `<style>`, or a sheet with no book around it, is asked here.
+        if ask_form && let Some(err) = crate::url::unit_error(&url, is_epub3) {
+            push(
+                RSC_020,
+                format!("URL '{url}' is not conforming: {}", err.describe()),
+                "css.url.malformed_relative_url",
+            );
+        }
+        // CSSHandler.resolveAndRegister: an empty url is CSS-002, whatever
+        // holds it. `check_font_face` asks this of a font's. Not asked of
+        // a url inside another function: no specification forbids an
+        // empty url, so this is epubcheck's rule, and epubcheck never
+        // reads a nested one. RSC-020 and RSC-033 above are EPUB 3.3
+        // § 4.2.5's ("any URL string MUST be ..."), and ask of every url.
+        if url.trim().is_empty() && !nested {
+            push(CSS_002, "url() is empty".to_string(), "css.url.empty");
+        }
+        if is_external(&url) {
+            continue;
+        }
+        // RSC-033, on the same terms as the RSC-020 above.
+        if ask_form && url.split('#').next().unwrap_or(&url).contains('?') {
+            push(
+                RSC_033,
+                format!("URL '{url}' must not have a query string"),
+                "css.url.query_string",
+            );
+        }
+        // Where the url leads is a question only a book can answer, so a
+        // stylesheet checked on its own (`check_without_book`) stops
+        // here. A `file:` url, above, is wrong whatever document holds
+        // it, as it is in `check_font_face`.
+        let Some(Book {
+            base_dir,
+            name_index,
+            manifest_paths,
+        }) = book
+        else {
+            continue;
+        };
+        // RSC-026: the url() resolves above the container root, or is
+        // path-absolute. epubcheck applies this in `URLChecker`, its single
+        // URL-resolution point, so every CSS url() goes through it too - we
+        // had it on manifest hrefs only. Additive with the RSC-001/007/008
+        // split below: a leaking url is both outside the container and
+        // missing from it, and epubcheck reports both.
+        //
+        // The shape that found this is a stylesheet at the container *root*
+        // asking for `url(../Fonts/x.ttf)`, which real books do carry.
+        if crate::opf::href_leaks_container_root(base_dir, &url) {
+            push(
+                RSC_026,
+                format!("'{url}' leaks outside the container"),
+                "css.url.leaks_container_root",
+            );
+        }
+        let resolved = nfc(&resolve(base_dir, &url));
+        let declared = manifest_paths.contains(&resolved);
+        let present = name_index.contains_key(&resolved);
+        // Real corpus finding, mirrors the same RSC-001/007/008 split
+        // already established for XHTML content-doc references: RSC-001
+        // is only for a manifest-*declared* resource whose file is
+        // missing; an *undeclared* target is RSC-008 if the file still
+        // genuinely exists in the container, or RSC-007 if it doesn't
+        // exist at all - confirmed via three distinctly-named real
+        // fixtures (`content-css-import-not-present-error`,
+        // `content-css-import-not-declared-error`,
+        // `content-css-url-not-present-error`), and applies uniformly to
+        // every CSS url() construct (`@import`, `background`, etc.), not
+        // just `@import`.
+        match (declared, present) {
+            (true, false) => {
+                // **Nothing here: the manifest walk has already said it.**
+                // RSC-001 is per *resource* in epubcheck, not per reference —
+                // its `PublicationResourceChecker` visits each publication
+                // resource once — so a declared-but-absent file named by an
+                // `@import` draws one finding there and drew two here, on
+                // `content-css-import-not-present-error`. Being `declared` is
+                // exactly the condition that guarantees the manifest item was
+                // visited and reported, which the fixture shows directly: the
+                // surviving finding is the manifest one, at `package.opf`.
+                //
+                // The other three arms stay. `RSC_008`/`RSC_007` are about the
+                // *reference*, which is this walk's business and which the
+                // manifest cannot see.
+            }
+            (false, true) => {
+                push(
+                    RSC_008,
+                    format!("resource '{url}' is not declared in the manifest"),
+                    "css.url.undeclared_resource",
+                );
+            }
+            (false, false) => {
+                push(
+                    RSC_007,
+                    crate::opf::missing_target("", &url, &resolved),
+                    "css.url.missing_resource",
+                );
+            }
+            (true, true) => {
+                // ADV-025: found only because the lookup
+                // percent-decodes; see `refspell.rs`.
+                if let Some(entry) = name_index.get(&resolved)
+                    && let Some(f) =
+                        crate::refspell::check(is_epub3, advisory, base_dir, &url, entry)
+                {
+                    report.push_full(f.id, f.severity, f.text, css_path, pos, f.rule, f.params);
+                }
+            }
+        }
+    }
+}
+
+/// The urls of a `style="…"` attribute, checked like a `<style>` element's
+/// (issue #160) and returned for the package-level checks. Findings stand at
+/// the element: see [`check_style_attribute`] on offsets.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn check_style_attribute_urls(
+    value: &str,
+    path: &str,
+    base_dir: &str,
+    name_index: &HashMap<String, String>,
+    manifest_paths: &HashSet<String>,
+    at: impl Fn() -> Position,
+    advisory: bool,
+    is_epub3: bool,
+    report: &mut Report,
+) -> Vec<String> {
+    // Every form of `url(…)` has a parenthesis, and most attributes have none.
+    if !value.contains('(') {
+        return Vec::new();
+    }
+    let (items, _) = styloria::parse_block_contents(value);
+    let mut nesting = Vec::new();
+    nesting_in_block(&items, &mut nesting);
+    let urls: Vec<(Spanned<String>, bool)> = styloria::block_url_references(&items)
+        .iter()
+        .filter(|r| r.form != UrlForm::String)
+        .filter_map(|r| {
+            let nested = nesting
+                .iter()
+                .any(|n| n.start < r.span.start && r.span.end <= n.end);
+            Some((checked_url(r)?, nested))
+        })
+        .collect();
+    let found = urls.iter().map(|(u, _)| u.node.clone()).collect();
+    let book = Book {
+        base_dir,
+        name_index,
+        manifest_paths,
+    };
+    check_urls(
+        urls.into_iter(),
+        path,
+        Some(book),
+        true,
+        |_| at(),
+        advisory,
+        is_epub3,
+        report,
+    );
+    found
 }
 
 /// One finding about a stylesheet url, an error. A url inside another
@@ -2260,35 +2330,41 @@ pub(crate) struct CssUrl {
     pub(crate) start: usize,
 }
 
+fn nesting_in_values(vs: &[Spanned<ComponentValue>], out: &mut Vec<Span>) {
+    for v in vs {
+        match &v.node {
+            ComponentValue::Function { name, .. }
+                if name.eq_ignore_ascii_case("url") || name.eq_ignore_ascii_case("src") => {}
+            ComponentValue::Function { .. } | ComponentValue::Block(_) => out.push(v.span),
+            _ => {}
+        }
+    }
+}
+
+fn nesting_in_rule(r: &Spanned<Rule>, out: &mut Vec<Span>) {
+    nesting_in_values(r.node.prelude(), out);
+    if let Some(block) = r.node.block() {
+        nesting_in_block(&block.node, out);
+    }
+}
+
+fn nesting_in_block(items: &[BlockItem], out: &mut Vec<Span>) {
+    for item in items {
+        match item {
+            BlockItem::Declaration(d) => nesting_in_values(&d.node.value, out),
+            BlockItem::Rule(r) => nesting_in_rule(r, out),
+        }
+    }
+}
+
 /// The spans of the outermost functions (other than `url()` and `src()`) and
 /// simple blocks in every rule prelude and declaration value, sorted. A url
 /// inside one is one epubcheck never reads: `CSSHandler.registerURIs` looks at
 /// a declaration's top-level components only.
 fn nesting_spans(sheet: &Stylesheet) -> Vec<Span> {
-    fn values(vs: &[Spanned<ComponentValue>], out: &mut Vec<Span>) {
-        for v in vs {
-            match &v.node {
-                ComponentValue::Function { name, .. }
-                    if name.eq_ignore_ascii_case("url") || name.eq_ignore_ascii_case("src") => {}
-                ComponentValue::Function { .. } | ComponentValue::Block(_) => out.push(v.span),
-                _ => {}
-            }
-        }
-    }
-    fn rule(r: &Spanned<Rule>, out: &mut Vec<Span>) {
-        values(r.node.prelude(), out);
-        if let Some(block) = r.node.block() {
-            for item in &block.node {
-                match item {
-                    BlockItem::Declaration(d) => values(&d.node.value, out),
-                    BlockItem::Rule(r) => rule(r, out),
-                }
-            }
-        }
-    }
     let mut out = Vec::new();
     for r in &sheet.rules {
-        rule(r, &mut out);
+        nesting_in_rule(r, &mut out);
     }
     out.sort_by_key(|s| s.start);
     out

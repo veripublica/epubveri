@@ -356,6 +356,9 @@ Each line is a place where epubveri follows the specification and epubcheck
   it has an id as its fragment** (EPUB 3.3 `attrdef-refines` and § 4.2.5).
   epubcheck 5.4.0 checks only the `#id` form and a value with a scheme, and
   reports `#epubcfi(…)`, which names a place without an id.
+- **A `url()` in the `style` attribute of an SVG element is a reference**
+  (EPUB 3.3 § 3.6, `sec-manifest-elem`): RSC-007, RSC-008, RSC-006.
+  epubcheck 5.4.0 reads `style` attributes on HTML elements only.
 - **A remote stylesheet does not draw OPF-018.** EPUB 3.3 D.6.4's
   "remote-resources" describes it; epubcheck 5.4.0 says the declared
   property is not needed.

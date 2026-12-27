@@ -41,6 +41,12 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 
 ### Fixed
 
+- **A `url()` in a `style="…"` attribute is checked** (see #160, BeckyDTP).
+  It was not read at all, so a book whose image there was missing (RSC-007),
+  undeclared (RSC-008) or remote (RSC-006, OPF-014) was reported valid, and
+  OPF-097 called an image used only there unreferenced. It now gets every
+  check a `<style>` element's gets. On an SVG element epubcheck 5.4.0 does not
+  read it; EPUB 3.3 § 3.6 and the manifest rule make no exception, so we do.
 - **EPUB 3: a `refines` that references nothing, or is not path-relative, is
   now RSC-005** (milahu, #157), as EPUB 3.3 `attrdef-refines` requires: "a
   path-relative-scheme-less-URL string, optionally followed by U+0023 (#) and

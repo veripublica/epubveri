@@ -13541,6 +13541,39 @@ fn check_text(
             // list, same malformed-shape check as a stylesheet's own block.
             if let Some(style) = node.attr_no_ns("style") {
                 crate::css::check_style_attribute(style, &path, advisory, is_epub3, report);
+                // Its urls are resources the document uses, on the terms of
+                // the `<style>` walk above; an attribute has no `@import` and
+                // no `@font-face`.
+                for u in crate::css::check_style_attribute_urls(
+                    style,
+                    &path,
+                    &dir,
+                    &name_index,
+                    &manifest_paths,
+                    || Position::of(node),
+                    advisory,
+                    is_epub3,
+                    report,
+                ) {
+                    let bare = strip_url_fragment(&u);
+                    if is_file_url(&u) {
+                        has_remote.get_or_insert(node);
+                        if !items.values().any(|(ip, _)| same_file_url(ip, &u)) {
+                            restricted_remote_refs.entry(bare).or_insert(node);
+                        }
+                    } else if is_remote_url(&u) {
+                        has_remote.get_or_insert(node);
+                        remote_refs.entry(bare.clone()).or_insert(node);
+                        if !remote_manifest
+                            .get(&bare)
+                            .is_some_and(|mt| crate::cmt::is_audio_video_or_font(mt))
+                        {
+                            restricted_remote_refs.entry(bare).or_insert(node);
+                        }
+                    } else if !is_external(&u) {
+                        resource_refs.insert(nfc(&resolve(&dir, &bare)));
+                    }
+                }
             }
         }
         book_has_scripts |= has_script.is_some();
@@ -14351,6 +14384,31 @@ fn check_text(
                     "opf.content_document.property_used_undeclared",
                     vec!["remote-resources".to_string()],
                 );
+            }
+        }
+        // The urls in its `style` attributes are resources too: EPUB 3.3
+        // § 3.6 and the manifest rule ask it of every one. epubcheck reads
+        // none on an SVG element.
+        for n in d.descendants().filter(|n| n.is_element()) {
+            let Some(style) = n.attr_no_ns("style") else {
+                continue;
+            };
+            for u in crate::css::check_style_attribute_urls(
+                style,
+                doc_path,
+                &dir,
+                &name_index,
+                &manifest_paths,
+                || Position::of(n),
+                advisory,
+                is_epub3,
+                report,
+            ) {
+                if !is_external(&u) {
+                    resource_refs.insert(nfc(&resolve(&dir, &strip_url_fragment(&u))));
+                } else if is_remote_url(&u) {
+                    remote_resource_refs.insert(strip_url_fragment(&u));
+                }
             }
         }
         check_mathml_alternative_text(d.root_element(), doc_path, is_epub3, report);
@@ -24081,6 +24139,64 @@ mod tests {
             .filter(|id| id.starts_with("RSC-0"))
             .collect();
         assert_eq!(ids, [crate::ids::RSC_033, crate::ids::RSC_033], "{ids:?}");
+    }
+
+    /// Issue #160: a `url()` in a `style` attribute was not read, so a book
+    /// with a missing, undeclared or remote image there was valid. Each value
+    /// gives what the same declaration gives in a `<style>` element.
+    #[test]
+    fn a_style_attribute_url_is_a_reference_like_a_style_elements() {
+        let ids = |head: &str, body: &str| -> Vec<&'static str> {
+            let ch1 = format!(
+                "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
+                 <html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>t</title>{head}</head>\
+                 <body>{body}</body></html>"
+            );
+            let mut ids: Vec<_> = crate::validate_bytes(epub_with_ch1(&ch1))
+                .messages
+                .iter()
+                .map(|m| m.id)
+                .collect();
+            ids.sort_unstable();
+            ids
+        };
+        let clean = ids("", "<p>x</p>");
+        for (value, expected) in [
+            ("background: url(meta.xml)", Some("RSC-008")),
+            ("background: url(gone.png)", Some("RSC-007")),
+            ("background: url('gone.png')", Some("RSC-007")),
+            ("background: image-set(url(gone.png) 1x)", Some("RSC-007")),
+            (
+                "background: url(https://example.org/a.png)",
+                Some("RSC-006"),
+            ),
+            ("background: url(../../a.png)", Some("RSC-026")),
+            ("background: url(ch1.xhtml?a)", Some("RSC-033")),
+            ("background: url('')", Some("CSS-002")),
+            ("background: url(file:///a.png)", Some("RSC-030")),
+            ("fill: url(#g)", None),
+            ("background: url(data:image/png;base64,AAAA)", None),
+            ("/* url(gone.png) */ color: red", None),
+        ] {
+            let attribute = ids("", &format!("<p style=\"{value}\">x</p>"));
+            let element = ids(&format!("<style>p {{ {value} }}</style>"), "<p>x</p>");
+            assert_eq!(attribute, element, "{value}");
+            match expected {
+                Some(id) => assert!(attribute.contains(&id), "{value}: {attribute:?}"),
+                None => assert_eq!(attribute, clean, "{value}"),
+            }
+        }
+        // An SVG element's attribute is asked the same.
+        let svg = |v: &str| {
+            ids(
+                "",
+                &format!(
+                    "<svg xmlns=\"http://www.w3.org/2000/svg\"><rect width=\"1\" height=\"1\" style=\"{v}\"/></svg>"
+                ),
+            )
+        };
+        assert!(svg("fill:url(gone.svg#a)").contains(&"RSC-007"));
+        assert!(!svg("fill:url(#a)").contains(&"RSC-007"));
     }
 
     /// How many references epubcheck makes of image markup, measured on
