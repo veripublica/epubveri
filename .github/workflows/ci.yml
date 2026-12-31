@@ -73,7 +73,8 @@ jobs:
       # tag names, so a moved tag cannot change what is tested). Each set
       # settles one clause; `--bin testbooks` runs the CLI as the sets'
       # READMEs record it and fails on a verdict that differs from
-      # `expected_verdict` unless `marked.epubveri` already records it. This
+      # `expected_verdict`, or on accessibility ids that differ from
+      # `accessibility.expected`, unless the index already marks it. This
       # replaces learning of a disagreement from that project's note after a
       # release. Raise the pin the way a dependency is raised: move it, let
       # the run go green or answer each failure, commit.
@@ -81,7 +82,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: veripublica/epub-test-books
-          ref: 821f5393df60e98f8abbc1a5b7a807563c9f50af # v0.18.0
+          ref: b2941f6f5958caa9d7440b542b1d6561067f6a64 # v0.19.0
           path: test-books
           persist-credentials: false
 
