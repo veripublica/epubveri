@@ -123,14 +123,18 @@ pub(crate) fn check_content_doc(doc: &roxmltree::Document, path: &str, report: &
                     "a \"condensed-entry\" is allowed only directly within a dictionary entry"
                 );
             }
-            let hidden = n
-                .attr_no_ns("hidden")
-                .is_some_and(|v| v.is_empty() || v.eq_ignore_ascii_case("hidden"));
+            // "Must have the hidden attribute set", and HTML's third value,
+            // `until-found`, sets it too.
+            let hidden = n.attr_no_ns("hidden").is_some_and(|v| {
+                v.is_empty()
+                    || v.eq_ignore_ascii_case("hidden")
+                    || v.eq_ignore_ascii_case("until-found")
+            });
             if !hidden {
                 push!(
                     n,
                     "dict.content_document.condensed_not_hidden",
-                    "a \"condensed-entry\" must be hidden (\"hidden\" set to \"hidden\" or empty)"
+                    "a \"condensed-entry\" must be hidden (it has no valid \"hidden\" attribute)"
                 );
             }
         }
@@ -295,6 +299,7 @@ mod content_rule_tests {
             ["dict.content_document.condensed_not_hidden"]
         );
         assert!(rules(&d(r#"<article><dfn>w</dfn><aside epub:type="condensed-entry" hidden="HIDDEN">c</aside></article>"#)).is_empty());
+        assert!(rules(&d(r#"<article><dfn>w</dfn><aside epub:type="condensed-entry" hidden="until-found">c</aside></article>"#)).is_empty());
         assert_eq!(
             rules(&d(
                 r#"<article><dfn>w</dfn><ol epub:type="part-of-speech-list"><li><span>n</span></li></ol></article>"#

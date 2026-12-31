@@ -3406,25 +3406,107 @@ const HTML_META_KEYS: [&str; 4] = ["name", "http-equiv", "charset", "itemprop"];
 /// What makes a `<meta>` mean something: HTML's four and RDFa's `property`.
 const META_KEY_ATTRIBUTES: [&str; 5] = ["name", "http-equiv", "charset", "itemprop", "property"];
 
+/// Roles the table of ARIA in HTML § 4 gives an element and epubcheck's
+/// grammar, which `aria_roles` is extracted from, does not. `math` and `html`
+/// are in `schemas/xhtml.rng`.
+const MORE_ELEMENT_ROLES: &[(&str, &str)] = &[
+    ("caption", "caption"),
+    ("datalist", "listbox"),
+    ("embed", "image"),
+    ("iframe", "image"),
+    ("img", "image"),
+    ("img", "meter"),
+    ("meter", "meter"),
+    ("object", "image"),
+];
+
+/// Is `el` one ARIA in HTML § 4 gives "any role", with its conditions? Asked
+/// for `generic` and `directory` only: the extracted table is wider for the
+/// other roles.
+fn takes_any_role(el: roxmltree::Node, unrestricted: bool) -> bool {
+    let parent = el.parent().filter(|p| p.is_element());
+    let parent_is = |names: &[&str]| parent.is_some_and(|p| names.contains(&p.tag_name().name()));
+    let role_of = |n: roxmltree::Node| {
+        n.attr_no_ns("role")
+            .and_then(|r| r.xml_tokens().next())
+            .map(str::to_owned)
+    };
+    unrestricted
+        && match el.tag_name().name() {
+            "a" => el.attr_no_ns("href").is_none(),
+            "div" => !parent_is(&["dl"]),
+            "figure" => !el
+                .children()
+                .any(|c| c.is_element() && c.tag_name().name() == "figcaption"),
+            "label" => {
+                el.attr_no_ns("for").is_none()
+                    && !el.descendants().any(|d| {
+                        matches!(
+                            d.tag_name().name(),
+                            "button"
+                                | "input"
+                                | "meter"
+                                | "output"
+                                | "progress"
+                                | "select"
+                                | "textarea"
+                        )
+                    })
+            }
+            "li" => !parent.is_some_and(|p| role_of(p).is_none_or(|r| r == "list")),
+            "slot" => false,
+            "selectedcontent" => !el
+                .ancestors()
+                .any(|a| a.is_element() && a.tag_name().name() == "select"),
+            "summary" => !parent_is(&["details"]),
+            "td" | "th" | "tr" => !el
+                .ancestors()
+                .find(|a| a.is_element() && a.tag_name().name() == "table")
+                .is_some_and(|t| {
+                    role_of(t).is_none_or(|r| matches!(r.as_str(), "table" | "grid" | "treegrid"))
+                }),
+            _ => true,
+        }
+}
+
+/// Does the element itself give the state `role` requires? ARIA 1.2 § 5.2.2:
+/// "A host language attribute with the appropriate implicit WAI-ARIA semantic
+/// fulfills this requirement", and ARIA in HTML forbids `aria-checked` on a
+/// checkbox or a radio button.
+fn native_state(el: roxmltree::Node, role: &str) -> bool {
+    let input = |ty: &str| {
+        el.attr_no_ns("type")
+            .is_some_and(|t| t.eq_ignore_ascii_case(ty))
+    };
+    match el.tag_name().name() {
+        "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => role == "heading",
+        "meter" => role == "meter",
+        "input" => match role {
+            "checkbox" | "menuitemcheckbox" | "switch" => input("checkbox"),
+            "radio" | "menuitemradio" => input("radio"),
+            "slider" => input("range"),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
 /// RSC-005: a `role` the element may not take, and an ARIA attribute its role
 /// requires (`aria_roles` has the tables and where they come from). EPUB 3
 /// content documents only, XHTML elements only.
 ///
-/// This used to be out of scope on purpose: the vocabulary was checked, the
-/// pairing was not, because being wrong here tells an author that their
-/// accessibility markup invalidates their book. The tables are now extracted
-/// from epubcheck's own grammar, united across an element's variants so that
-/// no variant is stricter here, and compared with 5.4.0 book by book.
+/// `role` is a list of tokens (ARIA 1.2 § 8.1), and each is asked on its own;
+/// the state is the one the first of them requires, since that is the role
+/// that applies. `generic` is a warning where ARIA in HTML allows it ("SHOULD
+/// NOT be used"); the deprecated `directory` has its warning in `opf.rs`.
 ///
 /// Two findings are left to `schemas/xhtml.rng`, which already makes them: a
-/// value that is no role at all, and a `body` role outside its four. What
-/// this adds is a known role on the wrong element, and a value that is right
-/// once trimmed but not as written - epubcheck compares the attribute exactly,
-/// so `role=" doc-chapter"` is invalid there.
+/// token that is no role at all, and one `body` or `html` may not have.
 pub(crate) fn check_role_placement(doc: &roxmltree::Document, path: &str, report: &mut Report) {
     use crate::aria_roles::{ALL_ROLES, ELEMENT_ROLES, REQUIRED_ATTRS};
     const XHTML_NS: &str = "http://www.w3.org/1999/xhtml";
-    const BODY_ROLES: &[&str] = &["application", "document", "none", "presentation"];
+    const SECTIONING: &[&str] = &["article", "aside", "main", "nav", "section"];
+    let known = |t: &str| ALL_ROLES.contains(&t) || matches!(t, "generic" | "directory");
     for el in doc
         .descendants()
         .filter(|n| n.is_element() && n.tag_name().namespace() == Some(XHTML_NS))
@@ -3433,15 +3515,18 @@ pub(crate) fn check_role_placement(doc: &roxmltree::Document, path: &str, report
             continue;
         };
         let name = el.tag_name().name();
+        let tokens: Vec<&str> = role.xml_tokens().collect();
+        // The grammar reports the value.
+        if tokens.is_empty() || !tokens.iter().all(|t| known(t)) {
+            continue;
+        }
         // Where the extracted table and epubcheck disagree, measured against
         // 5.4.0 one element at a time (2026-09-25), the measurement wins:
-        // - `html`: `schemas/xhtml.rng` already rejects any role there;
         // - `noscript`: epubcheck accepts a role on it, in head and in body,
         //   although its grammar pattern names none;
         // - `meta`: the extraction united it with another `meta` pattern and
         //   allowed three roles; epubcheck allows none.
-        const SKIP: &[&str] = &["html", "noscript"];
-        if SKIP.contains(&name) {
+        if name == "noscript" {
             continue;
         }
         let allowed: Option<&[&str]> = if name == "meta" {
@@ -3452,31 +3537,49 @@ pub(crate) fn check_role_placement(doc: &roxmltree::Document, path: &str, report
             };
             *allowed
         };
-        let trimmed = role.split_whitespace().collect::<Vec<_>>().join(" ");
-        let known = ALL_ROLES.contains(&trimmed.as_str());
-        // An element that takes any role still takes only a role, spelled
-        // exactly.
-        let fits = |v: &str| allowed.unwrap_or(ALL_ROLES).contains(&v);
-        if !fits(role) {
-            // The grammar already reports an unknown value, and a body role
-            // outside its four; do not say it twice.
-            let grammar_says_it =
-                !known || (name == "body" && !BODY_ROLES.contains(&trimmed.as_str()));
-            if !grammar_says_it {
+        let fits = |t: &str| match t {
+            "generic" => match name {
+                "body" | "html" | "section" => true,
+                "area" => el.attr_no_ns("href").is_none(),
+                "header" | "footer" => el
+                    .ancestors()
+                    .skip(1)
+                    .any(|a| a.is_element() && SECTIONING.contains(&a.tag_name().name())),
+                _ => takes_any_role(el, allowed.is_none()),
+            },
+            "directory" => {
+                matches!(name, "menu" | "ol" | "ul") || takes_any_role(el, allowed.is_none())
+            }
+            _ => allowed.is_none_or(|a| a.contains(&t)) || MORE_ELEMENT_ROLES.contains(&(name, t)),
+        };
+        if let Some(bad) = tokens.iter().find(|t| !fits(t)) {
+            if !matches!(name, "body" | "html") {
                 report.push_node(
                     RSC_005,
                     Severity::Error,
-                    format!("value of attribute \"role\" is invalid: \"{name}\" may not take the role \"{role}\""),
+                    format!("value of attribute \"role\" is invalid: \"{name}\" may not take the role \"{bad}\""),
                     path,
                     el,
                     "htm.aria.role_not_allowed_on_element",
-                    vec![role.to_string(), name.to_string()],
+                    vec![bad.to_string(), name.to_string()],
                 );
             }
             continue;
         }
+        if tokens.contains(&"generic") {
+            report.push_node(
+                RSC_017,
+                Severity::Warning,
+                "the \"generic\" role should not be used",
+                path,
+                el,
+                "htm.aria.generic_role",
+                vec![name.to_string()],
+            );
+        }
+        let role = tokens[0];
         for (_, attr) in REQUIRED_ATTRS.iter().filter(|(r, _)| *r == role) {
-            if el.attr_no_ns(attr).is_none() {
+            if el.attr_no_ns(attr).is_none() && !native_state(el, role) {
                 report.push_node(
                     RSC_005,
                     Severity::Error,
@@ -3600,16 +3703,61 @@ mod role_placement_tests {
         );
         assert_eq!(rules(r#"<h1 role="note">x</h1>"#), [NOT_ALLOWED]);
         assert_eq!(rules(r#"<p>a<br role="separator"/>b</p>"#), [NOT_ALLOWED]);
-        // Exact comparison, as in epubcheck.
-        assert_eq!(
-            rules(r#"<div role=" doc-chapter"><p>x</p></div>"#),
-            [NOT_ALLOWED]
-        );
         // Left to the grammar, which already reports them.
-        assert!(rules(r#"<div role="doc-chapter region"><p>x</p></div>"#).is_empty());
+        assert!(rules(r#"<p role="nosuchrole">x</p>"#).is_empty());
         // Required attributes, whatever the element.
-        assert_eq!(rules(r#"<h1 role="heading">x</h1>"#), [MISSING]);
         assert_eq!(rules(r#"<span role="checkbox">x</span>"#), [MISSING]);
         assert!(rules(r#"<h2 role="heading" aria-level="2">x</h2>"#).is_empty());
+    }
+
+    /// Where ARIA 1.2 and ARIA in HTML allow what epubcheck 5.4.0 rejects.
+    #[test]
+    fn role_placement_follows_aria_in_html() {
+        const NOT_ALLOWED: &str = "htm.aria.role_not_allowed_on_element";
+        const MISSING: &str = "htm.aria.role_missing_required_attribute";
+        const GENERIC: &str = "htm.aria.generic_role";
+        for ok in [
+            // A list of tokens, each allowed.
+            r#"<div role=" doc-chapter"><p>x</p></div>"#,
+            r#"<ul role="none presentation"><li>x</li></ul>"#,
+            // The element gives the state.
+            r#"<h1 role="heading">x</h1>"#,
+            r#"<input type="CHECKBOX" role="switch"/>"#,
+            r#"<input type="radio" role="menuitemradio"/>"#,
+            r#"<input type="range" role="slider"/>"#,
+            r#"<meter value="0.5" role="meter">x</meter>"#,
+            // Rows of the table epubcheck's grammar lacks.
+            r#"<img src="i.png" alt="x" role="image"/>"#,
+            r#"<img src="i.png" alt="x" role="meter" aria-valuenow="1"/>"#,
+            r#"<table><caption role="caption">x</caption><tr><td>x</td></tr></table>"#,
+            r#"<datalist role="listbox"></datalist>"#,
+            r#"<ul role="directory"><li>x</li></ul>"#,
+        ] {
+            assert!(rules(ok).is_empty(), "{ok}: {:?}", rules(ok));
+        }
+        for (body, rule) in [
+            (
+                r#"<section role="none button"><p>x</p></section>"#,
+                NOT_ALLOWED,
+            ),
+            (r#"<h1 role="directory">x</h1>"#, NOT_ALLOWED),
+            (r#"<div role="switch">x</div>"#, MISSING),
+            (r#"<input type="button" role="switch"/>"#, MISSING),
+            (r#"<img src="i.png" alt="x" role="meter"/>"#, MISSING),
+            // `generic`: a warning where the table allows it.
+            (r#"<b role="generic">x</b>"#, GENERIC),
+            (r#"<section role="generic"><p>x</p></section>"#, GENERIC),
+            (
+                r#"<section><header role="generic">x</header></section>"#,
+                GENERIC,
+            ),
+            (r#"<ul role="none"><li role="generic">x</li></ul>"#, GENERIC),
+            (r#"<header role="generic">x</header>"#, NOT_ALLOWED),
+            (r#"<ul><li role="generic">x</li></ul>"#, NOT_ALLOWED),
+            (r#"<a href="c.xhtml" role="generic">x</a>"#, NOT_ALLOWED),
+            (r#"<article role="generic">x</article>"#, NOT_ALLOWED),
+        ] {
+            assert_eq!(rules(body), [rule], "{body}");
+        }
     }
 }

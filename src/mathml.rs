@@ -179,6 +179,17 @@ fn check_presentation_content(
     }
 }
 
+/// Does this annotation hold Content MathML, directly or in a `semantics`?
+fn holds_content_mathml(n: roxmltree::Node) -> bool {
+    n.children()
+        .filter(|c| c.is_element() && c.tag_name().namespace() == Some(MATHML_NS))
+        .any(|c| match c.tag_name().name() {
+            "annotation" | "annotation-xml" => false,
+            "semantics" => holds_content_mathml(c),
+            name => !PRESENTATION_ELEMENTS.contains(&name),
+        })
+}
+
 fn check_annotation_xml(
     anno: roxmltree::Node,
     path: &str,
@@ -191,13 +202,19 @@ fn check_annotation_xml(
     let is_xhtml = encoding.is_some_and(|e| XHTML_ENCODINGS.contains(&e));
     let is_svg = encoding.is_some_and(|e| SVG_ENCODINGS.contains(&e));
 
-    if encoding.is_some() && !(is_content || is_presentation || is_xhtml || is_svg) {
+    // MathML 3 § 5.1 has `encoding` name the data format and closes no list, so
+    // another value is wrong only on Content MathML, for which EPUB 3.3
+    // § 6.1.4.1 gives two.
+    let known = is_content || is_presentation || is_xhtml || is_svg;
+    if encoding.is_some() && !known {
+        if !holds_content_mathml(anno) {
+            return;
+        }
         report.push_node(
             RSC_005,
             Severity::Error,
-            "value of attribute \"encoding\" is invalid; must be equal to one of \
-             \"MathML-Content\", \"MathML-Presentation\", \"application/xhtml+xml\", \
-             \"text/html\", \"SVG1.1\""
+            "value of attribute \"encoding\" is invalid; for Content MathML it must be \
+             \"MathML-Content\" or \"application/mathml-content+xml\""
                 .to_string(),
             path,
             anno,
@@ -407,17 +424,33 @@ mod tests {
 
     #[test]
     fn annotation_xml_invalid_encoding_reports_once() {
-        let xml = concat!(
-            "<math xmlns=\"http://www.w3.org/1998/Math/MathML\">",
-            "<semantics><mfrac><mi>a</mi><mi>b</mi></mfrac>",
-            "<annotation-xml encoding=\"application/xml+xhtml\" name=\"alternate-representation\">",
-            "<span xmlns=\"http://www.w3.org/1999/xhtml\">a over b</span>",
-            "</annotation-xml></semantics></math>"
-        );
-        let d = doc(xml);
-        let mut report = Report::new();
-        check_math_element(math_of(&d), "c.xhtml", &HashSet::new(), &mut report);
-        assert_eq!(ids(&report), vec![RSC_005]);
+        let found = |encoding: &str, inner: &str| {
+            let xml = format!(
+                "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics>\
+                 <mfrac><mi>a</mi><mi>b</mi></mfrac>\
+                 <annotation-xml encoding=\"{encoding}\">{inner}</annotation-xml>\
+                 </semantics></math>"
+            );
+            let d = doc(&xml);
+            let mut report = Report::new();
+            check_math_element(math_of(&d), "c.xhtml", &HashSet::new(), &mut report);
+            ids(&report)
+        };
+        const CONTENT: &str = "<apply><divide/><ci>a</ci><ci>b</ci></apply>";
+        assert_eq!(found("application/x-unknown", CONTENT), vec![RSC_005]);
+        // MathML 3 closes no list of formats for what is not Content MathML.
+        for (encoding, inner) in [
+            (
+                "application/openmath+xml",
+                r#"<OMOBJ xmlns="http://www.openmath.org/OpenMath"/>"#,
+            ),
+            (
+                "application/xml+xhtml",
+                r#"<span xmlns="http://www.w3.org/1999/xhtml">a over b</span>"#,
+            ),
+        ] {
+            assert!(found(encoding, inner).is_empty(), "{encoding}");
+        }
     }
 
     #[test]

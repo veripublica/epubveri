@@ -100,7 +100,7 @@ pub(crate) fn check_preview_publication(
 /// from the nested manifest collection's own `<link>`s, which follow
 /// different rules entirely and are exempt from the generic metadata-link
 /// checks elsewhere, confirmed via `preview-embedded-valid`). Each entry-
-/// point link must resolve to a real XHTML Content Document (OPF-075
+/// point link must resolve to an EPUB Content Document (OPF-075
 /// otherwise) and must not use an EPUB CFI fragment (OPF-076).
 pub(crate) fn check_embedded_preview(
     pkg: &roxmltree::Node,
@@ -168,14 +168,17 @@ pub(crate) fn check_embedded_preview(
             }
             let path_part = href.split(['#', '?']).next().unwrap_or(href);
             let resolved = crate::opf::nfc(&crate::opf::resolve(base_dir, path_part));
-            let is_xhtml = items
-                .values()
-                .any(|(p, mt)| crate::opf::nfc(p) == resolved && mt == "application/xhtml+xml");
-            if !is_xhtml {
+            // EPUB Previews § 3.4: "must point to an EPUB Content Document".
+            // epubcheck takes XHTML only.
+            let is_content_document = items.values().any(|(p, mt)| {
+                crate::opf::nfc(p) == resolved
+                    && matches!(mt.as_str(), "application/xhtml+xml" | "image/svg+xml")
+            });
+            if !is_content_document {
                 report.push_full(
                     OPF_075,
                     Severity::Error,
-                    "a preview link must target an XHTML Content Document",
+                    "a preview link must target an EPUB Content Document (XHTML or SVG)",
                     opf_path,
                     Position::of(link),
                     "previews.link.not_xhtml",
@@ -183,5 +186,35 @@ pub(crate) fn check_embedded_preview(
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// EPUB Previews § 3.4: a link "must point to an EPUB Content Document",
+    /// which SVG is. epubcheck 5.4.0 takes XHTML only.
+    #[test]
+    fn a_preview_link_takes_either_kind_of_content_document() {
+        let rules = |mt: &str| {
+            let doc = roxmltree::Document::parse(
+                r#"<package xmlns="http://www.idpf.org/2007/opf"><collection role="preview"><collection role="manifest"><link href="p"/></collection><link href="p"/></collection></package>"#,
+            )
+            .unwrap();
+            let items = [("i".to_string(), ("p".to_string(), mt.to_string()))]
+                .into_iter()
+                .collect();
+            let mut report = Report::new();
+            check_embedded_preview(&doc.root_element(), &items, "", "p.opf", &mut report);
+            report
+                .messages
+                .iter()
+                .filter_map(|m| m.rule)
+                .collect::<Vec<_>>()
+        };
+        assert!(rules("application/xhtml+xml").is_empty());
+        assert!(rules("image/svg+xml").is_empty());
+        assert_eq!(rules("image/png"), ["previews.link.not_xhtml"]);
     }
 }

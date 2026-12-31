@@ -3246,9 +3246,49 @@ mod tests {
     }
 
     #[test]
-    fn xhtml_grammar_rejects_style_in_body() {
-        let xml = xhtml_doc("<style>p{color:red}</style>");
-        assert!(!ok(&xhtml_grammar(), &xml));
+    fn xhtml_grammar_takes_style_first_in_flow_content() {
+        // HTML § 4.2.6: "Where flow content is expected, as the first child of
+        // its parent."
+        const S: &str = "<style>p{color:red}</style>";
+        for good in [
+            format!("{S}<p>x</p>"),
+            format!("<div>\n {S}<p>x</p></div>"),
+            format!("<section><h1>x</h1><div>{S}</div></section>"),
+        ] {
+            assert!(ok(&xhtml_grammar(), &xhtml_doc(&good)), "{good}");
+        }
+        for bad in [
+            format!("<div><p>x</p>{S}</div>"),
+            format!("<div>x{S}</div>"),
+            format!("<div>{S}{S}</div>"),
+            format!("<p>{S}x</p>"),
+            format!("<details><summary>x</summary>{S}</details>"),
+        ] {
+            assert!(!ok(&xhtml_grammar(), &xhtml_doc(&bad)), "{bad}");
+        }
+    }
+
+    #[test]
+    fn xhtml_grammar_takes_phrasing_in_mathml_tokens() {
+        // HTML § 4.8.15.
+        let doc = |inner: &str| {
+            xhtml_doc(&format!(
+                "<p><math xmlns=\"http://www.w3.org/1998/Math/MathML\" \
+                 xmlns:h=\"http://www.w3.org/1999/xhtml\">{inner}</math></p>"
+            ))
+        };
+        for good in [
+            "<mtext><h:span>x</h:span></mtext>",
+            "<mi>a<h:b>x</h:b></mi>",
+        ] {
+            assert!(ok(&xhtml_grammar(), &doc(good)), "{good}");
+        }
+        for bad in [
+            "<mtext><h:p>x</h:p></mtext>",
+            "<mrow><h:span>x</h:span></mrow>",
+        ] {
+            assert!(!ok(&xhtml_grammar(), &doc(bad)), "{bad}");
+        }
     }
 
     #[test]

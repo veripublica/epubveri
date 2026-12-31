@@ -61,14 +61,18 @@ fn any_ancestor(n: roxmltree::Node, pick: impl Fn(roxmltree::Node) -> bool) -> b
 
 /// A `<ul>` that is an entry list, said or implied: typed
 /// `index-entry-list`, or untyped inside an `index` and outside any
-/// `index-headnotes`. The Schematron spells this out in five places; it is
+/// `index-headnotes` or `index-locator-list`. The Schematron spells this out in five places; it is
 /// one predicate.
 fn is_entry_list_ul(ul: roxmltree::Node) -> bool {
     is_h_named(ul, &["ul"])
         && (has_type_token(ul, "index-entry-list")
             || (!has_type_attr(ul)
                 && any_ancestor(ul, |a| has_type_token(a, "index"))
-                && !any_ancestor(ul, |a| has_type_token(a, "index-headnotes"))))
+                && !any_ancestor(ul, |a| {
+                    // EPUB Indexes § 2.2.4: "Nesting of lists of locators is
+                    // permitted", so a list in a locator list is another.
+                    has_any_type(a, &["index-headnotes", "index-locator-list"])
+                })))
 }
 
 /// An `<li>` of an entry list: an entry, said or implied.
@@ -302,10 +306,13 @@ pub(crate) fn check_index_rules(doc: &roxmltree::Document, path: &str, report: &
             let own = owned_descendants(n, |a| has_type_attr(a) || is_h_named(a, &["li"]));
             let count =
                 |pick: &dyn Fn(roxmltree::Node) -> bool| own.iter().filter(|c| pick(**c)).count();
-            let terms = count(&|c| {
+            let is_term = |c: roxmltree::Node| {
                 has_type_token(c, "index-term")
                     && !has_any_type(c, &["index-xref-related", "index-xref-preferred"])
-            });
+            };
+            // The term "may be carried on same element as index-entry"
+            // (§ 2.2.3).
+            let terms = count(&is_term) + usize::from(is_term(n));
             if terms != 1 {
                 push!(
                     n,
@@ -329,7 +336,15 @@ pub(crate) fn check_index_rules(doc: &roxmltree::Document, path: &str, report: &
                         ],
                     )
             });
-            if targets == 0 {
+            // A "term also serving as locator text" (§ 2.2.4, example 17).
+            let term_is_link = || {
+                own.iter().any(|t| {
+                    is_term(*t)
+                        && t.descendants()
+                            .any(|d| is_h(d) && has_type_token(d, "index-locator"))
+                })
+            };
+            if targets == 0 && !term_is_link() {
                 push!(
                     n,
                     "indexes.entry.no_target",
@@ -385,7 +400,10 @@ pub(crate) fn check_index_rules(doc: &roxmltree::Document, path: &str, report: &
         // 2026-09-25). Checking it would report what epubcheck does not.
         // index-term
         if has_type_token(n, "index-term") {
-            if !is_h_named(n, PHRASING) {
+            // Or on the entry itself (§ 2.2.3), which is an `li`.
+            let is_entry = is_h_named(n, &["li"])
+                && (has_type_token(n, "index-entry") || is_implied_entry_li(n));
+            if !is_h_named(n, PHRASING) && !is_entry {
                 push!(
                     n,
                     "indexes.term.element",
@@ -398,7 +416,8 @@ pub(crate) fn check_index_rules(doc: &roxmltree::Document, path: &str, report: &
                         p,
                         &["index-entry", "index-xref-related", "index-xref-preferred"],
                     )
-            }) || under_implied_entry_li(n);
+            }) || is_entry
+                || under_implied_entry_li(n);
             if !placed {
                 push!(
                     n,
@@ -442,7 +461,10 @@ pub(crate) fn check_index_rules(doc: &roxmltree::Document, path: &str, report: &
                     "\"index-locator\" is allowed only on \"a\""
                 );
             }
-            if !(in_locator_group || under_implied_entry_li(n)) {
+            // In the entry, or in the entry's term (§ 2.2.4, example 17).
+            let in_term = nearest_ancestor(n, |a| is_h_named(a, &["li"]) || has_type_attr(a))
+                .is_some_and(|a| has_type_token(a, "index-term") && under_implied_entry_li(a));
+            if !(in_locator_group || in_term || under_implied_entry_li(n)) {
                 push!(
                     n,
                     "indexes.locator.parent",
@@ -553,16 +575,11 @@ pub(crate) fn check_content_model(doc: &roxmltree::Document, path: &str, report:
 /// `<span> </span>` outside the index is whitespace and does not count, while
 /// the `<h2>` inside it is excluded by its ancestor.
 ///
-/// **The `epub:type` comparison is exact, and that is deliberate.**
-/// epubcheck's assert reads `tokenize(@epub:type,'/s+')='index'` - a forward
-/// slash where every other line in the file has a backslash. As a regular
-/// expression `/s+` matches a literal "/" followed by "s"es, which occurs in
-/// no real attribute, so the value is never split and the whole string is
-/// compared. Measured against 5.3.0 with one book per case: `epub:type="index"`
-/// passes, absent fails, and **`epub:type="index frontmatter"` fails too**.
-/// Tokenizing properly here would be a silent false negative against the tool
-/// we are matched against, so the typo is reproduced rather than corrected -
-/// switch this to `has_type_token` if epubcheck ever fixes it.
+/// The `epub:type` is read as the list of tokens it is (EPUB Indexes § 2.2.1:
+/// "An element whose epub:type attribute value includes index"). epubcheck's
+/// assert has a typo in its `tokenize` and so compares the whole string; this
+/// copied it until 2027-01-01, against the specification's own example 14,
+/// `<body epub:type="glossary index">`.
 fn check_body_declaration(doc: &roxmltree::Document, path: &str, report: &mut Report) {
     let Some(body) = doc
         .descendants()
@@ -585,7 +602,7 @@ fn check_body_declaration(doc: &roxmltree::Document, path: &str, report: &mut Re
     if has_non_index_text {
         return;
     }
-    if body.attribute((EPUB_NS, "type")) != Some("index") {
+    if !has_type_token(body, "index") {
         report.push_node(
             RSC_005,
             Severity::Error,
@@ -642,12 +659,12 @@ fn check_links_are_xhtml(
         }
         let resolved = crate::opf::nfc(&crate::opf::resolve(base_dir, href));
         if let Some((_, mt)) = items.values().find(|(p, _)| crate::opf::nfc(p) == resolved)
-            && mt != "application/xhtml+xml"
+            && !matches!(mt.as_str(), "application/xhtml+xml" | "image/svg+xml")
         {
             report.push_full(
                 OPF_071,
                 Severity::Error,
-                "Index collections must only contain resources pointing to XHTML Content Documents",
+                "Index collections must only contain links to EPUB Content Documents (XHTML or SVG)",
                 opf_path,
                 Position::of(link),
                 "indexes.collection.non_xhtml_member",
@@ -715,7 +732,8 @@ fn check_index_collection(
 /// package's own top level instead); an `index` collection may only
 /// nest `index-group` sub-collections; an `index-group` may not nest any
 /// further sub-collections at all; and every collection's own `<link>`
-/// targets must resolve to a real XHTML Content Document manifest item.
+/// targets must resolve to an EPUB Content Document ("Links must resolve to
+/// content documents or fragments"; epubcheck takes XHTML only).
 pub(crate) fn check_collections(
     pkg: &roxmltree::Node,
     items: &crate::opf::ManifestItems,
@@ -833,15 +851,43 @@ mod tests {
         );
     }
 
-    /// epubcheck's assert tokenizes on `'/s+'` - a typo for `'\s+'` - so a
-    /// multi-token `epub:type` never matches and the document is reported.
-    /// Measured, not assumed: `epub:type="index frontmatter"` draws the error
-    /// from 5.3.0. Reproduced deliberately; see `check_body_declaration`.
+    /// `epub:type` is a list; epubcheck's assert compares it whole, by a typo.
     #[test]
-    fn a_multi_token_body_epub_type_is_reported_as_epubcheck_does() {
+    fn a_body_may_carry_another_type_beside_index() {
+        for v in ["index frontmatter", "glossary index", " index "] {
+            let attr = format!(" epub:type=\"{v}\"");
+            assert!(body_findings(&attr, INDEX).is_empty(), "{v:?}");
+        }
+        assert_eq!(body_findings(" epub:type=\"indexes\"", INDEX).len(), 1);
+    }
+
+    /// Shapes of EPUB Indexes 1.0 § 2.2 that epubcheck 5.4.0 rejects.
+    #[test]
+    fn terms_and_locators_follow_the_specification() {
+        let index = |entry: &str| {
+            index_rules(&format!(
+                r#"<section epub:type="index"><ul epub:type="index-entry-list">{entry}</ul></section>"#
+            ))
+        };
+        // Example 17: the term is the locator.
+        const LINKED: &str =
+            r##"<span epub:type="index-term"><a epub:type="index-locator" href="#p">B</a></span>"##;
+        assert!(index(&format!("<li>{LINKED}</li>")).is_empty());
+        assert!(index(&format!(r#"<li epub:type="index-entry">{LINKED}</li>"#)).is_empty());
+        // Example 20: lists of locators nest.
+        assert!(index(r##"<li><span epub:type="index-term">B</span><ul epub:type="index-locator-list"><li>x<ul><li><a href="#p">1</a></li></ul></li></ul></li>"##).is_empty());
+        // § 2.2.3: the term on the entry itself.
+        assert!(index(r##"<li epub:type="index-entry index-term">B <a epub:type="index-locator" href="#p">1</a></li>"##).is_empty());
+        // And what stays wrong.
         assert_eq!(
-            body_findings(" epub:type=\"index frontmatter\"", INDEX).len(),
-            1
+            index(r#"<li><span epub:type="index-term">B</span></li>"#),
+            ["indexes.entry.no_target"]
+        );
+        assert_eq!(
+            index(&format!(
+                r#"<li epub:type="index-entry index-term">{LINKED}</li>"#
+            )),
+            ["indexes.entry.term"]
         );
     }
 

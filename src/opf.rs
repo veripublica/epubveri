@@ -10713,7 +10713,7 @@ fn check_text(
             has_page_list_nav = d.descendants().any(|n| {
                 n.is_element()
                     && n.tag_name().name() == "nav"
-                    && n.attribute(("http://www.idpf.org/2007/ops", "type")) == Some("page-list")
+                    && crate::navdoc::nav_is(n, "page-list")
             });
             if is_edupub_pub {
                 nav_completeness.set_nav(&d, &path);
@@ -11303,8 +11303,8 @@ fn check_text(
         // HTML5 microdata: itemprop is only meaningful on an element that
         // also carries the attribute microdata uses to derive that
         // element's *value* - a/area/link -> href, several embed-like
-        // elements -> src, object -> data, data/meter -> value, time ->
-        // datetime. Missing that attribute is a real, corpus-confirmed
+        // elements -> src, object -> data, data/meter -> value. `time` is not
+        // here: without a `datetime` its value is its text (HTML § 5.2.4). Missing that attribute is a real, corpus-confirmed
         // misuse (only a/object are exercised by the real fixture; the
         // rest of this table is the well-known HTML5 microdata spec rule,
         // included for the same family of elements rather than guessed).
@@ -11323,7 +11323,6 @@ fn check_text(
                 }
                 t @ "object" => ("data", t),
                 t @ ("data" | "meter") => ("value", t),
-                t @ "time" => ("datetime", t),
                 _ => continue,
             };
             if !n.has_attribute(required_attr) {
@@ -11423,7 +11422,7 @@ fn check_text(
         // EPUB 3 only: the DPUB-ARIA vocabulary lives entirely under
         // `schema/30` (`aria.rnc`, `epub-xhtml-30.sch`); `schema/20` has no
         // ARIA at all, and epubcheck rejects `role` outright on EPUB 2.
-        const DEPRECATED_ARIA_ROLES: &[&str] = &["doc-endnote", "doc-biblioentry"];
+        const DEPRECATED_ARIA_ROLES: &[&str] = &["directory", "doc-endnote", "doc-biblioentry"];
         for n in d
             .descendants()
             .filter(|n| is_epub3 && n.is_element() && n.has_attr_no_ns("role"))
@@ -12389,11 +12388,10 @@ fn check_text(
                 .descendants()
                 .filter(|n| n.is_element() && n.tag_name().name() == "nav")
             {
-                let nav_type = nav_el.attribute((EPUB_NS, "type"));
-                if !matches!(
-                    nav_type,
-                    Some("toc") | Some("page-list") | Some("landmarks")
-                ) {
+                if !["toc", "page-list", "landmarks"]
+                    .iter()
+                    .any(|t| crate::navdoc::nav_is(nav_el, t))
+                {
                     continue;
                 }
                 for a in nav_el
@@ -12432,9 +12430,7 @@ fn check_text(
             // mistake reports once, two fragment-order mistakes report
             // twice).
             if let Some(toc_nav) = d.descendants().find(|n| {
-                n.is_element()
-                    && n.tag_name().name() == "nav"
-                    && n.attribute((EPUB_NS, "type")) == Some("toc")
+                n.is_element() && n.tag_name().name() == "nav" && crate::navdoc::nav_is(*n, "toc")
             }) {
                 let mut id_order_cache: HashMap<String, Option<IdMap>> = HashMap::new();
                 // (spine_idx, dom_idx): dom_idx is 0 for a fragment-less
@@ -16849,16 +16845,31 @@ fn check_dictionaries(
             })
         {
             let text = node_text(dt);
-            if !matches!(text.as_str(), "monolingual" | "bilingual" | "multilingual") {
+            // EPUB Dictionaries and Glossaries 1.0 § 2.5.1.4.1 lists eight;
+            // epubcheck takes the first three.
+            const TYPES: [&str; 8] = [
+                "monolingual",
+                "bilingual",
+                "multilingual",
+                "thesaurus",
+                "encyclopedia",
+                "spelling",
+                "pronouncing",
+                "etymological",
+            ];
+            if !TYPES.contains(&text.as_str()) {
                 report.push_node(
-                        RSC_005,
-                        Severity::Error,
-                        format!("\"dictionary-type\" metadata must be one of monolingual/bilingual/multilingual ('{text}')"),
-                        opf_path,
-                        dt,
-                        "opf.dictionary.invalid_dictionary_type",
-                        vec![text.clone()],
-                    );
+                    RSC_005,
+                    Severity::Error,
+                    format!(
+                        "\"dictionary-type\" metadata must be one of {} ('{text}')",
+                        TYPES.join("/")
+                    ),
+                    opf_path,
+                    dt,
+                    "opf.dictionary.invalid_dictionary_type",
+                    vec![text.clone()],
+                );
             }
         }
         return;
@@ -18363,18 +18374,9 @@ mod tests {
         buf
     }
 
-    /// The nav label rules are scoped to the list, and the heading rule is
-    /// not scoped to the nav.
-    ///
-    /// epubcheck's contexts are `html:nav[@epub:type]//html:ol//html:a` and
-    /// `…//html:ol//html:span`; ours walked every descendant of the nav, so an
-    /// empty `<span>` inside the nav's *heading* drew the span rule on top of
-    /// the heading rule — two findings for one empty element, against
-    /// epubcheck's one.
-    ///
-    /// **A narrowing change is a silence risk, so both directions are
-    /// asserted.** The empty span in the list must still be reported; the one
-    /// in the heading must be reported once, by the heading rule.
+    /// The nav label rules are scoped to the entry's own `a` or `span` (EPUB
+    /// 3.3 § 7.3, "The child a or span element"), and the heading rule to the
+    /// heading. One empty element is one finding.
     #[test]
     fn nav_label_rules_are_scoped_to_the_list() {
         fn rules(nav_body: &str) -> Vec<&'static str> {
@@ -18390,7 +18392,7 @@ mod tests {
 
         // In the list: still reported, both kinds.
         assert!(
-            rules(r#"<nav epub:type="toc"><ol><li><a href="ch1.xhtml"><span></span></a></li></ol></nav>"#)
+            rules(r#"<nav epub:type="toc"><ol><li><span></span><ol><li><a href="ch1.xhtml">c</a></li></ol></li></ol></nav>"#)
                 .contains(&"navdoc.label.empty_span"),
             "an empty span inside the list is still a missing label"
         );
@@ -18416,9 +18418,10 @@ mod tests {
         );
     }
 
-    /// What counts as label text: the three sources of epubcheck's one
-    /// expression, `string-join(.|./html:img/@alt|.//@aria-label)` normalized
-    /// with `normalize-space()`.
+    /// What counts as label text: epubcheck's expression,
+    /// `string-join(.|./html:img/@alt|.//@aria-label)` normalized with
+    /// `normalize-space()`, but with the `alt` at any depth (EPUB 3.3 § 7.3:
+    /// "after concatenation of all child content").
     ///
     /// **Every case here was measured against epubcheck 5.3.0, one book per
     /// shape**, because the change moved in both directions at once and the
@@ -18465,7 +18468,7 @@ mod tests {
             "a descendant's aria-label is a label"
         );
 
-        // `./html:img/@alt`: a direct child, and the `alt` must say something.
+        // An image's `alt`, which must say something.
         assert!(
             label_rules(r#"<a href="ch1.xhtml"><img src="i.jpg" alt="ch"/></a>"#).is_empty(),
             "a child image with a real alt is a label"
@@ -18480,10 +18483,10 @@ mod tests {
             ["navdoc.label.empty_anchor"],
             "no alt at all says nothing"
         );
-        assert_eq!(
-            label_rules(r#"<a href="ch1.xhtml"><span><img src="i.jpg" alt="ch"/></span></a>"#),
-            ["navdoc.label.empty_anchor"],
-            "the image must be the label's own child - the span passes, the anchor does not"
+        assert!(
+            label_rules(r#"<a href="ch1.xhtml"><span><img src="i.jpg" alt="ch"/></span></a>"#)
+                .is_empty(),
+            "a deeper image labels it too"
         );
     }
 
@@ -18747,10 +18750,9 @@ mod tests {
     /// only.
     ///
     /// `nav-ocurrence` asserts `count(toc) = 1`, and we had the zero end
-    /// alone — two `toc` navs were accepted. `heading-content`'s context is
-    /// every `h1`-`h6` in the navigation document, and ours ran on the
-    /// heading a nav opens with, so an empty heading outside any nav was
-    /// silent. Both measured against epubcheck 5.3.0, one book per shape.
+    /// alone — two `toc` navs were accepted. Its `heading-content` reports
+    /// every empty heading in the document; no clause does, so none is an
+    /// error here (`navdoc.rs` warns about one in a nav).
     #[test]
     fn nav_document_toc_count_and_headings_anywhere() {
         let ids = |nav_body: &str| -> Vec<&'static str> {
@@ -18772,7 +18774,7 @@ mod tests {
         );
         assert_eq!(
             ids(&format!("{toc}<h2>  </h2>")),
-            vec![crate::ids::RSC_005],
+            Vec::<&str>::new(),
             "an empty heading outside any nav"
         );
         // An image-only heading is not empty — `has_text_or_image` is what
@@ -24922,6 +24924,39 @@ mod tests {
             0
         );
         assert_eq!(count(r#"<p><img alt="a"/></p>"#, RSC_005), 1);
+    }
+
+    /// EPUB Dictionaries and Glossaries 1.0 § 2.5.1.4.1 lists eight types.
+    #[test]
+    fn a_dictionary_may_be_of_eight_types() {
+        const RULE: &str = "opf.dictionary.invalid_dictionary_type";
+        let fires = |ty: &str| {
+            let opf = format!(
+                r#"<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="id">urn:uuid:12345678-1234-1234-1234-123456789abc</dc:identifier>
+    <dc:title>T</dc:title><dc:language>en</dc:language><dc:type>dictionary</dc:type>
+    <meta property="dcterms:modified">2020-01-01T00:00:00Z</meta>
+    <meta property="dictionary-type">{ty}</meta>
+  </metadata>
+  <manifest>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine><itemref idref="ch1"/></spine>
+</package>"#
+            );
+            const CH1: &str = r#"<html xmlns="http://www.w3.org/1999/xhtml"><head><title>t</title></head><body><p>x</p></body></html>"#;
+            crate::validate_bytes(epub_with_opf(Some(&opf), CH1))
+                .messages
+                .iter()
+                .any(|m| m.rule == Some(RULE))
+        };
+        for ty in ["bilingual", "thesaurus", "encyclopedia", "etymological"] {
+            assert!(!fires(ty), "{ty}");
+        }
+        assert!(fires("lexicon"));
     }
 
     fn epub_with_opf(opf: Option<&str>, ch1: &str) -> Vec<u8> {
@@ -36168,14 +36203,13 @@ mod tests {
         );
         assert_eq!(
             count("3.0", "", "<p role=\"doc-noteref button\">x</p>"),
-            1,
-            "role is a single token in XHTML, not a list - epubcheck rejects \
-             this pair as well"
+            0,
+            "a list of tokens (ARIA 1.2 § 8.1); epubcheck takes one"
         );
         assert_eq!(
             count("3.0", "role=\"document\"", "<p>x</p>"),
-            1,
-            "epubcheck: attribute \"role\" not allowed here, on <html>"
+            0,
+            "ARIA in HTML § 4 allows it on html; epubcheck allows no role"
         );
     }
 
@@ -36246,7 +36280,7 @@ mod tests {
                 1,
             ),
             (
-                r#"<p itemscope="itemscope"><time itemprop="d">x</time></p>"#,
+                r#"<p itemscope="itemscope"><data itemprop="d">x</data></p>"#,
                 "opf.content_document.microdata_missing_attribute",
                 1,
             ),

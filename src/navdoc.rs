@@ -13,19 +13,11 @@ use crate::xmlext::XmlTokens;
 const EPUB_NS: &str = "http://www.idpf.org/2007/ops";
 const XHTML_NS: &str = "http://www.w3.org/1999/xhtml";
 
-fn nav_type<'a>(nav: roxmltree::Node<'a, 'a>) -> Option<&'a str> {
+/// Does this `nav` carry the type `ty`? `epub:type` is a list of tokens (EPUB
+/// 3.3 § C.2); epubcheck compares the whole value.
+pub(crate) fn nav_is(nav: roxmltree::Node, ty: &str) -> bool {
     nav.attribute((EPUB_NS, "type"))
-}
-
-/// Is `n` inside an `<ol>` that is itself inside `nav`?
-///
-/// The `//html:ol//` step of epubcheck's anchor- and span-label contexts. A
-/// nav's own heading is not in the list, so its contents are not label text.
-fn within_ol(nav: roxmltree::Node, n: roxmltree::Node) -> bool {
-    n.ancestors()
-        .skip(1)
-        .take_while(|a| *a != nav)
-        .any(|a| a.is_element() && a.tag_name().name() == "ol")
+        .is_some_and(|v| v.xml_tokens().any(|t| t == ty))
 }
 
 /// Does a nav label (`<a>`/`<span>`) or a heading carry text?
@@ -37,12 +29,15 @@ fn within_ol(nav: roxmltree::Node, n: roxmltree::Node) -> bool {
 /// string-length(normalize-space(string-join(.|./html:img/@alt|.//@aria-label))) > 0
 /// ```
 ///
-/// Three sources, and this is a port of all three rather than of the first:
+/// That expression looks for the `alt` on a direct child only. EPUB 3.3 § 7.3
+/// asks for "a non-zero-length text label after concatenation of all child
+/// content", at any depth, so the four sources here are:
 ///
 /// 1. the element's own string value - every descendant text node;
-/// 2. the `alt` of an `<img>` that is a **direct child**, not a descendant;
-/// 3. an `aria-label` on the element **or** on any descendant (`.//@attr`
-///    steps through `descendant-or-self`, so the element's own counts).
+/// 2. the `alt` of an `<img>` at any depth;
+/// 3. an `aria-label` on the element or on any descendant;
+/// 4. the element's own `title`, where it holds embedded content: "the element
+///    MUST also contain a title attribute with an alternate text rendering".
 ///
 /// **Blank means XML-blank, not Unicode-blank.** `normalize-space()` strips
 /// exactly space, tab, CR and LF, so `<span>&#160;</span>` is a label with
@@ -51,20 +46,6 @@ fn within_ol(nav: roxmltree::Node, n: roxmltree::Node) -> bool {
 /// passes - 3 books of an external 2,798-book run, 2 of them changing verdict.
 /// [`is_xml_blank`] exists for exactly this trap and names four sites it was
 /// written for; this was the fifth and it was missed.
-///
-/// **The `<img>` half was wrong in the other direction, and on written
-/// evidence that misread its own fixture.** The note here used to say an
-/// `<img>` descendant is enough "confirmed via a real fixture: two `<img>`
-/// elements with no text at all, one even with an empty `alt`". The fixture is
-/// `content-model-a-multiple-images-valid.xhtml`, and what makes it valid is
-/// the *second* image's `alt="some text"` - not the presence of an image. So
-/// an `<img>` with no `alt`, or an empty one, or one wrapped in a `<span>`,
-/// was a label we passed and epubcheck rejects.
-///
-/// All of it measured against epubcheck 5.3.0, one book per shape: `&#160;`
-/// alone, `aria-label` on the anchor, and `aria-label` on a descendant are
-/// **valid**; an empty `alt`, an absent `alt`, and a correctly-labelled `<img>`
-/// nested one level down are each **RSC-005**.
 fn has_label_text(n: roxmltree::Node) -> bool {
     let texty = |s: &str| !crate::xmlext::is_xml_blank(s);
     let text = n
@@ -72,8 +53,8 @@ fn has_label_text(n: roxmltree::Node) -> bool {
         .filter(|d| d.is_text())
         .filter_map(|d| d.text())
         .any(texty);
-    let child_img_alt = || {
-        n.children()
+    let img_alt = || {
+        n.descendants()
             .filter(|c| c.is_element() && c.tag_name().name() == "img")
             .filter_map(|c| c.attr_no_ns("alt"))
             .any(texty)
@@ -85,15 +66,26 @@ fn has_label_text(n: roxmltree::Node) -> bool {
             .filter_map(|d| d.attr_no_ns("aria-label"))
             .any(texty)
     };
-    text || child_img_alt() || aria_label()
+    let title = || {
+        const EMBEDDED: [&str; 10] = [
+            "audio", "canvas", "embed", "iframe", "img", "math", "object", "picture", "svg",
+            "video",
+        ];
+        n.attr_no_ns("title").is_some_and(texty)
+            && n.descendants()
+                .any(|d| d.is_element() && EMBEDDED.contains(&d.tag_name().name()))
+    };
+    text || img_alt() || aria_label() || title()
 }
 
-/// `hidden` is an HTML5 boolean attribute - only an empty value or the
-/// literal string "hidden" are conforming.
+/// `hidden` takes the empty value, `hidden` or `until-found`, in any case (HTML
+/// § 6.1).
 fn check_hidden_attrs(doc: &roxmltree::Document, path: &str, report: &mut Report) {
     for n in doc.descendants().filter(|n| n.is_element()) {
         if let Some(v) = n.attr_no_ns("hidden")
-            && !matches!(v, "" | "hidden")
+            && !["", "hidden", "until-found"]
+                .iter()
+                .any(|k| v.eq_ignore_ascii_case(k))
         {
             report.push_node(
                 RSC_005,
@@ -291,9 +283,6 @@ fn check_nav_content_model(nav: roxmltree::Node, ty: &str, path: &str, report: &
     // "h1-h6 [0 or 1]", and § 7.4.5 adds no requirement for other types.
     // epubcheck 5.4.0 requires one there (`epub-nav-30.sch`, `req-heading`).
     //
-    // The empty-heading check is not here: `heading-content`'s context is
-    // every `h1`-`h6` in the navigation document, so it runs once over the
-    // whole document in `check`.
     let idx = usize::from(children.first().is_some_and(|first| {
         matches!(
             first.tag_name().name(),
@@ -463,22 +452,7 @@ pub(crate) fn check(doc: &roxmltree::Document, path: &str, dir: &str, report: &m
     // had the zero end only, so a nav document with two `toc` navs was
     // accepted here and RSC-005 from epubcheck (#79). The `page-list` and
     // `landmarks` asserts below are `< 2` and so have no zero end to miss.
-    for h in doc.descendants().filter(|n| {
-        n.is_element() && matches!(n.tag_name().name(), "h1" | "h2" | "h3" | "h4" | "h5" | "h6")
-    }) {
-        if !has_label_text(h) {
-            report.push_node(
-                RSC_005,
-                Severity::Error,
-                "heading elements must contain text",
-                path,
-                h,
-                "navdoc.heading.empty_text",
-                Vec::new(),
-            );
-        }
-    }
-    if navs.iter().filter(|n| nav_type(**n) == Some("toc")).count() > 1 {
+    if navs.iter().filter(|n| nav_is(**n, "toc")).count() > 1 {
         report.push_node(
             RSC_005,
             Severity::Error,
@@ -489,7 +463,7 @@ pub(crate) fn check(doc: &roxmltree::Document, path: &str, dir: &str, report: &m
             Vec::new(),
         );
     }
-    if !navs.iter().any(|n| nav_type(*n) == Some("toc")) {
+    if !navs.iter().any(|n| nav_is(*n, "toc")) {
         report.push_node(
             RSC_005,
             Severity::Error,
@@ -500,10 +474,7 @@ pub(crate) fn check(doc: &roxmltree::Document, path: &str, dir: &str, report: &m
             Vec::new(),
         );
     }
-    let page_lists: Vec<_> = navs
-        .iter()
-        .filter(|n| nav_type(**n) == Some("page-list"))
-        .collect();
+    let page_lists: Vec<_> = navs.iter().filter(|n| nav_is(**n, "page-list")).collect();
     if let Some(second) = page_lists.get(1) {
         report.push_node(
             RSC_005,
@@ -515,10 +486,7 @@ pub(crate) fn check(doc: &roxmltree::Document, path: &str, dir: &str, report: &m
             Vec::new(),
         );
     }
-    let landmarks: Vec<_> = navs
-        .iter()
-        .filter(|n| nav_type(**n) == Some("landmarks"))
-        .collect();
+    let landmarks: Vec<_> = navs.iter().filter(|n| nav_is(**n, "landmarks")).collect();
     if let Some(second) = landmarks.get(1) {
         report.push_node(
             RSC_005,
@@ -532,26 +500,47 @@ pub(crate) fn check(doc: &roxmltree::Document, path: &str, dir: &str, report: &m
     }
 
     for nav in navs {
-        let Some(ty) = nav_type(nav) else {
+        let Some(value) = nav.attribute((EPUB_NS, "type")) else {
             continue; // no epub:type at all - unrestricted content model
         };
+        // The type with rules of its own, if one of the tokens is that.
+        let ty = ["toc", "page-list", "landmarks"]
+            .into_iter()
+            .find(|t| nav_is(nav, t))
+            .unwrap_or(value);
         check_nav_content_model(nav, ty, path, report);
-        // **Both label rules are scoped to the list, not to the whole nav.**
-        // epubcheck's contexts are `html:nav[@epub:type]//html:ol//html:a`
-        // and `…//html:ol//html:span` (`epub-nav-30.sch`), and we walked every
-        // descendant instead — so an empty `<span>` inside the nav's *heading*
-        // drew "Spans within nav elements must contain text" on top of the
-        // heading rule that already covers it. Two findings for one empty
-        // element, against epubcheck's one, on
-        // `content-model-heading-empty-error.xhtml`.
-        //
-        // The heading rule is the one that keeps that case: its context is
-        // `html:h1|…|html:h6` with no nav scoping at all, so nothing goes
-        // quiet here.
+        // An empty heading of a restricted nav is a warning. EPUB 3.3 § 7.3
+        // asks for text in the `a` and `span` only, and HTML says that an
+        // element should have content and that this "is not a hard
+        // requirement". epubcheck reports RSC-005 on every empty heading of
+        // the document, in a nav or not.
+        for h in nav.descendants().filter(|n| {
+            n.is_element() && matches!(n.tag_name().name(), "h1" | "h2" | "h3" | "h4" | "h5" | "h6")
+        }) {
+            if !has_label_text(h) {
+                report.push_node(
+                    RSC_017,
+                    Severity::Warning,
+                    "a heading in a navigation element should contain text",
+                    path,
+                    h,
+                    "navdoc.heading.empty_text",
+                    Vec::new(),
+                );
+            }
+        }
+        // **The label is the entry's own `a` or `span`,** a child of its `li`.
+        // EPUB 3.3 § 7.3: "The child a or span element MUST provide a
+        // non-zero-length text label". An empty `span` within a labelled link,
+        // for an icon, is not a label; epubcheck reports it.
+        let is_label = |n: &roxmltree::Node| {
+            n.parent()
+                .is_some_and(|p| p.is_element() && p.tag_name().name() == "li")
+        };
         for a in nav
             .descendants()
             .filter(|n| n.is_element() && n.tag_name().name() == "a")
-            .filter(|n| within_ol(nav, *n))
+            .filter(is_label)
         {
             if !has_label_text(a) {
                 report.push_node(
@@ -568,7 +557,7 @@ pub(crate) fn check(doc: &roxmltree::Document, path: &str, dir: &str, report: &m
         for span in nav
             .descendants()
             .filter(|n| n.is_element() && n.tag_name().name() == "span")
-            .filter(|n| within_ol(nav, *n))
+            .filter(is_label)
         {
             if !has_label_text(span) {
                 report.push_node(
@@ -582,7 +571,7 @@ pub(crate) fn check(doc: &roxmltree::Document, path: &str, dir: &str, report: &m
                 );
             }
         }
-        if ty == "landmarks" {
+        if nav_is(nav, "landmarks") {
             check_landmarks(nav, dir, path, report);
         }
     }
@@ -614,6 +603,68 @@ mod tests {
         let mut report = Report::new();
         check(&doc, "nav.xhtml", "", &mut report);
         assert!(report.messages.is_empty(), "{:?}", report.messages);
+    }
+
+    #[test]
+    fn a_nav_type_is_one_of_a_list_of_tokens() {
+        let is = |value: &str| {
+            let xml = format!(r#"<nav xmlns:epub="{EPUB_NS}" epub:type="{value}"/>"#);
+            let doc = roxmltree::Document::parse(&xml).unwrap();
+            nav_is(doc.root_element(), "resource-map")
+        };
+        assert!(is("resource-map") && is(" resource-map x "));
+        assert!(!is("resource-maps") && !is(""));
+    }
+
+    /// EPUB 3.3 § 7.3 where epubcheck 5.4.0 is stricter: types as tokens, the
+    /// label at any depth or in `title`, and headings without text.
+    #[test]
+    fn labels_types_and_headings_follow_the_specification() {
+        fn found(body: &str) -> Vec<(&'static str, Severity)> {
+            let xml = format!(
+                r#"<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="{EPUB_NS}"><head><title>t</title></head><body>{body}</body></html>"#
+            );
+            let doc = roxmltree::Document::parse(&xml).unwrap();
+            let mut report = Report::new();
+            check(&doc, "nav.xhtml", "", &mut report);
+            report
+                .messages
+                .iter()
+                .map(|m| (m.rule.unwrap(), m.severity))
+                .collect()
+        }
+        let nav = |inside: &str| {
+            format!(r#"<nav epub:type="toc"><ol><li><a href="c">{inside}</a></li></ol></nav>"#)
+        };
+        let ol = format!("<ol><li>{A}</li></ol>");
+        for ok in [
+            format!(r#"<nav epub:type="toc backmatter">{ol}</nav>"#),
+            format!(r#"<nav epub:type=" toc ">{ol}</nav>"#),
+            nav(r#"<span><img src="i" alt="x"/></span>"#),
+            nav(r#"<span class="icon"></span>x"#),
+            r#"<nav epub:type="toc"><ol><li><a href="c" title="x"><img src="i" alt=""/></a></li></ol></nav>"#.to_string(),
+            format!(r#"<h2></h2><nav epub:type="toc">{ol}</nav>"#),
+            format!(r#"<nav epub:type="toc"><ol hidden="until-found"><li>{A}</li></ol></nav>"#),
+        ] {
+            assert!(found(&ok).is_empty(), "{ok}: {:?}", found(&ok));
+        }
+        assert_eq!(
+            found(&format!(r#"<nav epub:type="toc"><h1></h1>{ol}</nav>"#)),
+            [("navdoc.heading.empty_text", Severity::Warning)]
+        );
+        let empty = [("navdoc.label.empty_anchor", Severity::Error)];
+        assert_eq!(found(&nav(r#"<span><img src="i" alt=""/></span>"#)), empty);
+        // A title with no embedded content is no label.
+        assert_eq!(
+            found(r#"<nav epub:type="toc"><ol><li><a href="c" title="x"></a></li></ol></nav>"#),
+            empty
+        );
+        assert_eq!(
+            found(&format!(
+                r#"<nav epub:type="toc">{ol}</nav><nav epub:type="toc lot">{ol}</nav>"#
+            )),
+            [("navdoc.document.multiple_toc", Severity::Error)]
+        );
     }
 
     /// EPUB 3.3 `sec-nav-def-model`: a nav is one optional heading then

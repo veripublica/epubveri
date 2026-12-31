@@ -20,6 +20,23 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 
 ### Fixed
 
+- **Errors on what the specifications allow** (epub-test-books). We read each
+  RSC-005 rule beside its W3C text, and these came from epubcheck's grammar
+  only. AGENTS.md has the clauses.
+  - Navigation document: an `epub:type` with two tokens, an image's `alt`
+    below the link's own children, a `title` on a link whose image has none, an
+    empty `span` in a labelled link, an empty heading (a warning within a `nav`
+    now, RSC-017), `hidden="until-found"`.
+  - Roles: a list of tokens, a state the element itself gives, ten pairs of
+    element and role. `generic` and `directory` are warnings where they were
+    errors.
+  - Content: `menu` in `a`, `a` without `href` in `button`, `style` first in
+    flow content, `base` with `target`, `itemprop` on `time` without
+    `datetime`, HTML in MathML token elements, `annotation-xml` in another
+    format.
+  - Dictionaries, Indexes, Previews and Multiple Renditions: five types of
+    dictionary, `body` with a type beside `index`, three shapes of index entry,
+    links to SVG documents, `resource-map` beside another type.
 - **`--accessibility`: an image whose `aria-label` or `title` is empty, or holds
   only spaces, is A11Y-101** (epub-test-books). We counted the attribute as a
   text alternative because it was there. Accessible Name Computation 1.2 takes no

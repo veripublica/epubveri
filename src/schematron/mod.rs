@@ -704,8 +704,8 @@ mod tests {
 
     #[test]
     fn xhtml_schema_parses_with_expected_rule_count() {
-        // Guards the rule table: 33 nesting patterns (17 disallowed-descendant
-        // + 2 required-ancestor + 14 interactive-content), 9 attribute-level
+        // Guards the rule table: 32 nesting patterns (17 disallowed-descendant
+        // + 2 required-ancestor + 13 interactive-content), 9 attribute-level
         // patterns — the eighth is `bdo-dir-required`, epubcheck's `bdo-dir`,
         // added after diffing `schematron-error.xhtml` finding by finding; the
         // ninth is `aria-role-name-prohibited`, from 5.4.0's two new DPUB
@@ -715,7 +715,7 @@ mod tests {
         // `select`: four `option-*` cases and
         // two `selectedcontent-*`. A change that dropped rules would trip
         // this.
-        assert_eq!(xhtml_schema().patterns.len(), 54);
+        assert_eq!(xhtml_schema().patterns.len(), 53);
     }
 
     /// HTML's four `option` content models, one case each, with the

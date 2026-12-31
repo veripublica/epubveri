@@ -25,9 +25,11 @@
 
   <!-- No interactive content nested inside interactive content (a, button). -->
   <pattern id="no-interactive-in-a--a">
+    <!-- HTML § 3.2.5.2.7 counts `a` as interactive "if the href attribute is
+         present"; an `a` in an `a` is ruled out by the element itself. -->
     <rule context="h:a">
       <report test="ancestor::h:a">interactive content (a "a" element) must not appear inside an "a" element</report>
-      <report test="ancestor::h:button">interactive content (a "a" element) must not appear inside a "button" element</report>
+      <report test="@href and ancestor::h:button">interactive content (a "a" element) must not appear inside a "button" element</report>
     </rule>
   </pattern>
   <pattern id="no-interactive-in-a--audio-controls">
@@ -76,12 +78,6 @@
     <rule context="h:label">
       <report test="ancestor::h:a">interactive content (a "label" element) must not appear inside an "a" element</report>
       <report test="ancestor::h:button">interactive content (a "label" element) must not appear inside a "button" element</report>
-    </rule>
-  </pattern>
-  <pattern id="no-interactive-in-a--menu">
-    <rule context="h:menu">
-      <report test="ancestor::h:a">interactive content (a "menu" element) must not appear inside an "a" element</report>
-      <report test="ancestor::h:button">interactive content (a "menu" element) must not appear inside a "button" element</report>
     </rule>
   </pattern>
   <pattern id="no-interactive-in-a--object-usemap">

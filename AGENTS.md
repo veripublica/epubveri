@@ -178,6 +178,40 @@ Each line is a place where epubveri follows the specification and epubcheck
   UTF-16 XML file RSC-027. The same holds for a stylesheet with a byte order
   mark (OPS 2.0.1 § 1.4.1.5), which epubcheck 5.4.0 gives CSS-003
   ([w3c/epubcheck#1772](https://github.com/w3c/epubcheck/issues/1772)).
+- **The navigation document's labels are read as EPUB 3.3 § 7.3 gives them.**
+  "The child a or span element MUST provide a non-zero-length text label after
+  concatenation of all child content": an `alt` counts at any depth, the
+  element's own `title` counts where it holds embedded content, and an empty
+  `span` within a labelled link is no label. `epub:type` is a list of tokens
+  (§ C.2), so `toc backmatter` is a toc. An empty heading is RSC-017 within a
+  `nav`, a warning, and nothing elsewhere: no clause asks it for text.
+  `hidden="until-found"` passes (HTML § 6.1). epubcheck 5.4.0 reports RSC-005
+  for each.
+- **Roles are held to ARIA in HTML § 4 and ARIA 1.2.** `role` takes a list of
+  tokens (ARIA 1.2 § 8.1); a state the element itself gives need not be
+  repeated, such as `aria-checked` for `<input type="checkbox"
+  role="switch"/>` (§ 5.2.2); and the roles of the table that epubcheck's
+  grammar lacks are allowed: `image` on `img`, `iframe`, `object` and `embed`,
+  `meter` on `img` and `meter`, `caption` on `caption`, `listbox` on
+  `datalist`, `document` on `html`, `math` on `math`. `generic` ("SHOULD NOT
+  be used") and the deprecated `directory` are RSC-017, warnings. epubcheck
+  5.4.0 reports RSC-005 for each.
+- **HTML shapes epubcheck 5.4.0's grammar lacks pass:** `menu` in an `a`, and
+  an `a` without `href` in a `button` (HTML § 3.2.5.2.7 counts neither as
+  interactive content); `style` as the first child where flow content is
+  expected (§ 4.2.6); `base` with `target` (§ 4.2.3); `itemprop` on a `time`
+  without `datetime` (§ 5.2.4); and phrasing content in `mi`, `mo`, `mn`, `ms`
+  and `mtext` (§ 4.8.15). epubcheck reports RSC-005 for each.
+- **An `annotation-xml` may name any format in `encoding`,** unless it holds
+  Content MathML, for which EPUB 3.3 § 6.1.4.1 gives two values. MathML 3
+  § 5.1 closes no list; epubcheck 5.4.0 reports RSC-005 for all but a few.
+- **The IDPF profiles are read as their specifications have them.** EPUB
+  Dictionaries § 2.5.1.4.1 lists eight values of `dictionary-type`, not three.
+  In EPUB Indexes, `body` may carry another type beside `index` (§ 2.2.1), a
+  term may hold its locator and lists of locators may nest (§ 2.2.4), and an
+  entry may itself be the term (§ 2.2.3). A preview or index collection may
+  link to an SVG content document (Previews § 3.4, Indexes § 2.3.2.2).
+  epubcheck 5.4.0 reports an error for each.
 - **An `@import` after a style rule names no resource.** CSS Cascade 5 makes
   it invalid and CSS Syntax 3 drops it, so EPUB 3.3 § 4.2.5 has no URL to
   check: a missing target is not RSC-007 (ADV-021 still says the rule is

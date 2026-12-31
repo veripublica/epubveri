@@ -291,7 +291,7 @@ fn check_mapping_document(ocf: &mut Ocf, container_doc: &roxmltree::Document, re
         .collect();
     let resource_map_count = navs
         .iter()
-        .filter(|n| n.attribute((EPUB_NS, "type")) == Some("resource-map"))
+        .filter(|n| crate::navdoc::nav_is(**n, "resource-map"))
         .count();
     if resource_map_count != 1 {
         report.push_node(
