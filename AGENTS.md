@@ -556,6 +556,8 @@ that could be read has an `accessibility` object:
 | A11Y-006 | a `dcterms:conformsTo` begins with "EPUB Accessibility" and does not match the pattern | § 3.5.2 | `must` |
 | A11Y-007 | there is such a claim and no `a11y:certifiedBy` | § 3.5.3.1 | `must` |
 | A11Y-008 | two values the schema.org vocabulary says must not be set together | vocabulary §§ 4.2, 5.2 | `vocabulary` |
+| A11Y-009 | an EPUB 3 book has page break markers and no page list | § 3.4.1.3.2 | `must` |
+| A11Y-010 | the page list leaves out page break markers, once per book with the count | § 3.4.1.3.2 | `must` |
 | A11Y-101 | an `img`, a linked `area` or an image button has no text alternative | WCAG 2.1, 1.1.1 (F65) | `A` |
 | A11Y-102 | an XHTML content document has no title, or an empty one | WCAG 2.1, 2.4.2 | `A` |
 | A11Y-103 | text whose language nothing states, once per document | WCAG 2.1, 3.1.1 | `A` |
@@ -564,6 +566,10 @@ that could be read has an `accessibility` object:
   show an empty list as a pass.
 - **What is not certain is a question.** An image with no `alt` that CSS may
   hide, or that only a `figcaption` describes, is in `manual` with its place.
+- A page break marker is `epub:type="pagebreak"` or `role="doc-pagebreak"`. A
+  marker the page list does not name, but whose place it links (the start of the
+  document, an anchor beside it), is in `manual`. EPUB 2 has no markup for a
+  marker, so it gets neither finding.
 - Metadata counts in the form the book's version uses: `meta property` in
   EPUB 3, `meta name` in EPUB 2. The message says when only the other form is
   there.

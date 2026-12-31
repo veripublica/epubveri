@@ -302,7 +302,7 @@ epubveri -i book.epub --accessibility
 
 It finds only what a program can be sure of: missing accessibility metadata, an
 image with no text alternative, a document with no title, text whose language is
-not stated. **An empty list does not mean the book is accessible.** Under it are
+not stated, page breaks the page list does not link. **An empty list does not mean the book is accessible.** Under it are
 the questions a person has to answer for this book, such as whether each `alt`
 says what its image is for.
 

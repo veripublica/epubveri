@@ -16,6 +16,8 @@
 //!
 //! - the metadata EPUB Accessibility 1.1 asks for (§§ 2.2, 3.5.2, 3.5.3.1),
 //!   and values its vocabulary says must not be set together;
+//! - page navigation (§ 3.4.1.3.2): page break markers with no page list, or
+//!   one that leaves some of them out;
 //! - three WCAG 2.1 Level A faults a program can prove: an image with no text
 //!   alternative (1.1.1, by its failure F65), a document with no title
 //!   (2.4.2), and text whose language nothing states (3.1.1).
@@ -38,6 +40,7 @@ pub const STANDARDS: &[&str] = &["EPUB Accessibility 1.1", "WCAG 2.1"];
 
 const XHTML_NS: &str = "http://www.w3.org/1999/xhtml";
 const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
+const EPUB_NS: &str = "http://www.idpf.org/2007/ops";
 const MATHML_NS: &str = "http://www.w3.org/1998/Math/MathML";
 
 /// How binding the clause behind a finding is.
@@ -227,6 +230,7 @@ fn check_source(source: ocf::Source, options: &Options) -> Accessibility {
     let mut sheets = Vec::new();
     let mut seen = HashSet::new();
     let mut facts = Facts::default();
+    let mut navs = HashSet::new();
     for path in &packages {
         let Some(bytes) = ocf.read_content(path) else {
             out.skip(Some(path), "the package document cannot be read");
@@ -262,6 +266,9 @@ fn check_source(source: ocf::Source, options: &Options) -> Accessibility {
                 continue;
             }
             let target = crate::opf::nfc(&crate::opf::resolve(dir, href));
+            if is_3 == Some(true) && has_token(item.attr_no_ns("properties"), "nav") {
+                navs.insert(target.clone());
+            }
             let list = match crate::xmlext::trim_xml_space(media) {
                 "application/xhtml+xml" => &mut documents,
                 "text/css" | "text/x-oeb1-css" => &mut sheets,
@@ -311,6 +318,14 @@ fn check_source(source: ocf::Source, options: &Options) -> Accessibility {
                 .chain(asked.filter_map(|p| p.position.as_mut()))
                 .for_each(|p| shift.undo(p));
         }
+    }
+    // A page list nobody could read is not a missing one.
+    let unread = out
+        .not_checked
+        .iter()
+        .any(|n| n.location.as_ref().is_some_and(|l| navs.contains(l)));
+    if !unread {
+        facts.unclear_pages = std::mem::take(&mut facts.pages).check(&mut out.findings);
     }
     if out.checked {
         out.manual = facts.manual_points();
@@ -728,6 +743,187 @@ fn version(v: &str) -> Option<(u32, u32)> {
 
 // --- content documents ----------------------------------------------------
 
+/// The page break markers of the EPUB 3 documents and the links of the page
+/// list. EPUB 2 has no markup for a page break (EPUB Accessibility Techniques
+/// 1.1 § 5.1.1), so its documents add nothing here.
+#[derive(Default)]
+struct Pages {
+    documents: Vec<PageBreaks>,
+    /// The fragments a page list links in each document, "" for a link to the
+    /// document itself; `None` with no list.
+    links: Option<HashMap<String, HashSet<String>>>,
+    /// A `base` changes where the links lead, which is not followed.
+    rebased: bool,
+}
+
+/// The markers of one document. A *stretch* is what lies between two pieces
+/// of content: a link to anything in it brings a reader to the same place.
+struct PageBreaks {
+    path: String,
+    markers: Vec<Marker>,
+    /// What a link can name in the stretches that hold a marker.
+    names: Vec<(u32, String)>,
+}
+
+struct Marker {
+    id: Option<String>,
+    stretch: u32,
+    position: Position,
+}
+
+impl Pages {
+    /// Adds what is certain to `findings`, and returns the markers whose place
+    /// the page list links without naming them: whether that is a link "to
+    /// the marker" is for a person.
+    fn check(self, findings: &mut Vec<Finding>) -> Vec<Place> {
+        let total: usize = self.documents.iter().map(|d| d.markers.len()).sum();
+        let Some(first) = self.documents.first() else {
+            return Vec::new();
+        };
+        let mut add = |id, rule, path: &str, marker: &Marker, text, params| {
+            findings.push(Finding {
+                id,
+                rule,
+                level: Level::Must,
+                clause: "EPUB Accessibility 1.1 § 3.4.1.3.2",
+                text,
+                location: path.to_string(),
+                position: Some(marker.position),
+                params,
+                element_path: None,
+            });
+        };
+        let Some(links) = self.links else {
+            add(
+                "A11Y-009",
+                "a11y.pages.list_missing",
+                &first.path,
+                &first.markers[0],
+                format!(
+                    "the book has {total} page break marker(s) and no page list \
+                     (<nav epub:type=\"page-list\">), which is required beside them. This is \
+                     the first marker"
+                ),
+                vec![total.to_string()],
+            );
+            return Vec::new();
+        };
+        if self.rebased {
+            return Vec::new();
+        }
+        let mut unclear = Vec::new();
+        let mut left_out = 0usize;
+        let mut first_left_out = None;
+        for d in &self.documents {
+            let none = HashSet::new();
+            let to = links.get(&d.path).unwrap_or(&none);
+            // An EPUB CFI or a text fragment leads to a place not worked out.
+            let elsewhere = to
+                .iter()
+                .any(|f| f.starts_with("epubcfi(") || f.contains(":~:"));
+            let mut reached: HashSet<u32> = d
+                .names
+                .iter()
+                .filter(|(_, name)| to.contains(name))
+                .map(|(stretch, _)| *stretch)
+                .collect();
+            if to.contains("") {
+                reached.insert(0);
+            }
+            for m in &d.markers {
+                if m.id.as_deref().is_some_and(|id| to.contains(id)) {
+                    continue;
+                }
+                if elsewhere || reached.contains(&m.stretch) {
+                    unclear.push(Place {
+                        location: d.path.clone(),
+                        position: Some(m.position),
+                    });
+                } else {
+                    left_out += 1;
+                    first_left_out.get_or_insert((d, m));
+                }
+            }
+        }
+        if let Some((d, m)) = first_left_out {
+            let why = if m.id.is_none() {
+                ", which has no id for a link to name"
+            } else {
+                ""
+            };
+            add(
+                "A11Y-010",
+                "a11y.pages.marker_not_in_list",
+                &d.path,
+                m,
+                format!(
+                    "the page list has no link to {left_out} of the {total} page break \
+                     marker(s), and must link them all. This is the first one{why}"
+                ),
+                vec![left_out.to_string(), total.to_string()],
+            );
+        }
+        unclear
+    }
+}
+
+/// Whether a space-separated attribute value holds a token.
+fn has_token(value: Option<&str>, token: &str) -> bool {
+    value.is_some_and(|v| v.split_ascii_whitespace().any(|t| t == token))
+}
+
+fn has_epub_type(n: &roxmltree::Node, token: &str) -> bool {
+    has_token(n.attribute((EPUB_NS, "type")), token)
+}
+
+/// The role that applies: ARIA takes the first of the listed ones.
+fn has_role(n: &roxmltree::Node, role: &str) -> bool {
+    n.attr_no_ns("role")
+        .and_then(|r| r.split_ascii_whitespace().next())
+        .is_some_and(|r| r.eq_ignore_ascii_case(role))
+}
+
+/// The links of a page list in this document, if it has one.
+fn read_page_list(root: roxmltree::Node, path: &str, pages: &mut Pages) {
+    let dir = path.rsplit_once('/').map_or("", |(d, _)| d);
+    // One inside another is read with it, so each link is met once.
+    let mut end = 0;
+    for nav in root.descendants().filter(|n| {
+        is_html(n, "nav") && (has_epub_type(n, "page-list") || has_role(n, "doc-pagelist"))
+    }) {
+        if nav.range().start < end {
+            continue;
+        }
+        if end == 0 {
+            pages.rebased |= root
+                .descendants()
+                .any(|n| is_html(&n, "base") && n.has_attr_no_ns("href"));
+        }
+        end = nav.range().end;
+        let links = pages.links.get_or_insert_default();
+        for href in nav
+            .descendants()
+            .filter(|n| is_html(n, "a"))
+            .filter_map(|n| n.attr_no_ns("href"))
+        {
+            if crate::url::is_absolute(href) {
+                continue;
+            }
+            let href = crate::url::trim_url(href);
+            let (file, fragment) = href.split_once('#').unwrap_or((href, ""));
+            let target = if file.is_empty() {
+                path.to_string()
+            } else {
+                crate::opf::nfc(&crate::opf::resolve(dir, file))
+            };
+            links
+                .entry(target)
+                .or_default()
+                .insert(crate::opf::percent_decode(fragment));
+        }
+    }
+}
+
 /// What the content documents hold, for choosing the manual questions.
 #[derive(Default)]
 struct Facts {
@@ -738,6 +934,8 @@ struct Facts {
     alt_text: bool,
     alt_empty: bool,
     unclear_images: Vec<Place>,
+    pages: Pages,
+    unclear_pages: Vec<Place>,
     images: bool,
     audio_video: bool,
     text: bool,
@@ -768,6 +966,14 @@ impl Facts {
              figcaption. Does a reader who cannot see them miss anything?",
         );
         unclear.1.places = self.unclear_images;
+        let mut pages = whole(
+            !self.unclear_pages.is_empty(),
+            "page_link_unclear",
+            "EPUB Accessibility 1.1 § 3.4.1.3.2",
+            "The page list links the place of these page break markers and not the markers. \
+             Does each link lead to its page?",
+        );
+        pages.1.places = self.unclear_pages;
         [
             whole(
                 self.alt_text,
@@ -849,6 +1055,7 @@ impl Facts {
                 "The metadata says that formulas are in MathML, and no content document has a \
                  math element. Is there MathML in the book?",
             ),
+            pages,
         ]
         .into_iter()
         .filter_map(|(applies, point)| applies.then_some(point))
@@ -867,6 +1074,10 @@ struct Inherited {
     /// It may not be presented: `hidden`, which CSS can override, or the
     /// fallback content of something else.
     unsure: bool,
+    /// Inside a `template` or a script, which is no content.
+    inert: bool,
+    /// In a page break marker, whose text is the page number.
+    marker: bool,
     /// Inside MathML, where letters are symbols.
     math: bool,
     /// The nearest `figure`, and whether this is in a `figcaption` of it.
@@ -942,6 +1153,9 @@ fn check_document(
     let _index = LocationIndex::scope(&text);
 
     check_title(root, path, facts, &mut out.findings);
+    if is_epub3 {
+        read_page_list(root, path, &mut facts.pages);
+    }
 
     // One pass in document order, each node's state made from its parent's,
     // so neither depth nor the number of images is multiplied by the other.
@@ -964,6 +1178,9 @@ fn check_document(
     let mut in_body = false;
     let mut figures: HashMap<roxmltree::NodeId, Figure> = HashMap::new();
     let mut named_labels: HashSet<roxmltree::NodeId> = HashSet::new();
+    let mut stretch = 0u32;
+    let mut markers: Vec<Marker> = Vec::new();
+    let mut names: Vec<(u32, &str)> = Vec::new();
     for n in root.descendants() {
         let parent = n
             .parent()
@@ -973,6 +1190,7 @@ fn check_document(
         if n.is_text() {
             let t = n.text().unwrap_or("");
             if !is_xml_blank(t) {
+                stretch += u32::from(in_body && !parent.marker);
                 named_labels.extend(parent.label);
                 if let Some(f) = parent.figure {
                     let f = figures.entry(f).or_default();
@@ -1033,9 +1251,13 @@ fn check_document(
         if n.tag_name().namespace() == Some(XHTML_NS) {
             match n.tag_name().name() {
                 "body" => in_body = true,
-                "template" | "style" => s.absent = true,
+                "template" | "style" => {
+                    s.absent = true;
+                    s.inert = true;
+                }
                 "script" => {
                     s.absent = true;
+                    s.inert = true;
                     facts.interactive = true;
                 }
                 "noscript" | "object" | "canvas" | "iframe" => s.unsure = true,
@@ -1079,7 +1301,39 @@ fn check_document(
         } else if n.tag_name().name() == "svg" {
             facts.images = true;
         }
+        if is_epub3 {
+            stretch += u32::from(in_body && MEDIA.contains(&n.tag_name().name()));
+            let id = n.attr_no_ns("id");
+            names.extend(id.map(|id| (stretch, id)));
+            if is_html(&n, "a") {
+                names.extend(n.attr_no_ns("name").map(|name| (stretch, name)));
+            }
+            if has_epub_type(&n, "pagebreak") || has_role(&n, "doc-pagebreak") {
+                s.marker = true;
+                // `aria-hidden` does not take the page away; `hidden` may.
+                if !s.inert && !s.unsure {
+                    markers.push(Marker {
+                        id: id.map(String::from),
+                        stretch,
+                        position: Position::of(n),
+                    });
+                }
+            }
+        }
         state.insert(n.id(), s);
+    }
+
+    if !markers.is_empty() {
+        let held: HashSet<u32> = markers.iter().map(|m| m.stretch).collect();
+        facts.pages.documents.push(PageBreaks {
+            path: path.to_string(),
+            markers,
+            names: names
+                .into_iter()
+                .filter(|(stretch, _)| held.contains(stretch))
+                .map(|(stretch, name)| (stretch, name.to_string()))
+                .collect(),
+        });
     }
 
     if let Some(n) = unstated {
@@ -1821,6 +2075,124 @@ mod tests {
             &math,
             "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><mi>x</mi></math>"
         ));
+    }
+
+    /// The findings and how many places are asked about, for a book whose
+    /// navigation document holds `nav` and whose one page holds `body`.
+    fn pages(version: &str, nav: &str, body: &str) -> (Vec<String>, usize) {
+        let meta = if version == "2.0" {
+            FULL.replace("<meta property=\"", "<meta name=\"")
+                .replace("\">", "\" content=\"")
+                .replace("</meta>", "\"/>")
+        } else {
+            FULL.to_string()
+        };
+        let p = package(version, "", &meta).replace(
+            "</manifest>",
+            r#"<item id="n" href="t/n.xhtml" properties="nav" media-type="application/xhtml+xml"/></manifest>"#,
+        );
+        let ns = |b: &str| {
+            page(b).replace(
+                "<html ",
+                "<html xmlns:epub=\"http://www.idpf.org/2007/ops\" ",
+            )
+        };
+        let a = check_bytes(
+            zip(&[
+                ("mimetype", "application/epub+zip"),
+                ("META-INF/container.xml", CONTAINER),
+                ("O/p.opf", &p),
+                ("O/c.xhtml", &ns(body)),
+                ("O/s.css", ""),
+                ("O/t/n.xhtml", &ns(nav)),
+            ]),
+            &Options::default(),
+        );
+        let found = a.findings.iter().map(|f| {
+            assert_eq!(f.location, "O/c.xhtml");
+            assert!(f.position.is_some());
+            format!("{} {}", f.id, f.params.join("/"))
+        });
+        let asked = a.manual.iter().find(|m| m.key == "page_link_unclear");
+        (found.collect(), asked.map_or(0, |m| m.places.len()))
+    }
+
+    fn list(hrefs: &[&str]) -> String {
+        let items: String = hrefs
+            .iter()
+            .map(|h| format!("<li><a href=\"{h}\">1</a></li>"))
+            .collect();
+        format!("<nav epub:type=\"page-list\"><ol>{items}</ol></nav>")
+    }
+
+    const TWO: &str = r#"<p><span epub:type="pagebreak" id="p1">1</span>One.</p><p>Two <span role="doc-pagebreak" id="p2"/>two.</p>"#;
+
+    #[test]
+    fn page_break_markers_need_a_page_list_that_links_them_all() {
+        let found = |v: &str, nav: &str, b: &str| {
+            let (found, asked) = pages(v, nav, b);
+            assert_eq!(asked, 0, "{nav} {b}");
+            found
+        };
+        assert!(found("3.0", "", "<p>x</p>").is_empty());
+        assert_eq!(found("3.0", "", TWO), ["A11Y-009 2"]);
+        let both = list(&["../c.xhtml#p1", "../c.xhtml#p%32"]);
+        assert!(found("3.0", &both, TWO).is_empty());
+        let one = list(&["../c.xhtml#p1", "n.xhtml#p2", "https://e.org/c.xhtml#p2"]);
+        assert_eq!(found("3.0", &one, TWO), ["A11Y-010 1/2"]);
+        assert_eq!(found("3.0", &list(&[]), TWO), ["A11Y-010 2/2"]);
+        let no_id = TWO.replace(" id=\"p2\"", "");
+        assert_eq!(found("3.0", &both, &no_id), ["A11Y-010 1/2"]);
+        // An image is content, so the link before it is to another place.
+        let image = r#"<p>T<a id="p1"/><img src="i" alt="i"/><span epub:type="pagebreak"/></p>"#;
+        assert_eq!(found("3.0", &both, image), ["A11Y-010 1/1"]);
+        // EPUB 2 has no markup for a page break.
+        assert!(found("2.0", "", TWO).is_empty());
+        for none in [
+            r#"<template><span epub:type="pagebreak"/></template>"#,
+            r#"<p hidden=""><span epub:type="pagebreak"/></p>"#,
+            r#"<p epub:type="x:pagebreak" role="none doc-pagebreak">x</p>"#,
+        ] {
+            assert!(found("3.0", "", none).is_empty(), "{none}");
+        }
+        let hidden = r#"<p><span epub:type="pagebreak" aria-hidden="true"/>x</p>"#;
+        assert_eq!(found("3.0", "", hidden), ["A11Y-009 1"]);
+    }
+
+    #[test]
+    fn a_link_to_the_place_of_a_marker_is_a_question() {
+        for (href, body) in [
+            (
+                "../c.xhtml",
+                r#"<section><span epub:type="pagebreak"/><p>x</p></section>"#,
+            ),
+            (
+                "../c.xhtml#a",
+                r#"<p>x<a id="a"/><span epub:type="pagebreak" id="p"/>y</p>"#,
+            ),
+            (
+                "../c.xhtml#a",
+                r#"<p>x<span epub:type="pagebreak" id="p">5</span> <a name="a"/>y</p>"#,
+            ),
+            (
+                "../c.xhtml#a",
+                r#"<p>x<span epub:type="pagebreak"><b id="a">5</b></span>y</p>"#,
+            ),
+            (
+                "../c.xhtml#epubcfi(/4/2)",
+                r#"<p>x<span epub:type="pagebreak"/>y</p>"#,
+            ),
+        ] {
+            assert_eq!(pages("3.0", &list(&[href]), body), (vec![], 1), "{body}");
+        }
+        let far = r#"<p>x<span epub:type="pagebreak"/>y</p>"#;
+        let (found, asked) = pages("3.0", &list(&["../c.xhtml"]), far);
+        assert_eq!((found, asked), (vec!["A11Y-010 1/1".to_string()], 0));
+        // A `base` moves every link, and a navigation document that cannot be
+        // read may hold the list: neither proves anything.
+        let base = format!("<base href=\"../\"/>{}", list(&["c.xhtml#p1"]));
+        assert_eq!(pages("3.0", &base, TWO), (vec![], 0));
+        assert_eq!(pages("3.0", "<nav>", TWO), (vec![], 0));
     }
 
     /// The output must not promise what no program can know.

@@ -10,6 +10,14 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 
 ## [Unreleased]
 
+### Added
+
+- **`--accessibility` checks the page list** (epub-test-books). EPUB
+  Accessibility 1.1 § 3.4.1.3.2 requires a page list beside page break markers
+  (A11Y-009), with a link to every marker (A11Y-010). A link that leads to the
+  marker's place and not to the marker is a question for a person. EPUB 3 only:
+  EPUB 2 has no markup for a page break.
+
 ### Fixed
 
 - **`--accessibility`: an image whose `aria-label` or `title` is empty, or holds
