@@ -83,7 +83,7 @@ fi
 # A release is a change to running plugin code: all three fetch `latest`.
 # Each plugin's own downloader (sigil-plugins, calibre-plugins) at
 # releases/latest, then one public book through it.
-if OUT=$(python3 -I scripts/plugin-ab.py --published --shelf ../epub-test-books/books/templates 2>&1); then
+if OUT=$(python3 -I scripts/plugin-ab.py --published --shelf /Volumes/epub-test-books/latest-release/books/templates 2>&1); then
   ok "plugins: $(printf '%s\n' "$OUT" | tail -1 | sed $'s/\x1b\\[[0-9;]*m//g')"
 else
   bad "plugins: plugin-ab.py --published failed"

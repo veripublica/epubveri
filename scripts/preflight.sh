@@ -336,7 +336,7 @@ else
   # epub-test-books' expected verdicts at the commit CI pins, read out of
   # ci.yml so the two cannot differ. CI runs this only once the commits are
   # pushed, so at 0.60.0 a pin that lagged behind our own change showed after
-  # the tag. The commit comes from the sibling clone when it has it, from
+  # the tag. The commit comes from the USB disk image when it has it, from
   # GitHub when it does not; a pin that cannot be read or fetched fails.
   check "testbooks (epub-test-books at CI's pinned commit)" \
     bash -c '
@@ -346,7 +346,7 @@ else
       [ -n "$pin" ] || { echo "no 40-digit pin found in ci.yml"; exit 1; }
       dir=$(mktemp -d "${TMPDIR:-/tmp}/epubveri-preflight-testbooks.XXXXXX")
       trap "rm -rf \"$dir\"" EXIT
-      repo=../epub-test-books
+      repo=/Volumes/epub-test-books/latest-release
       if ! git -C "$repo" cat-file -e "$pin^{commit}" 2>/dev/null; then
         repo="$dir/clone"
         git init -q "$repo"
