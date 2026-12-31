@@ -1470,7 +1470,7 @@ fn is_labelable(n: roxmltree::Node) -> bool {
     }
     match n.tag_name().name() {
         "button" | "meter" | "output" | "progress" | "select" | "textarea" => true,
-        "input" => n.attr_no_ns("type") != Some("hidden"),
+        "input" => !is_hidden_input(n),
         _ => false,
     }
 }
@@ -3406,6 +3406,100 @@ const HTML_META_KEYS: [&str; 4] = ["name", "http-equiv", "charset", "itemprop"];
 /// What makes a `<meta>` mean something: HTML's four and RDFa's `property`.
 const META_KEY_ATTRIBUTES: [&str; 5] = ["name", "http-equiv", "charset", "itemprop", "property"];
 
+/// Is this an element `schemas/xhtml.sch` already reports within an `a` or a
+/// `button`, for being interactive content?
+fn is_interactive(n: roxmltree::Node) -> bool {
+    let has = |a: &str| n.attr_no_ns(a).is_some();
+    is_html(&n, n.tag_name().name())
+        && match n.tag_name().name() {
+            "button" | "details" | "embed" | "iframe" | "label" | "select" | "textarea" => true,
+            "a" => has("href") || n.ancestors().skip(1).any(|p| is_html(&p, "a")),
+            "audio" | "video" => has("controls"),
+            "img" | "object" => has("usemap"),
+            "input" => !is_hidden_input(n),
+            _ => false,
+        }
+}
+
+fn is_hidden_input(n: roxmltree::Node) -> bool {
+    n.attr_no_ns("type")
+        .is_some_and(|t| t.eq_ignore_ascii_case("hidden"))
+}
+
+/// RSC-005: three rules of HTML's prose that no grammar here holds. EPUB 3
+/// content documents only.
+///
+/// - `base` "must have either an href attribute, a target attribute, or both"
+///   (§ 4.2.3).
+/// - `a` and `button` hold no "descendant with the tabindex attribute
+///   specified" (§§ 4.5.1, 4.10.6).
+/// - `label` holds "no descendant labelable elements unless it is the element's
+///   labeled control" (§ 4.10.4). A `for` that leads to no labelable element
+///   has a finding of its own or none, and says nothing about the descendants.
+pub(crate) fn check_content_rules(doc: &roxmltree::Document, path: &str, report: &mut Report) {
+    for n in doc.descendants().filter(|n| n.is_element()) {
+        if is_html(&n, "base") && n.attr_no_ns("href").is_none() && n.attr_no_ns("target").is_none()
+        {
+            report.push_node(
+                RSC_005,
+                Severity::Error,
+                "a \"base\" element must have an \"href\" or a \"target\" attribute",
+                path,
+                n,
+                "htm.base.no_attributes",
+                Vec::new(),
+            );
+        }
+        if n.attr_no_ns("tabindex").is_some()
+            && !is_interactive(n)
+            && let Some(outer) = n
+                .ancestors()
+                .skip(1)
+                .find(|p| is_html(p, "a") || is_html(p, "button"))
+        {
+            let (name, outer) = (n.tag_name().name(), outer.tag_name().name());
+            report.push_node(
+                RSC_005,
+                Severity::Error,
+                format!(
+                    "an element with a \"tabindex\" attribute (\"{name}\") must not appear inside \"{outer}\""
+                ),
+                path,
+                n,
+                "htm.tabindex.in_interactive_element",
+                vec![name.to_string(), outer.to_string()],
+            );
+        }
+        if is_html(&n, "label") {
+            let control = match n.attr_no_ns("for") {
+                Some(id) => doc
+                    .descendants()
+                    .find(|d| d.is_element() && d.attr_no_ns("id") == Some(id))
+                    .filter(|d| is_labelable(*d)),
+                None => n.descendants().find(|d| is_labelable(*d)),
+            };
+            let Some(control) = control else { continue };
+            for extra in n
+                .descendants()
+                .filter(|d| is_labelable(*d) && *d != control)
+            {
+                let name = extra.tag_name().name();
+                report.push_node(
+                    RSC_005,
+                    Severity::Error,
+                    format!(
+                        "a \"label\" must not hold a form control (\"{name}\") other than the one it labels"
+                    ),
+                    path,
+                    extra,
+                    "htm.label.other_control",
+                    vec![name.to_string()],
+                );
+            }
+        }
+    }
+}
+
 /// Roles the table of ARIA in HTML § 4 gives an element and epubcheck's
 /// grammar, which `aria_roles` is extracted from, does not. `math` and `html`
 /// are in `schemas/xhtml.rng`.
@@ -3666,6 +3760,58 @@ mod meta_attribute_tests {
             r#"<meta name="a" content=""/>"#,
         ] {
             assert!(rules(ok).is_empty(), "{ok}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod content_rules_tests {
+    use crate::report::Report;
+
+    fn rules(body: &str) -> Vec<&'static str> {
+        let xml = format!(r#"<html xmlns="http://www.w3.org/1999/xhtml">{body}</html>"#);
+        let d = crate::ocf::parse_xml(&xml).unwrap();
+        let mut report = Report::new();
+        super::check_content_rules(&d, "c.xhtml", &mut report);
+        report.messages.iter().filter_map(|m| m.rule).collect()
+    }
+
+    #[test]
+    fn base_label_and_tabindex_follow_html() {
+        const BASE: &str = "htm.base.no_attributes";
+        const TAB: &str = "htm.tabindex.in_interactive_element";
+        const LABEL: &str = "htm.label.other_control";
+        for ok in [
+            r#"<base href="a"/>"#,
+            r#"<base target="_self"/>"#,
+            r#"<a href="x"><span>x</span></a>"#,
+            r#"<a href="x" tabindex="0">x</a><span tabindex="0">x</span>"#,
+            // The Schematron's finding, not a second one.
+            r#"<a href="x"><button tabindex="0">x</button></a>"#,
+            r#"<label>a <input/></label>"#,
+            r#"<label for="q">a <input id="q"/></label>"#,
+            r#"<label>a <input type="HIDDEN"/><input/></label>"#,
+            r#"<label for="q">a</label><input id="q"/>"#,
+            // The reference is the fault.
+            r#"<label for="none">a <input/></label>"#,
+        ] {
+            assert!(rules(ok).is_empty(), "{ok}: {:?}", rules(ok));
+        }
+        for (bad, want) in [
+            ("<base/>", &[BASE][..]),
+            (r#"<a href="x"><span tabindex="0">x</span></a>"#, &[TAB]),
+            (r#"<button><b><i tabindex="-1">x</i></b></button>"#, &[TAB]),
+            ("<label>a <input/> <input/></label>", &[LABEL]),
+            (
+                "<label>a <select/> <input/><button/></label>",
+                &[LABEL, LABEL],
+            ),
+            (
+                r#"<label for="q">a <input id="z"/></label><input id="q"/>"#,
+                &[LABEL],
+            ),
+        ] {
+            assert_eq!(rules(bad), want, "{bad}");
         }
     }
 }

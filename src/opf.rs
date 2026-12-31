@@ -10792,6 +10792,7 @@ fn check_text(
                 // the Schematron's XPath 1.0 core can't do). EPUB 3 only.
                 crate::htm::check_idref_resolution(md, &path, report);
                 crate::htm::check_role_placement(md, &path, report);
+                crate::htm::check_content_rules(md, &path, report);
                 crate::htm::check_meta_attributes(md, &path, report);
                 crate::htm::check_ruby_bases(md, &path, report);
                 crate::forms::check(md, &path, report);

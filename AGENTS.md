@@ -202,6 +202,14 @@ Each line is a place where epubveri follows the specification and epubcheck
   expected (§ 4.2.6); `base` with `target` (§ 4.2.3); `itemprop` on a `time`
   without `datetime` (§ 5.2.4); and phrasing content in `mi`, `mo`, `mn`, `ms`
   and `mtext` (§ 4.8.15). epubcheck reports RSC-005 for each.
+- **Three more content rules of HTML are RSC-005 in EPUB 3.** An element with
+  `tabindex` in an `a` or a `button` ("descendant with the tabindex attribute
+  specified"); in a `label`, a form control other than the one it labels
+  ("no descendant labelable elements unless it is the element's labeled
+  control"); and a `base` with neither `href` nor `target` ("must have either
+  an href attribute, a target attribute, or both"). EPUB 3.3 § 6.1.2 holds a
+  document to HTML's conformance criteria. epubcheck 5.4.0 accepts the first
+  two, and rejects such a `base`.
 - **An `annotation-xml` may name any format in `encoding`,** unless it holds
   Content MathML, for which EPUB 3.3 § 6.1.4.1 gives two values. MathML 3
   § 5.1 closes no list; epubcheck 5.4.0 reports RSC-005 for all but a few.

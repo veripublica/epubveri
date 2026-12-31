@@ -18,6 +18,10 @@ rules](https://doc.rust-lang.org/cargo/reference/semver.html).
   marker's place and not to the marker is a question for a person. EPUB 3 only:
   EPUB 2 has no markup for a page break.
 
+- **Three rules of HTML that we missed are RSC-005** (epub-test-books), in
+  EPUB 3: an element with `tabindex` in a link or a button, a second form
+  control in a `label`, and a `base` with neither `href` nor `target`.
+
 ### Fixed
 
 - **Errors on what the specifications allow** (epub-test-books). We read each
