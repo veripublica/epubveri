@@ -1063,9 +1063,11 @@ fn check_document(
                 match n.attr_no_ns("alt") {
                     Some(alt) if is_xml_blank(alt) => facts.alt_empty = true,
                     Some(_) => facts.alt_text = true,
-                    // An `aria-labelledby` has to name an element (F65).
-                    None if n.has_attr_no_ns("aria-label")
-                        || n.has_attr_no_ns("title")
+                    // An `aria-labelledby` has to name an element (F65). F65
+                    // asks only whether the others are present, but a blank
+                    // one gives no name (accname-1.2, AriaLabel).
+                    None if named("aria-label")
+                        || named("title")
                         || n.attr_no_ns("aria-labelledby")
                             .is_some_and(|v| v.split_whitespace().any(|id| ids.contains(id))) =>
                     {
@@ -1183,8 +1185,8 @@ fn check_document(
             Level::A,
             "WCAG 2.1, 1.1.1",
             format!(
-                "this {name} has no text alternative: no alt, aria-label or title, and no \
-                 aria-labelledby that names an element. An image that is only decoration takes alt=\"\""
+                "this {name} has no text alternative: no alt, no aria-label or title with \
+                 text in it, and no aria-labelledby that names an element. An image that is only decoration takes alt=\"\""
             ),
             vec![name.to_string()],
         ));
@@ -1632,6 +1634,7 @@ mod tests {
             r#"<img src="a" alt=""/>"#,
             r#"<img src="a" title="A"/>"#,
             r#"<img src="a" aria-label="A"/>"#,
+            r#"<img src="a" aria-label="" title="A"/>"#,
             r#"<img src="a" aria-labelledby="nope q"/><p id="q">A</p>"#,
             r#"<img src="a" role="presentation"/>"#,
             r#"<img src="a" aria-hidden="true"/>"#,
@@ -1649,6 +1652,10 @@ mod tests {
             r#"<img src="a" aria-hidden="false"/>"#,
             r#"<img src="a" aria-labelledby="nope"/>"#,
             r#"<img src="a" aria-labelledby=""/>"#,
+            r#"<img src="a" aria-label=""/>"#,
+            r#"<img src="a" aria-label="  "/>"#,
+            r#"<img src="a" title=""/>"#,
+            r#"<map name="m"><area href="b" title=" "/></map>"#,
             r#"<map name="m"><area href="b"/></map>"#,
             r#"<input type="IMAGE" src="a"/>"#,
             r#"<label for="go"> </label><input id="go" type="image" src="a"/>"#,

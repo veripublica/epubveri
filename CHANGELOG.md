@@ -8,6 +8,15 @@ epubveri is pre-1.0, so breaking changes land as minor-version bumps
 (`0.x.0`), per [Cargo's SemVer compatibility
 rules](https://doc.rust-lang.org/cargo/reference/semver.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **`--accessibility`: an image whose `aria-label` or `title` is empty, or holds
+  only spaces, is A11Y-101** (epub-test-books). We counted the attribute as a
+  text alternative because it was there. Accessible Name Computation 1.2 takes no
+  name from an empty one.
+
 ## [0.63.0] - 2026-12-27
 
 ### Added

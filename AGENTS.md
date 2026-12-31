@@ -567,6 +567,8 @@ that could be read has an `accessibility` object:
 - Metadata counts in the form the book's version uses: `meta property` in
   EPUB 3, `meta name` in EPUB 2. The message says when only the other form is
   there.
+- An empty `aria-label` or `title`, or one of spaces only, gives no name (Accessible
+  Name Computation 1.2), although F65 asks only whether the attribute is there.
 - An `aria-labelledby` counts only if it names an element of the document. An
   `alt` counts as text for A11Y-103.
 - Criteria 1.1.1, 2.4.2 and 3.1.1 read the same in WCAG 2.0, 2.1 and 2.2.
